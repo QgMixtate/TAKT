@@ -9,7 +9,7 @@
 Действия вне задания — только с «да», в отчёте отдельным списком. Снимки — 1440 px, `t33-<пункт>.png`.
 
 ## 1. Выкладка
-Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `7350ca1`). Копия БД
+Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `cfe0a7e`). Копия БД
 (`pg_backup.py backup`) → выпуск **0.0.0-c33** (как в №29–31) → центр с `--release-dir …/stage-c33/…` → **затем**
 collector стенда (новый collector шлёт имя PTR — старый центр его не примет). **Миграций 85** (0000–0084; на момент выдачи — число из STATUS, если develop ушёл дальше) — число из
 БД (`SELECT count(*) FROM platform.schema_migrations`, №153). `version.json` = sha, Ctrl+F5. Правило iptables центра —

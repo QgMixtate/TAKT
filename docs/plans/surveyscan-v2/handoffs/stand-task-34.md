@@ -11,7 +11,7 @@
 1440 px, `t34-<пункт>.png`.
 
 ## 1. Выкладка
-Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `12e6ef4`). Если №33 уже
+Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `cfe0a7e`). Если №33 уже
 выложил этот или более новый develop — выкладку не повторять. Иначе: копия БД (`pg_backup.py backup`) → выпуск
 **0.0.0-c34** (как в №29–33) → центр → collector → агенты Go Linux (`run12`). Миграций — из STATUS (на 02.12 — **85**,
 0000–0084), число из БД (`SELECT count(*) FROM platform.schema_migrations`). `version.json` = sha, Ctrl+F5. Правило
