@@ -79,6 +79,7 @@ type RSMSystemCard struct {
 	Dependents    []RSMDependency `json:"dependents"`
 	Changes       []RSMChange     `json:"changes"`
 	ChangesTotal  int             `json:"changes_total"`
+	Labels        []cmdb.LabelRef `json:"labels"` // C57.04
 }
 
 var envOrder = map[string]int{"prod": 0, "dr": 1, "stage": 2, "test": 3, "dev": 4, "other": 5}
@@ -205,6 +206,11 @@ LEFT JOIN cmdb.node_states ns ON ns.tenant_id=s.tenant_id AND ns.node_kind='syst
 	if out.TicketsOpen, out.TicketsTotal, e = rsmTicketCounts(ctx, tx, id.TenantID, "system", uid); e != nil {
 		return out, e
 	}
+	labels, e := r.CMDB.ObjectLabels(ctx, tx, id.TenantID, "system", []string{uid})
+	if e != nil {
+		return out, e
+	}
+	out.Labels = labels[uid]
 	return out, tx.Commit(ctx)
 }
 
@@ -365,6 +371,7 @@ type RSMComponentCard struct {
 	Matched       int                `json:"matched"` // хостов под фильтром
 	TicketsOpen   int                `json:"tickets_open"`
 	TicketsTotal  int                `json:"tickets_total"`
+	Labels        []cmdb.LabelRef    `json:"labels"` // C57.04
 }
 
 type baselineSpec struct {
@@ -552,6 +559,11 @@ ORDER BY CASE COALESCE(h.color,'grey') WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 WH
 	if out.TicketsOpen, out.TicketsTotal, e = rsmTicketCounts(ctx, tx, id.TenantID, "component", component); e != nil {
 		return out, e
 	}
+	labels, e := r.CMDB.ObjectLabels(ctx, tx, id.TenantID, "component", []string{component})
+	if e != nil {
+		return out, e
+	}
+	out.Labels = labels[component]
 	return out, tx.Commit(ctx)
 }
 

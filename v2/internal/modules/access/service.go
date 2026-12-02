@@ -398,7 +398,7 @@ func allowed(id port.Identity, action string) bool {
 		return true
 	case "assets:write", "jobs:write", "warehouse:write", "itsm:write", "installers:download": // C52.04: скачивание установщиков
 		return id.Role == "admin" || id.Role == "operator"
-	case "sources:admin", "warehouse:admin", "itsm:admin": // склад: каталог, места, списание — администратор (W2, C41.03 п. 8)
+	case "sources:admin", "warehouse:admin", "itsm:admin", "assets:admin": // склад: каталог, места, списание — администратор (W2, C41.03 п. 8); assets:admin — справочник меток (C57.04)
 		return id.Role == "admin"
 	}
 	return false

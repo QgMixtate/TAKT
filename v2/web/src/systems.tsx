@@ -1,3 +1,4 @@
+import {LabelChips,LabelFilter,useLabels} from './labels';
 import React,{useEffect,useMemo,useState} from 'react';
 import {api,ApiError,errorMessage,type RSMColor,type RSMComposition,type RSMComponentRow,type RSMCompHost,type RSMEnvKind,type RSMNodeState,type RSMOverview,type RSMSystemPage,type RSMSystemQuery,type RSMSystemState} from './api';
 
@@ -21,21 +22,22 @@ export function CritBadge({value}:{value:string}){return <span className={'crit 
 function Fresh({s}:{s:RSMNodeState}){if(!s.hosts||s.computed_at.startsWith('1970'))return <span className="muted">—</span>;const p=Math.round(s.fresh*100/s.hosts);return <span className="fresh"><i className={p>=95?'ok':p>=85?'warn':'bad'}><b style={{width:p+'%'}}/></i>{p}%</span>}
 
 type Preset='all'|'problems'|'critical'|'no_owner';
-type Filters={env:string;criticality:string[];direction:string;color:string;problems:boolean;no_owner:boolean};
-const empty:Filters={env:'',criticality:[],direction:'',color:'',problems:false,no_owner:false};
+type Filters={env:string;criticality:string[];direction:string;color:string;problems:boolean;no_owner:boolean;label:string};
+const empty:Filters={env:'',criticality:[],direction:'',color:'',problems:false,no_owner:false,label:''};
 const presets:Record<Preset,[string,Filters]>={all:['Все системы',empty],problems:['С проблемами',{...empty,problems:true}],critical:['Критичные и высокой важности',{...empty,criticality:['critical','high']}],no_owner:['Без владельца',{...empty,no_owner:true}]};
 type Column='owner'|'hosts'|'fresh'|'problems';
 const columnNames:Record<Column,string>={owner:'Владелец',hosts:'Хостов',fresh:'Данные актуальны',problems:'Проблемы'};
 function savedColumns():Column[]{try{const v=JSON.parse(localStorage.getItem('takt.systems.columns')??'null');if(Array.isArray(v))return v.filter((c:string)=>c in columnNames)}catch{/* недоступно */}return ['owner','hosts','fresh','problems']}
 
 export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onOpenAsset,onUnassigned,onProposals,onExpired}:{overview:RSMOverview|null;actions?:React.ReactNode;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string)=>void;onOpenAsset:(uid:string)=>void;onUnassigned:()=>void;onProposals:()=>void;onExpired:()=>void}){
- const [preset,setPreset]=useState<Preset>('all'),[f,setF]=useState<Filters>(empty),[group,setGroup]=useState<'direction'|'criticality'|'none'>('direction');
+ const [preset,setPreset]=useState<Preset>('all'),[f,setF]=useState<Filters>(empty),[group,setGroup]=useState<'direction'|'criticality'|'label'|'none'>('direction');
  const [columns,setColumns]=useState<Column[]>(savedColumns),[menu,setMenu]=useState<''|'filter'|'columns'>(''),[selected,setSelected]=useState<string|null>(null),[offset,setOffset]=useState(0);
  const query:RSMSystemQuery={...f,offset,limit:500};
  const [page,error]=useLive<RSMSystemPage>(()=>api.rsmSystems(query),[JSON.stringify(query),overview?.state?.computed_at],onExpired); // после пересчёта — свежие цвета
  useEffect(()=>{if(page&&!selected&&page.items.length)setSelected(page.items[0].service_uid)},[page]);
  const dirName=(uid:string|null)=>uid?overview?.directions.find(d=>d.direction_uid===uid)?.name??'Направление':'Без направления';
- const groups=useMemo(()=>{const items=page?.items??[];if(group==='none')return [['',items] as [string,RSMSystemState[]]];const m=new Map<string,RSMSystemState[]>();for(const s of items){const k=group==='direction'?dirName(s.direction_uid):critLabel[s.criticality]??s.criticality;m.set(k,[...(m.get(k)??[]),s])}return [...m.entries()].sort((a,b)=>a[0]==='Без направления'?1:b[0]==='Без направления'?-1:a[0].localeCompare(b[0],'ru'))},[page,group,overview]);
+ const groups=useMemo(()=>{const items=page?.items??[];if(group==='none')return [['',items] as [string,RSMSystemState[]]];const m=new Map<string,RSMSystemState[]>();for(const s of items){const k=group==='direction'?dirName(s.direction_uid):group==='label'?(s.labels[0]?.name??'Без меток'):critLabel[s.criticality]??s.criticality;m.set(k,[...(m.get(k)??[]),s])}return [...m.entries()].sort((a,b)=>a[0]==='Без направления'?1:b[0]==='Без направления'?-1:a[0].localeCompare(b[0],'ru'))},[page,group,overview]);
+ const labels=useLabels();
  const set=(next:Filters)=>{setF(next);setOffset(0);setSelected(null);setPreset('all')};
  const c=overview?.counters,hosts=overview?.state?.hosts??0;
  const strip:[string,number|undefined,string,boolean,()=>void][]=[['systems',c?.systems,plural(c?.systems??0,'система','системы','систем'),preset==='all'&&!f.problems&&!f.no_owner&&!f.criticality.length,()=>{setPreset('all');setF(empty);setSelected(null)}],['critical',c?.critical,'критичных',preset==='critical',()=>{setPreset('critical');setF(presets.critical[1]);setSelected(null)}],['problems',c?.with_problems,'с проблемами',preset==='problems',()=>{setPreset('problems');setF(presets.problems[1]);setSelected(null)}],['owner',c?.without_owner,'без владельца',preset==='no_owner',()=>{setPreset('no_owner');setF(presets.no_owner[1]);setSelected(null)}],['hosts',hosts,'хостов в системах',false,()=>{}],['unassigned',overview?.unassigned,'хостов вне систем',false,onUnassigned]];
@@ -46,6 +48,7 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
  if(f.color)chips.push(['Цвет: '+({red:'авария',yellow:'внимание',green:'норма',grey:'нет данных'} as Record<string,string>)[f.color],()=>set({...f,color:''})]);
  if(f.problems)chips.push(['Только с проблемами',()=>set({...f,problems:false})]);
  if(f.no_owner)chips.push(['Без владельца',()=>set({...f,no_owner:false})]);
+ if(f.label)chips.push(['Метка: '+(labels.find(l=>l.label_id===f.label)?.name??'…'),()=>set({...f,label:''})]);
  return <div className="systems-screen">
   <div className="count-strip" role="toolbar" aria-label="Сводка систем">{strip.map(([k,n,label,active,on])=><button key={k} className={'count'+(active?' active':'')+(k==='problems'||k==='unassigned'?' warn':'')+(k==='owner'?' amber':'')} disabled={k==='hosts'} onClick={on}><b>{n===undefined?'…':fmt(n)}</b> {label}</button>)}{overview?.proposals?<button className="count warn" onClick={onProposals}><b>{fmt(overview.proposals)}</b> {plural(overview.proposals,'предложение','предложения','предложений')} правил</button>:null}<span className="spacer"/>{actions}</div>
   <div className="systems-grid">
@@ -59,11 +62,12 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
        <fieldset><legend>Критичность</legend>{['critical','high','medium','low','unknown'].map(k=><label key={k} className="check"><input type="checkbox" checked={f.criticality.includes(k)} onChange={e=>set({...f,criticality:e.target.checked?[...f.criticality,k]:f.criticality.filter(x=>x!==k)})}/>{critLabel[k]}</label>)}</fieldset>
        <label>Направление<select value={f.direction} onChange={e=>set({...f,direction:e.target.value})}><option value="">любое</option><option value="none">без направления</option>{overview?.directions.map(d=><option key={d.direction_uid} value={d.direction_uid}>{d.name}</option>)}</select></label>
        <label>Цвет<select value={f.color} onChange={e=>set({...f,color:e.target.value})}><option value="">любой</option><option value="red">авария</option><option value="yellow">внимание</option><option value="grey">нет данных</option><option value="green">норма</option></select></label>
+       <label>Метка<LabelFilter value={f.label} onChange={v=>set({...f,label:v})}/></label>
        <label className="check"><input type="checkbox" checked={f.no_owner} onChange={e=>set({...f,no_owner:e.target.checked})}/>Только без владельца</label>
        <button className="button small" onClick={()=>setMenu('')}>Готово</button></div>:null}</div>
     </div>
     <div className="systems-toolbar end">
-     <select aria-label="Группировка" value={group} onChange={e=>setGroup(e.target.value as typeof group)}><option value="direction">Группировать: направление</option><option value="criticality">Группировать: критичность</option><option value="none">Без группировки</option></select>
+     <select aria-label="Группировка" value={group} onChange={e=>setGroup(e.target.value as typeof group)}><option value="direction">Группировать: направление</option><option value="criticality">Группировать: критичность</option><option value="label">Группировать: метка</option><option value="none">Без группировки</option></select>
      <div className="menu-anchor"><button className="button" onClick={()=>setMenu(menu==='columns'?'':'columns')} aria-expanded={menu==='columns'}>Колонки</button>
       {menu==='columns'?<div className="popover right" role="dialog" aria-label="Колонки">{(Object.keys(columnNames) as Column[]).map(k=><label key={k} className="check"><input type="checkbox" checked={columns.includes(k)} onChange={e=>{const next=e.target.checked?[...columns,k]:columns.filter(x=>x!==k);setColumns(next);try{localStorage.setItem('takt.systems.columns',JSON.stringify(next))}catch{/* без сохранения */}}}/>{columnNames[k]}</label>)}<button className="button small" onClick={()=>setMenu('')}>Готово</button></div>:null}</div>
     </div></div>
@@ -73,7 +77,7 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
      <div className="table-scroll"><table className="systems-table"><thead><tr><th>Система</th><th>Критичность</th>{columns.includes('owner')?<th>Владелец</th>:null}{columns.includes('hosts')?<th className="num">Хостов</th>:null}{columns.includes('fresh')?<th>Данные актуальны</th>:null}{columns.includes('problems')?<th>Проблемы</th>:null}</tr></thead>
       {groups.map(([name,items])=><tbody key={name||'all'}>{name?<tr className="group-row"><td colSpan={2+columns.length}>▾ <b>{name}</b> <span>{items.length} {plural(items.length,'система','системы','систем')}</span></td></tr>:null}
        {items.map(s=>{const pt=problemsText(s.state);return <tr key={s.service_uid} className={selected===s.service_uid?'selected':''} onClick={()=>setSelected(s.service_uid)}>
-        <td><button className="row-title" onClick={e=>{e.stopPropagation();setSelected(s.service_uid)}} onDoubleClick={()=>onOpenSystem(s.service_uid)}>{s.name}</button></td>
+        <td><button className="row-title" onClick={e=>{e.stopPropagation();setSelected(s.service_uid)}} onDoubleClick={()=>onOpenSystem(s.service_uid)}>{s.name}</button><LabelChips labels={s.labels}/></td>
         <td><CritBadge value={s.criticality}/></td>
         {columns.includes('owner')?<td>{s.business_owner??<span className="amber-text">нет владельца</span>}</td>:null}
         {columns.includes('hosts')?<td className="num">{fmt(s.state.hosts)}</td>:null}

@@ -37,6 +37,7 @@ type HostRegistryRow struct {
 	LastInventory  *time.Time `json:"last_inventory_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	ComputedAt     time.Time  `json:"computed_at"`
+	Labels         []LabelRef `json:"labels"` // C57.04: метки хоста (заполняет вызывающий)
 	AggregateState string     `json:"-"`
 }
 
@@ -109,6 +110,7 @@ type HostFilter struct {
 	System    string // service_uid; "none" — вне систем
 	Component string
 	Freshness string // fresh|stale|unknown|partial
+	Label     string // C57.04: label_id
 	Sort      string // name|ip|os|freshness|owner|system|last
 	Desc      bool
 	Offset    int
@@ -120,7 +122,7 @@ var hostSorts = map[string]bool{"name": true, "ip": true, "os": true, "freshness
 func (f HostFilter) valid() bool {
 	okUUID := func(v string) bool { return v == "" || identifier.Valid(v) }
 	return len(f.Query) <= 200 && len(f.Segment) <= 256 && len(f.Class) <= 64 && len(f.OS) <= 512 && len(f.Team) <= 256 && len(f.Component) <= 256 &&
-		okUUID(f.Site) && (f.Owner == "none" || okUUID(f.Owner)) && (f.System == "none" || okUUID(f.System)) &&
+		okUUID(f.Site) && okUUID(f.Label) && (f.Owner == "none" || okUUID(f.Owner)) && (f.System == "none" || okUUID(f.System)) &&
 		(f.OSFamily == "" || f.OSFamily == "windows" || f.OSFamily == "linux" || f.OSFamily == "macos" || f.OSFamily == "network" || f.OSFamily == "other" || f.OSFamily == "unknown") &&
 		(f.Freshness == "" || f.Freshness == "fresh" || f.Freshness == "stale" || f.Freshness == "unknown" || f.Freshness == "partial") &&
 		(f.Sort == "" || hostSorts[f.Sort]) && f.Offset >= 0 && f.Offset <= 1000000
@@ -144,7 +146,7 @@ func (Store) HostRegistryPage(ctx context.Context, tx pgx.Tx, tenant string, f H
 	if f.Sort == "" {
 		f.Sort = "name"
 	}
-	args := append(f.args(tenant), f.Sort, f.Desc, f.Offset, f.Limit)
+	args := append(f.args(tenant), f.Sort, f.Desc, f.Offset, f.Limit, f.Label)
 	rows, e := tx.Query(ctx, `SELECT h.asset_uid::text,h.name,h.ip,h.os,h.os_family,h.asset_class,h.site_id::text,h.site_name,h.segment,h.accountable_id::text,h.accountable_name,h.team_name,h.site_fallback,
 h.system_uid::text,h.system_name,h.component_name,h.sections_ok,h.sections_total,h.sources,h.freshness,h.last_inventory_at,h.created_at,h.computed_at,count(*) OVER ()
 FROM cmdb.host_registry h WHERE h.tenant_id=$1
@@ -152,7 +154,7 @@ AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lowe
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11)
-AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12)
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($17='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$17))
 ORDER BY
  CASE WHEN NOT $14 AND $13='name' THEN h.name_key END ASC, CASE WHEN $14 AND $13='name' THEN h.name_key END DESC,
  CASE WHEN NOT $14 AND $13='ip' THEN h.ip END ASC, CASE WHEN $14 AND $13='ip' THEN h.ip END DESC,
@@ -186,7 +188,7 @@ AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lowe
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11)
-AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12)`, f.args(tenant)...).Scan(&total); e != nil {
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($13='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$13))`, append(f.args(tenant), f.Label)...).Scan(&total); e != nil {
 			return nil, 0, e
 		}
 	}
@@ -203,7 +205,7 @@ AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lowe
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11)
-AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) ORDER BY h.name_key,h.asset_uid LIMIT $13`, append(f.args(tenant), limit)...)
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($14='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$14)) ORDER BY h.name_key,h.asset_uid LIMIT $13`, append(f.args(tenant), limit, f.Label)...)
 	if e != nil {
 		return nil, e
 	}

@@ -61,6 +61,7 @@ type HostOverview struct {
 	SoftwareCount int                `json:"software_count"`
 	TicketsOpen   int                `json:"tickets_open"`
 	TicketsTotal  int                `json:"tickets_total"`
+	Labels        []cmdb.LabelRef    `json:"labels"` // C57.04
 }
 
 // sections12 — порядок разделов профиля (как в макете).
@@ -163,6 +164,11 @@ JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_
 	if out.TicketsOpen, out.TicketsTotal, e = rsmTicketCounts(ctx, tx, id.TenantID, "asset", uid); e != nil {
 		return out, e
 	}
+	labels, e := r.CMDB.ObjectLabels(ctx, tx, id.TenantID, "host", []string{uid})
+	if e != nil {
+		return out, e
+	}
+	out.Labels = labels[uid]
 	return out, tx.Commit(ctx)
 }
 

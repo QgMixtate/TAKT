@@ -50,11 +50,11 @@ type HostBulkResult struct {
 
 const hostBulkMax = 1000
 
-var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness"}
+var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness", "label"}
 
 func hostFilterOf(get func(string) string) cmdb.HostFilter {
 	return cmdb.HostFilter{Query: strings.TrimSpace(get("q")), Site: get("site"), Segment: get("segment"), Class: get("class"), OSFamily: get("os_family"), OS: get("os"),
-		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness")}
+		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness"), Label: get("label")}
 }
 
 func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f cmdb.HostFilter) (HostRegistryPage, error) {
@@ -66,6 +66,17 @@ func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f c
 	defer tx.Rollback(ctx)
 	if out.Items, out.Total, e = r.CMDB.HostRegistryPage(ctx, tx, id.TenantID, f); e != nil {
 		return out, e
+	}
+	uids := make([]string, len(out.Items))
+	for i, x := range out.Items {
+		uids[i] = x.AssetUID
+	}
+	labels, e := r.CMDB.ObjectLabels(ctx, tx, id.TenantID, "host", uids)
+	if e != nil {
+		return out, e
+	}
+	for i := range out.Items {
+		out.Items[i].Labels = labels[out.Items[i].AssetUID]
 	}
 	if out.Limit != 250 && out.Limit != 500 {
 		out.Limit = 100

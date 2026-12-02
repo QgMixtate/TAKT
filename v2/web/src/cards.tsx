@@ -1,3 +1,4 @@
+import {LabelEditor} from './labels';
 import {stateName} from './itsm';
 import {useEffect,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMHostRow,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMTicketList,type Subject,type TicketKind} from './api';
@@ -96,7 +97,7 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
  return <div className="card-page">
   <header className="card-header">
    <small className="kicker">Система{d.direction_name?' · направление «'+d.direction_name+'»':''}</small>
-   <div className="card-title"><h1>{s.name}</h1><span className={'crit crit-'+s.criticality}>критичность {critLabel[s.criticality]}</span>{kinds.length?<span className="pill">{kinds.map(k=>envLower[k]).join(' · ')}</span>:null}
+   <div className="card-title"><h1>{s.name}</h1><LabelEditor kind="system" id={uid} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/><span className={'crit crit-'+s.criticality}>критичность {critLabel[s.criticality]}</span>{kinds.length?<span className="pill">{kinds.map(k=>envLower[k]).join(' · ')}</span>:null}
     <span className="title-actions"><a className="button" href={'/api/v1/rsm/systems/'+encodeURIComponent(uid)+'/hosts.csv'} download>Экспорт</a>{canWrite?<button className="button" onClick={()=>setTicket(true)}>Создать обращение</button>:null}<CollectButton kind="systems" id={uid} label="Собрать по системе" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
    <div className="kpis"><Kpi label="Владелец (бизнес)">{s.business_owner??<span className="amber-text">не задан</span>}</Kpi><Kpi label="Ответственный ИТ">{d.it_subject_name??<span className="muted">не задан</span>}</Kpi><Kpi label="Хостов">{fmt(hosts)} · {d.sites} {plural(d.sites,'площадка','площадки','площадок')}</Kpi><Kpi label="Данные актуальны">{hosts?Math.round(fresh*100/hosts)+'% ('+fmt(fresh)+' из '+fmt(hosts)+')':'—'}</Kpi><Kpi label="Проблемы">{pt?<span className="problem-text">{pt}</span>:st?'нет':'не рассчитано'}</Kpi><Kpi label="Окно обслуживания">{s.maintenance_window??<span className="muted">не задано</span>}</Kpi></div>
   </header>
@@ -165,7 +166,7 @@ export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSyste
  return <div className="card-page">
   <header className="card-header">
    <small className="kicker">Компонент системы <button className="link plain" onClick={()=>onOpenSystem(d.service_uid)}>{d.system_name}</button> · среда {d.environment.name.toLowerCase()}</small>
-   <div className="card-title"><h1>{c.name}</h1><span className="pill">{fmt(hosts)} {plural(hosts,'хост','хоста','хостов')}</span>{stale?<span className="pill pill-bad">{fmt(stale)} {plural(stale,'устарел','устарели','устарели')}</span>:null}{dev?<span className="pill pill-warn">расхождение версий</span>:null}
+   <div className="card-title"><h1>{c.name}</h1><LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/><span className="pill">{fmt(hosts)} {plural(hosts,'хост','хоста','хостов')}</span>{stale?<span className="pill pill-bad">{fmt(stale)} {plural(stale,'устарел','устарели','устарели')}</span>:null}{dev?<span className="pill pill-warn">расхождение версий</span>:null}
     <span className="title-actions"><a className="button" href={'/api/v1/rsm/components/'+encodeURIComponent(id)+'/hosts.csv'} download>Экспорт</a><button className="button" onClick={()=>setTab('baseline')}>Сравнить с эталоном</button><CollectButton kind="components" id={id} label="Собрать по компоненту" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
    <div className="kpis"><Kpi label="Роль">{c.role??(c.critical?'критичный компонент':<span className="muted">не задана</span>)}</Kpi><Kpi label="Ответственный">{d.it_subject_name??<span className="muted">не задан</span>}</Kpi><Kpi label="Площадки">{d.sites.length?d.sites.map(x=>(x.name||'—')+' · '+x.count).join(', '):'—'}</Kpi><Kpi label="Сеть">{d.networks.length?d.networks.map(x=>x.name).join(', '):'—'}</Kpi><Kpi label="Данные актуальны">{hosts&&st?fmt(st.fresh)+' из '+fmt(hosts):'—'}</Kpi><Kpi label="Эталон">{baselineSummary||<span className="muted">не задан</span>}</Kpi></div>
   </header>

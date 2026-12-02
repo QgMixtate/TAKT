@@ -111,6 +111,7 @@ type AssetRSM struct {
 	AssetUID string             `json:"asset_uid"`
 	State    *cmdb.HostState    `json:"state"`
 	Bindings []cmdb.BindingPath `json:"bindings"`
+	Labels   []cmdb.LabelRef    `json:"labels"` // C57.04
 }
 
 func nodePtr(m map[string]cmdb.NodeState, id string) *cmdb.NodeState {
@@ -199,6 +200,17 @@ func (r *Registry) RSMSystems(ctx context.Context, id accessport.Identity, f cmd
 	if len(items) > limit {
 		items, out.NextOffset = items[:limit], new(int)
 		*out.NextOffset = offset + limit
+	}
+	uids := make([]string, len(items))
+	for i, x := range items {
+		uids[i] = x.UID
+	}
+	labels, e := r.CMDB.ObjectLabels(ctx, tx, id.TenantID, "system", uids)
+	if e != nil {
+		return out, e
+	}
+	for i := range items {
+		items[i].Labels = labels[items[i].UID]
 	}
 	out.Items = items
 	return out, tx.Commit(ctx)
@@ -412,6 +424,11 @@ func (r *Registry) AssetRSM(ctx context.Context, id accessport.Identity, uid str
 	if out.Bindings, e = r.CMDB.BindingPaths(ctx, tx, id.TenantID, uid, false, 200); e != nil {
 		return out, e
 	}
+	labels, e := r.CMDB.ObjectLabels(ctx, tx, id.TenantID, "host", []string{uid})
+	if e != nil {
+		return out, e
+	}
+	out.Labels = labels[uid]
 	return out, tx.Commit(ctx)
 }
 
@@ -499,6 +516,7 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 	}
 	none := func() any { return &struct{}{} }
 	h := map[string]rsmRoute{}
+	r.labelHandlers(h, read, write, reply, created)
 	h["GET /api/v1/rsm/overview"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		if _, ok := queryOnly(w, req); !ok {
 			return
@@ -507,7 +525,7 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 		reply(w, req, out, e)
 	})
 	h["GET /api/v1/rsm/systems"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
-		q, ok := queryOnly(w, req, "color", "criticality", "env", "direction", "problems", "no_owner", "q", "offset", "limit")
+		q, ok := queryOnly(w, req, "color", "criticality", "env", "direction", "problems", "no_owner", "label", "q", "offset", "limit")
 		if !ok {
 			return
 		}
@@ -515,7 +533,7 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 		if !ok {
 			return
 		}
-		f := cmdb.SystemFilter{Color: q.Get("color"), EnvKind: q.Get("env"), Direction: q.Get("direction"), Problems: q.Get("problems") == "true", NoOwner: q.Get("no_owner") == "true", Query: strings.TrimSpace(q.Get("q")), Offset: offset, Limit: limit}
+		f := cmdb.SystemFilter{Color: q.Get("color"), EnvKind: q.Get("env"), Direction: q.Get("direction"), Problems: q.Get("problems") == "true", NoOwner: q.Get("no_owner") == "true", Label: q.Get("label"), Query: strings.TrimSpace(q.Get("q")), Offset: offset, Limit: limit}
 		if v := q.Get("criticality"); v != "" {
 			f.Criticality = strings.Split(v, ",")
 		}

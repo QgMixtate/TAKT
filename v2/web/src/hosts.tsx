@@ -1,3 +1,4 @@
+import {LabelChips,LabelFilter,useLabels} from './labels';
 import {Fragment,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject} from './api';
 import {TicketDialog} from './cards';
@@ -16,7 +17,7 @@ const familyNames:Record<string,string>={windows:'Windows',linux:'Linux',macos:'
 const classNames:Record<string,string>={server:'сервер',workstation:'рабочая станция',virtual_machine:'виртуальная машина',network_device:'сетевое устройство',printer:'принтер',unknown:'не определён'};
 const freshNames:Record<string,[string,string]>={fresh:['актуально','state-ok'],stale:['устарело','state-unavailable'],unknown:['нет сведений','state-unknown'],partial:['неполные','state-partial']};
 const srcNames:Record<string,string>={agent:'Агент',collector:'Collector',portable:'Portable',ssh:'SSH',winrm:'WinRM',snmp:'SNMP'};
-const filterKeys=['q','site','segment','class','os_family','os','owner','team','system','component','freshness'] as const;
+const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness'] as const;
 type Filter=Partial<Record<typeof filterKeys[number],string>>;
 const when=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const roleNames:Record<string,string>={accountable:'Ответственный',business_owner:'Бизнес-владелец',technical:'Технический ответственный',custodian:'Пользователь (хранитель)'};
@@ -65,7 +66,8 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
  const items=page?.items??[];
  const chosenCount=allByFilter?Math.min(page?.total??0,1000):sel.length;
  const groups=useMemo(()=>{if(!group)return [['',items]] as [string,RegistryHost[]][];const m=new Map<string,RegistryHost[]>();for(const h of items){const k=group==='os'?(h.os||'ОС не определена'):group==='system'?(h.system_name||'вне систем'):(h.site_name||'без площадки');m.set(k,[...(m.get(k)??[]),h])}return [...m.entries()]},[items,group]);
- const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Свежесть'} as Record<string,string>)[k]}: {labels[k]??(k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
+ const orgLabels=useLabels();
+ const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Свежесть',label:'Метка'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
  const th=(key:'name'|Col,label:string,cls='')=>{const s=sortOf[key];return <th className={cls} aria-sort={s&&sort===s?(desc?'descending':'ascending'):undefined}>{s?<button className="th-sort" onClick={()=>sortBy(s)}>{label}{sort===s?(desc?' ↓':' ↑'):''}</button>:label}</th>};
  const cell:Record<Col,(h:RegistryHost)=>ReactNode>={
   ip:h=><span className="mono">{h.ip||'—'}</span>,os:h=>h.os||<span className="muted">нет сведений</span>,class:h=>classNames[h.asset_class]??h.asset_class,site:h=><>{h.site_name}{h.segment?<small className="muted"> · {h.segment}</small>:null}</>,
@@ -95,6 +97,7 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
       {!curView?<option value="">Представление: свой фильтр</option>:null}{allViews.map(v=><option key={v.name} value={v.name}>Представление: {v.name}</option>)}<option value="+save">Сохранить текущий фильтр…</option>{curView&&views.includes(curView)?<option value="+del">Удалить «{curView.name}»</option>:null}</select>
      {chips}
      <span className="menu-anchor"><button className="chip add" aria-expanded={addMenu} onClick={()=>setAddMenu(!addMenu)}>+ Фильтр</button>{addMenu?<div className="popover filter-menu">
+      <label>Метка<LabelFilter value={filter.label??''} onChange={v=>{set('label',v||undefined);setAddMenu(false)}}/></label>
       <label>Свежесть<select value={filter.freshness??''} onChange={e=>{set('freshness',e.target.value||undefined);setAddMenu(false)}}><option value="">любая</option>{Object.entries(freshNames).map(([k,[l]])=><option key={k} value={k}>{l}</option>)}</select></label>
       <label>Тип<select value={filter.class??''} onChange={e=>{set('class',e.target.value||undefined);setAddMenu(false)}}><option value="">любой</option>{Object.entries(classNames).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
       <label>Ответственный<select value={filter.owner==='none'?'none':''} onChange={e=>{set('owner',e.target.value||undefined,'резерв площадки');setAddMenu(false)}}><option value="">любой</option><option value="none">не назначен</option></select></label>
@@ -116,7 +119,7 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
     <div className="table-panel dense"><div className="table-scroll"><table className="systems-table hosts-table"><thead><tr>{canWrite?<th className="check"><input type="checkbox" aria-label="Выбрать все на странице" checked={!!items.length&&sel.length===items.length} onChange={e=>{setSel(e.target.checked?items.map(h=>h.asset_uid):[]);setAllByFilter(false)}}/></th>:null}{th('name','Имя')}{cols.map(k=><Fragment key={k}>{th(k,colNames[k])}</Fragment>)}</tr></thead>
      <tbody>{groups.map(([g,list])=><GroupRows key={g||'all'} label={g} count={list.length} span={cols.length+1+(canWrite?1:0)}>{list.map(h=><tr key={h.asset_uid} className={sel.includes(h.asset_uid)||allByFilter?'selected':''}>
       {canWrite?<td className="check"><input type="checkbox" aria-label={'Выбрать '+h.name} checked={allByFilter||sel.includes(h.asset_uid)} onChange={e=>{setAllByFilter(false);setSel(s=>e.target.checked?[...s,h.asset_uid]:s.filter(x=>x!==h.asset_uid))}}/></td>:null}
-      <td><button className="asset-link plain" aria-label={'Открыть карточку '+h.name} onClick={()=>onOpenAsset(h.asset_uid)}><strong>{h.name}</strong></button></td>
+      <td><button className="asset-link plain" aria-label={'Открыть карточку '+h.name} onClick={()=>onOpenAsset(h.asset_uid)}><strong>{h.name}</strong></button><LabelChips labels={h.labels}/></td>
       {cols.map(k=><td key={k} className={k==='last'?'num':''}>{cell[k](h)}</td>)}</tr>)}</GroupRows>)}</tbody></table></div>
      {page&&!items.length?<div className="empty"><span>▦</span><h3>{c?.total?'Совпадений нет':'Здесь появятся ваши хосты'}</h3><p>{c?.total?'Измените поиск или уберите фильтры.':'Зарегистрированные источники наполнят реестр после первого успешного сбора.'}</p></div>:!page?<div className="empty" role="status">Загружаем реестр…</div>:null}</div>
     <div className="systems-footer hosts-footer"><span>Показаны {page&&items.length?fmt(offset+1)+'–'+fmt(offset+items.length):'0'} из {fmt(page?.total??0)} по фильтру · всего в реестре {fmt(c?.total??0)}</span><span className="spacer"/>

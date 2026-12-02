@@ -67,6 +67,13 @@ try{
  checks.push('C53.05 network levels: subnet tree with passport and anomalies, L2 and sites views');
  // C57: раздел «Платформы» — без снимков показывает, откуда они берутся
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Платформы/}).click();await expect(page.getByRole('heading',{name:'Платформ пока нет'})).toBeVisible();checks.push('C57 platforms view: empty state explains KVM by SSH and AD computers');
+ // C57.04: метки — справочник у администратора, метка в фильтре «Систем»
+ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Метки/}).click();await expect(page.getByRole('heading',{name:'Метки.'})).toBeVisible();
+ await page.getByLabel('Название метки').fill('КИИ');await page.getByRole('radio',{name:'малиновый'}).click();await page.getByRole('button',{name:'Добавить'}).click();
+ await expect(page.locator('.label-chip',{hasText:'КИИ'})).toBeVisible();
+ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Системы/}).click();await page.getByRole('button',{name:'+ Фильтр'}).click();
+ await expect(page.getByLabel('Метка').locator('option',{hasText:'КИИ'})).toHaveCount(1);await page.getByRole('button',{name:'Готово'}).click();
+ checks.push('C57.04 labels: admin creates a label; it appears in the systems label filter');
  // C51: «Обследования сети» — вкладки, подсеть из боковой панели, запуск, результат настоящего collector
  await page.getByRole('button',{name:/Обследования сети/}).click();await expect(page.getByRole('heading',{name:'Обследования сети.'})).toBeVisible();
  await page.getByRole('button',{name:'+ Новая подсеть'}).click();let drawer=page.getByRole('dialog',{name:'Новая подсеть'});

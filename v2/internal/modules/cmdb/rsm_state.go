@@ -246,12 +246,13 @@ func (Store) Node(ctx context.Context, tx pgx.Tx, tenant, kind, id string) (Node
 
 // SystemState — строка списка систем с состоянием.
 type SystemState struct {
-	UID           string    `json:"service_uid"`
-	Name          string    `json:"name"`
-	Criticality   string    `json:"criticality"`
-	Direction     *string   `json:"direction_uid"`
-	BusinessOwner *string   `json:"business_owner"`
-	State         NodeState `json:"state"`
+	UID           string     `json:"service_uid"`
+	Name          string     `json:"name"`
+	Criticality   string     `json:"criticality"`
+	Direction     *string    `json:"direction_uid"`
+	BusinessOwner *string    `json:"business_owner"`
+	State         NodeState  `json:"state"`
+	Labels        []LabelRef `json:"labels"` // C57.04
 }
 
 // SystemFilter — фильтры списка систем (все — на сервере): цвет, важность (несколько), вид среды, направление
@@ -263,6 +264,7 @@ type SystemFilter struct {
 	Direction   string
 	Problems    bool
 	NoOwner     bool
+	Label       string // C57.04: label_id
 	Query       string
 	Offset      int
 	Limit       int
@@ -275,7 +277,8 @@ func (f SystemFilter) valid() bool {
 		}
 	}
 	return len(f.Query) <= 200 && f.Offset >= 0 && f.Offset <= 10000 && (f.Color == "" || f.Color == "red" || f.Color == "yellow" || f.Color == "green" || f.Color == "grey") &&
-		(f.EnvKind == "" || environmentKinds[f.EnvKind]) && (f.Direction == "" || f.Direction == "none" || identifier.Valid(f.Direction))
+		(f.EnvKind == "" || environmentKinds[f.EnvKind]) && (f.Direction == "" || f.Direction == "none" || identifier.Valid(f.Direction)) &&
+		(f.Label == "" || identifier.Valid(f.Label))
 }
 
 // SystemsByState — страница систем: сначала проблемные, затем по имени; группировка по направлению делается в Web
@@ -298,8 +301,9 @@ AND ($4='' OR EXISTS(SELECT 1 FROM cmdb.environments e WHERE e.tenant_id=s.tenan
 AND ($5='' OR ($5='none' AND s.direction_uid IS NULL) OR s.direction_uid::text=$5)
 AND (NOT $6 OR COALESCE(ns.color,'grey') IN ('red','yellow')) AND (NOT $7 OR s.business_owner IS NULL)
 AND ($10='' OR strpos(lower(s.name),lower($10))>0 OR strpos(lower(COALESCE(s.business_owner,'')),lower($10))>0)
+AND ($11='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=s.tenant_id AND k.object_kind='system' AND k.object_id=s.service_uid AND k.label_id::text=$11))
 ORDER BY CASE COALESCE(ns.color,'grey') WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 WHEN 'grey' THEN 2 ELSE 3 END,lower(s.name),s.service_uid OFFSET $8 LIMIT $9`,
-		tenant, f.Color, f.Criticality, f.EnvKind, f.Direction, f.Problems, f.NoOwner, f.Offset, f.Limit, f.Query)
+		tenant, f.Color, f.Criticality, f.EnvKind, f.Direction, f.Problems, f.NoOwner, f.Offset, f.Limit, f.Query, f.Label)
 	if e != nil {
 		return nil, e
 	}
@@ -311,6 +315,7 @@ ORDER BY CASE COALESCE(ns.color,'grey') WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 W
 		if e = rows.Scan(&x.UID, &x.Name, &x.Criticality, &x.Direction, &x.BusinessOwner, &st.Kind, &st.ID, &st.Color, &st.Hosts, &st.Green, &st.Yellow, &st.Red, &st.Grey, &st.Unassigned, &st.Reasons, &st.ComputedAt, &st.Fresh, &st.Problems); e != nil {
 			return nil, e
 		}
+		x.Labels = []LabelRef{}
 		out = append(out, x)
 	}
 	return out, rows.Err()

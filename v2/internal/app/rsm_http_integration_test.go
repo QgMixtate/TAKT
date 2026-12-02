@@ -522,4 +522,60 @@ func TestC54RSMHTTP(t *testing.T) {
 	if assigned.Applied != 1 || len(hp.Items) != 1 || hp.Items[0].Owner != "Команда реестра" {
 		t.Fatalf("bulk assign must refresh the registry row: %+v %+v", assigned, hp)
 	}
+	// C57.04: метки — справочник ведёт администратор, ставит оператор; фильтры систем и хостов
+	var label struct {
+		ID       string `json:"label_id"`
+		Revision string `json:"revision"`
+	}
+	_ = json.Unmarshal(send("POST", "/api/v1/labels", `{"name":"КИИ","color":"magenta"}`, 201, "Label"), &label)
+	send("POST", "/api/v1/labels", `{"name":"кии","color":"blue"}`, 409, "")
+	send("POST", "/api/v1/labels", `{"name":"x","color":"pink"}`, 422, "")
+	var other struct {
+		ID string `json:"label_id"`
+	}
+	_ = json.Unmarshal(send("POST", "/api/v1/labels", `{"name":"На вывод","color":"grey"}`, 201, "Label"), &other)
+	get("/api/v1/labels", "LabelPage")
+	send("PUT", "/api/v1/labels/objects/system/"+service.UID, `{"label_ids":["`+label.ID+`"]}`, 200, "ObjectLabels")
+	send("PUT", "/api/v1/labels/objects/component/"+comp.ID, `{"label_ids":["`+label.ID+`","`+other.ID+`"]}`, 200, "ObjectLabels")
+	send("PUT", "/api/v1/labels/objects/host/"+h2, `{"label_ids":["`+label.ID+`"]}`, 200, "ObjectLabels")
+	send("PUT", "/api/v1/labels/objects/host/"+identifier.New(), `{"label_ids":[]}`, 404, "")
+	send("PUT", "/api/v1/labels/objects/rack/"+h2, `{"label_ids":[]}`, 422, "")
+	send("PUT", "/api/v1/labels/objects/host/"+h2, `{"label_ids":["`+identifier.New()+`"]}`, 422, "")
+	if raw := get("/api/v1/rsm/systems?label="+label.ID, "SystemPage"); !strings.Contains(string(raw), `"name":"КИИ"`) || !strings.Contains(string(raw), `"name":"CRM"`) {
+		t.Fatalf("systems by label: %s", raw)
+	}
+	if raw := get("/api/v1/rsm/systems?label="+other.ID, "SystemPage"); strings.Contains(string(raw), `"service_uid"`) {
+		t.Fatalf("no system has this label: %s", raw)
+	}
+	if raw := get("/api/v1/rsm/systems/"+service.UID+"/card", "SystemCard"); !strings.Contains(string(raw), `"labels":[{`) {
+		t.Fatalf("system card labels: %s", raw)
+	}
+	if raw := get("/api/v1/rsm/components/"+comp.ID+"/card", "ComponentCard"); strings.Count(string(raw), `"label_id"`) != 2 {
+		t.Fatalf("component card labels: %s", raw)
+	}
+	if raw := get("/api/v1/assets/"+h2+"/rsm", "AssetRSM"); !strings.Contains(string(raw), `"name":"КИИ"`) {
+		t.Fatalf("host labels: %s", raw)
+	}
+	_ = json.Unmarshal(get("/api/v1/hosts?label="+label.ID, "HostRegistryPage"), &hp)
+	if hp.Total != 1 || hp.Items[0].UID != h2 {
+		t.Fatalf("hosts by label: %+v", hp)
+	}
+	// оператор ставит метки, но не ведёт справочник
+	if err := f.users.Provision(ctx, false, tenant, "", "op57", password, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	ob := newBrowser(t, server)
+	opSession := ob.login(t, "op57")
+	if code, _, _ := ob.request(t, "POST", "/api/v1/labels", `{"name":"Пилот","color":"teal"}`, opSession.CSRFToken, "https://ui.example", nil); code != 403 {
+		t.Fatalf("operator must not create labels: %d", code)
+	}
+	if code, raw, _ := ob.request(t, "PUT", "/api/v1/labels/objects/host/"+h2, `{"label_ids":[]}`, opSession.CSRFToken, "https://ui.example", nil); code != 200 || !strings.Contains(string(raw), `"labels":[]`) {
+		t.Fatalf("operator sets labels: %d %s", code, raw)
+	}
+	// вывод метки снимает её со всех объектов
+	send("PATCH", "/api/v1/labels/"+label.ID, `{"revision":"`+label.Revision+`","retired":true}`, 200, "Label")
+	if raw := get("/api/v1/rsm/components/"+comp.ID+"/card", "ComponentCard"); strings.Count(string(raw), `"label_id"`) != 1 {
+		t.Fatalf("retired label must be removed: %s", raw)
+	}
+	send("PUT", "/api/v1/labels/objects/system/"+service.UID, `{"label_ids":["`+label.ID+`"]}`, 422, "")
 }

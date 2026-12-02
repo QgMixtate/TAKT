@@ -1,3 +1,4 @@
+import {LabelEditor} from './labels';
 import {Fragment,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type Asset,type AssetPlatform,type HostOverview,type InventoryDetail} from './api';
 import {TicketDialog,TicketsPanel} from './cards';
@@ -67,7 +68,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
   <button className="sr-close" ref={close} aria-label="Закрыть карточку" onClick={onClose}>×</button>
   <header className="card-header">
    <small className="kicker">Хост{primary?<> · <button className="link plain" onClick={()=>onOpenSystem(primary.service_uid)}>{primary.system_name}</button> / {primary.environment_name.toLowerCase()} / <button className="link plain" onClick={()=>onOpenComponent(primary.binding.component_id,primary.service_uid)}>{primary.component_name}</button></>:' · вне систем'}</small>
-   <div className="card-title"><h1 id="card-title">{name}</h1>
+   <div className="card-title"><h1 id="card-title">{name}</h1>{d?<LabelEditor kind="host" id={a.asset_uid} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={l=>setD({...d,labels:l})}/>:null}
     {stale||a.freshness==='stale'||ago!==null&&ago>=1?<span className="pill pill-bad">данные устарели{ago!==null?' '+ago+' дн':''}</span>:lastInv&&a.freshness==='unknown'?<span className="pill" title="Источник (portable-аудит, разовый сбор) не подтверждает свежесть данных">свежесть не подтверждена</span>:lastInv?<span className="pill pill-ok">данные актуальны</span>:<span className="pill">нет инвентаризации</span>}
     {presence?(missing?<span className="pill pill-bad">не в сети</span>:<span className="pill pill-blue">в сети</span>):null}
     {d?<span className="pill" title="Собрано из ожидаемых; «не поддерживается» источником не считается недостающим">{collected}/{d.sections.filter(s=>s.status!=='unsupported'&&s.status!=='not_requested'&&s.status!=='unknown').length} разделов</span>:null}
