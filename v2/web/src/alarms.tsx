@@ -119,6 +119,10 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
     <label>Авария держится, мин <input type="number" min={0} max={1440} value={s.incident_hold_minutes} onChange={e=>setSettings({...s,incident_hold_minutes:Number(e.target.value)})}/></label>
     <label>Влияние / срочность <span className="inline"><select aria-label="Влияние" value={s.incident_impact} onChange={e=>setSettings({...s,incident_impact:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select><select aria-label="Срочность" value={s.incident_urgency} onChange={e=>setSettings({...s,incident_urgency:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select></span></label>
     <p className="muted">Один инцидент на систему за 1 ч (новые тревоги — комментарием); во время окна изменения C49 не создаётся; закрытие тревоги — комментарий, инцидент не закрывается сам.</p>
+    <h2>Доступность ping/TCP</h2>
+    <label className="check"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Проверять раз в минуту с collector площадки</label>
+    <label>Кого проверять <select aria-label="Кого проверять" value={s.probe_min_criticality} onChange={e=>setSettings({...s,probe_min_criticality:e.target.value as MonitoringSettings['probe_min_criticality']})}><option value="any">все хосты с адресом</option><option value="low">системы: критичность низкая и выше</option><option value="medium">системы: средняя и выше</option><option value="high">системы: высокая и выше</option><option value="critical">системы: критичная</option></select></label>
+    <p className="muted">ICMP, если нет ответа — TCP 22/80/443/445/3389 (отказ соединения тоже значит «жив»). Порог «нет ответа» — в таблице порогов.</p>
     <button className="button primary" disabled={busy}>Сохранить правило</button>
    </form>:null}
    <Panel title="Уведомления"><p>Подписка в «Администрирование → Уведомления» на события «Тревога открыта», «Тревога: авария», «Тревога закрыта».</p></Panel>

@@ -229,3 +229,33 @@ FROM monitoring.alarms a WHERE tenant_id=$1 AND alarm_id=$2`, tenant, c.AlarmID)
 	}
 	return event(ctx, tx, tenant, c.AlarmID, "notified", "monitoring", typ)
 }
+
+// ProbeTarget — адрес хоста для проверки доступности.
+type ProbeTarget struct {
+	AssetUID string
+	Address  string
+}
+
+// ProbeTargets — хосты площадки collector с адресом из реестра хостов; minCriticality — «системы с критичностью не
+// ниже» (any — все хосты площадки). Не больше 5000.
+func (Store) ProbeTargets(ctx context.Context, tx pgx.Tx, tenant, site, minCriticality string) ([]ProbeTarget, error) {
+	rows, e := tx.Query(ctx, `SELECT h.asset_uid::text,h.ip FROM cmdb.host_registry h WHERE h.tenant_id=$1 AND h.site_id=$2 AND h.ip<>''
+AND ($3='any' OR EXISTS (SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id AND c.retired_at IS NULL
+ JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid AND s.retired_at IS NULL
+ WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.status='active' AND b.valid_to IS NULL
+ AND array_position(ARRAY['unknown','low','medium','high','critical'],s.criticality) >= array_position(ARRAY['unknown','low','medium','high','critical'],$3)))
+ORDER BY h.asset_uid LIMIT 5000`, tenant, site, minCriticality)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []ProbeTarget{}
+	for rows.Next() {
+		var t ProbeTarget
+		if e = rows.Scan(&t.AssetUID, &t.Address); e != nil {
+			return nil, e
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

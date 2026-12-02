@@ -242,20 +242,23 @@ func stricter(a, b Threshold) bool {
 
 // Settings — правило «тревога → инцидент» (макет 19).
 type Settings struct {
-	IncidentEnabled bool    `json:"incident_enabled"`
-	MinCriticality  string  `json:"incident_min_criticality"`
-	HoldMinutes     int     `json:"incident_hold_minutes"`
-	Impact          int     `json:"incident_impact"`
-	Urgency         int     `json:"incident_urgency"`
-	Revision        *string `json:"revision"`
+	IncidentEnabled bool   `json:"incident_enabled"`
+	MinCriticality  string `json:"incident_min_criticality"`
+	HoldMinutes     int    `json:"incident_hold_minutes"`
+	Impact          int    `json:"incident_impact"`
+	Urgency         int    `json:"incident_urgency"`
+	// C55.02 ч. 3: доступность ping/TCP с collector — для хостов систем с критичностью не ниже ProbeMinCriticality
+	ProbeEnabled        bool    `json:"probe_enabled"`
+	ProbeMinCriticality string  `json:"probe_min_criticality"`
+	Revision            *string `json:"revision"`
 }
 
-var DefaultSettings = Settings{IncidentEnabled: true, MinCriticality: "high", HoldMinutes: 5, Impact: 2, Urgency: 1}
+var DefaultSettings = Settings{IncidentEnabled: true, MinCriticality: "high", HoldMinutes: 5, Impact: 2, Urgency: 1, ProbeEnabled: true, ProbeMinCriticality: "medium"}
 
 func (Store) Settings(ctx context.Context, tx pgx.Tx, tenant string) (Settings, error) {
 	s := DefaultSettings
-	e := tx.QueryRow(ctx, `SELECT incident_enabled,incident_min_criticality,incident_hold_minutes,incident_impact,incident_urgency,revision::text FROM monitoring.settings WHERE tenant_id=$1`, tenant).
-		Scan(&s.IncidentEnabled, &s.MinCriticality, &s.HoldMinutes, &s.Impact, &s.Urgency, &s.Revision)
+	e := tx.QueryRow(ctx, `SELECT incident_enabled,incident_min_criticality,incident_hold_minutes,incident_impact,incident_urgency,probe_enabled,probe_min_criticality,revision::text FROM monitoring.settings WHERE tenant_id=$1`, tenant).
+		Scan(&s.IncidentEnabled, &s.MinCriticality, &s.HoldMinutes, &s.Impact, &s.Urgency, &s.ProbeEnabled, &s.ProbeMinCriticality, &s.Revision)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return DefaultSettings, nil
 	}
@@ -264,13 +267,13 @@ func (Store) Settings(ctx context.Context, tx pgx.Tx, tenant string) (Settings, 
 
 func (st Store) SaveSettings(ctx context.Context, tx pgx.Tx, tenant, actor string, s Settings) (Settings, error) {
 	if s.MinCriticality != "medium" && s.MinCriticality != "high" && s.MinCriticality != "critical" || s.HoldMinutes < 0 || s.HoldMinutes > 1440 ||
-		s.Impact < 1 || s.Impact > 3 || s.Urgency < 1 || s.Urgency > 3 {
+		s.Impact < 1 || s.Impact > 3 || s.Urgency < 1 || s.Urgency > 3 || !map[string]bool{"any": true, "low": true, "medium": true, "high": true, "critical": true}[s.ProbeMinCriticality] {
 		return s, domain.Invalid
 	}
-	_, e := tx.Exec(ctx, `INSERT INTO monitoring.settings(tenant_id,incident_enabled,incident_min_criticality,incident_hold_minutes,incident_impact,incident_urgency,updated_by)
-VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (tenant_id) DO UPDATE SET incident_enabled=EXCLUDED.incident_enabled,incident_min_criticality=EXCLUDED.incident_min_criticality,
-incident_hold_minutes=EXCLUDED.incident_hold_minutes,incident_impact=EXCLUDED.incident_impact,incident_urgency=EXCLUDED.incident_urgency,updated_by=EXCLUDED.updated_by,updated_at=now(),
-revision=monitoring.settings.revision+1`, tenant, s.IncidentEnabled, s.MinCriticality, s.HoldMinutes, s.Impact, s.Urgency, actor)
+	_, e := tx.Exec(ctx, `INSERT INTO monitoring.settings(tenant_id,incident_enabled,incident_min_criticality,incident_hold_minutes,incident_impact,incident_urgency,probe_enabled,probe_min_criticality,updated_by)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (tenant_id) DO UPDATE SET incident_enabled=EXCLUDED.incident_enabled,incident_min_criticality=EXCLUDED.incident_min_criticality,
+incident_hold_minutes=EXCLUDED.incident_hold_minutes,incident_impact=EXCLUDED.incident_impact,incident_urgency=EXCLUDED.incident_urgency,probe_enabled=EXCLUDED.probe_enabled,
+probe_min_criticality=EXCLUDED.probe_min_criticality,updated_by=EXCLUDED.updated_by,updated_at=now(),revision=monitoring.settings.revision+1`, tenant, s.IncidentEnabled, s.MinCriticality, s.HoldMinutes, s.Impact, s.Urgency, s.ProbeEnabled, s.ProbeMinCriticality, actor)
 	if e != nil {
 		return s, e
 	}

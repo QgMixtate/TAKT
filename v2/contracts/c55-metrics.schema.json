@@ -445,6 +445,44 @@
      "items": {
       "$ref": "#/$defs/ServiceState"
      }
+    },
+    "availability": {
+     "oneOf": [
+      {
+       "type": "object",
+       "description": "Доступность ping/TCP с collector (C55.02 ч. 3)",
+       "properties": {
+        "last_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "reachable": {
+         "type": "boolean"
+        },
+        "pct_24h": {
+         "oneOf": [
+          {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 100
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "last_at",
+        "reachable",
+        "pct_24h"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -455,7 +493,8 @@
     "last_point_at",
     "memory_total_mb",
     "series",
-    "services"
+    "services",
+    "availability"
    ],
    "additionalProperties": false
   },
@@ -937,6 +976,18 @@
      "minimum": 1,
      "maximum": 3
     },
+    "probe_enabled": {
+     "type": "boolean"
+    },
+    "probe_min_criticality": {
+     "enum": [
+      "any",
+      "low",
+      "medium",
+      "high",
+      "critical"
+     ]
+    },
     "revision": {
      "oneOf": [
       {
@@ -956,6 +1007,8 @@
     "incident_hold_minutes",
     "incident_impact",
     "incident_urgency",
+    "probe_enabled",
+    "probe_min_criticality",
     "revision"
    ]
   },
@@ -976,6 +1029,172 @@
    "required": [
     "items",
     "settings"
+   ],
+   "additionalProperties": false
+  },
+  "ProbeTarget": {
+   "type": "object",
+   "properties": {
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "address": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "asset_uid",
+    "address"
+   ],
+   "additionalProperties": false
+  },
+  "ProbeTargets": {
+   "type": "object",
+   "description": "Адреса для проверки доступности collector своей площадки (хосты систем по фильтру)",
+   "properties": {
+    "interval_seconds": {
+     "type": "integer",
+     "minimum": 30,
+     "maximum": 3600
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 5000,
+     "items": {
+      "$ref": "#/$defs/ProbeTarget"
+     }
+    }
+   },
+   "required": [
+    "interval_seconds",
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "ProbeResult": {
+   "type": "object",
+   "properties": {
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "address": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "reachable": {
+     "type": "boolean"
+    },
+    "method": {
+     "enum": [
+      "icmp",
+      "tcp",
+      "none"
+     ]
+    }
+   },
+   "required": [
+    "asset_uid",
+    "address",
+    "reachable",
+    "method"
+   ],
+   "additionalProperties": false
+  },
+  "ProbeBatch": {
+   "type": "object",
+   "properties": {
+    "major": {
+     "const": 1
+    },
+    "batch_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "tenant_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "source_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "generation_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "probed_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "results": {
+     "type": "array",
+     "maxItems": 5000,
+     "items": {
+      "$ref": "#/$defs/ProbeResult"
+     }
+    }
+   },
+   "required": [
+    "major",
+    "batch_id",
+    "tenant_id",
+    "source_id",
+    "generation_id",
+    "probed_at",
+    "results"
+   ],
+   "additionalProperties": false
+  },
+  "SignedProbeBatch": {
+   "type": "object",
+   "description": "Подпись Ed25519 ключом collector над 'SURVEYSCAN-PROBES-V1\\n' + RFC 8785 JSON payload",
+   "properties": {
+    "payload": {
+     "$ref": "#/$defs/ProbeBatch"
+    },
+    "payload_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "key_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "signature": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    }
+   },
+   "required": [
+    "payload",
+    "payload_sha256",
+    "key_id",
+    "signature"
+   ],
+   "additionalProperties": false
+  },
+  "ProbeBatchResult": {
+   "type": "object",
+   "properties": {
+    "batch_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "accepted": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "batch_id",
+    "accepted"
    ],
    "additionalProperties": false
   }

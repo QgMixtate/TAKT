@@ -719,8 +719,8 @@ func (c *Collector) Run(ctx context.Context) error {
 	go func() { finished <- server.ListenAndServeTLS("", "") }()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	renewalAt, profileAt, heartbeatAt, discoveryAt, targetsAt := time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
-	var discoveryBusy atomic.Bool
+	renewalAt, profileAt, heartbeatAt, discoveryAt, targetsAt, probesAt := time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	var discoveryBusy, probesBusy atomic.Bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -754,6 +754,10 @@ func (c *Collector) Run(ctx context.Context) error {
 				if !time.Now().Before(discoveryAt) && c.signing != nil { // C51.02: задания обследования сети из Web
 					go c.discoveryLoop(ctx, &discoveryBusy)
 					discoveryAt = time.Now().Add(30 * time.Second)
+				}
+				if !time.Now().Before(probesAt) && c.signing != nil { // C55.02: доступность хостов площадки
+					go c.probeLoop(ctx, &probesBusy)
+					probesAt = time.Now().Add(time.Minute)
 				}
 				if !time.Now().Before(heartbeatAt) {
 					task, cancel := context.WithTimeout(ctx, 3*time.Second)

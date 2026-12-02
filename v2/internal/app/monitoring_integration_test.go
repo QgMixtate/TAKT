@@ -295,7 +295,7 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	_ = json.Unmarshal(admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":70,"warn_minutes":15,"crit_value":85,"crit_minutes":15}`, 200, "Threshold"), &saved)
 	admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":90,"crit_value":85}`, 422, "")
 	admin("POST", "/api/v1/monitoring/thresholds/"+*saved.RuleID+"/retire", `{}`, 200, "")
-	admin("PUT", "/api/v1/monitoring/settings", `{"incident_enabled":false,"incident_min_criticality":"critical","incident_hold_minutes":10,"incident_impact":1,"incident_urgency":2,"revision":null}`, 200, "MonitoringSettings")
+	admin("PUT", "/api/v1/monitoring/settings", `{"incident_enabled":false,"incident_min_criticality":"critical","incident_hold_minutes":10,"incident_impact":1,"incident_urgency":2,"probe_enabled":true,"probe_min_criticality":"any","revision":null}`, 200, "MonitoringSettings")
 }
 
 func itsmCreate(ctx context.Context, f *registryFixture, in itsm.Input) (string, error) {

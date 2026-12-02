@@ -224,6 +224,14 @@ type HostMetrics struct {
 	MemoryTotalMB *float64                 `json:"memory_total_mb"`
 	Series        []MetricSeries           `json:"series"`
 	Services      []contracts.ServiceState `json:"services"`
+	Availability  *HostAvailability        `json:"availability"`
+}
+
+// HostAvailability — доступность ping/TCP с collector (C55.02 ч. 3): последняя проверка и доля за 24 ч.
+type HostAvailability struct {
+	LastAt    time.Time `json:"last_at"`
+	Reachable bool      `json:"reachable"`
+	Pct24h    *float64  `json:"pct_24h"`
 }
 
 // metricRanges — глубина и шаг графика: не больше ~400 точек на ряд.
@@ -327,6 +335,25 @@ func (r *Registry) HostMetrics(ctx context.Context, id accessport.Identity, uid,
 		}
 	}
 	sort.Slice(out.Services, func(i, j int) bool { return out.Services[i].Name < out.Services[j].Name })
+	reach, e := tsdb.Selector("takt_reachable", labels)
+	if e != nil {
+		return out, e
+	}
+	lastAt, e := r.Metrics.Query(ctx, "tlast_over_time("+reach+"[10m])", now)
+	if e != nil {
+		return out, e
+	}
+	if len(lastAt) == 1 {
+		a := HostAvailability{LastAt: time.Unix(int64(lastAt[0].Points[0][1]), 0).UTC()}
+		if v, e := r.Metrics.Query(ctx, "last_over_time("+reach+"[10m])", now); e == nil && len(v) == 1 {
+			a.Reachable = v[0].Points[0][1] >= 1
+		}
+		if v, e := r.Metrics.Query(ctx, "avg_over_time("+reach+"[24h])", now); e == nil && len(v) == 1 {
+			p := v[0].Points[0][1] * 100
+			a.Pct24h = &p
+		}
+		out.Availability = &a
+	}
 	return out, nil
 }
 

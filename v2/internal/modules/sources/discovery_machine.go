@@ -142,6 +142,22 @@ const PlatformSignaturePrefix = contracts.PlatformSignaturePrefix
 // VerifyPlatformSnapshot проверяет снимок платформы, подписанный ключом collector, в транзакции вызывающего: сумму,
 // подпись и что collector отправляет от своего имени. Возвращает полезную нагрузку для разбора модулем cmdb.
 func (s *MachineService) VerifyPlatformSnapshot(ctx context.Context, tx pgx.Tx, fp string, raw []byte) (json.RawMessage, MachineActor, error) {
+	return s.verifyCollectorSigned(ctx, tx, fp, raw, PlatformSignaturePrefix)
+}
+
+// VerifyProbeBatch — C55.02 ч. 3: пакет проверок доступности, подписанный ключом collector (свой префикс домена).
+func (s *MachineService) VerifyProbeBatch(ctx context.Context, tx pgx.Tx, fp string, raw []byte) (json.RawMessage, MachineActor, error) {
+	return s.verifyCollectorSigned(ctx, tx, fp, raw, contracts.ProbesSignaturePrefix)
+}
+
+// CollectorActor — личность collector по отпечатку mTLS (организация, площадка, источник).
+func (s *MachineService) CollectorActor(ctx context.Context, tx pgx.Tx, fp string) (MachineActor, error) {
+	return s.collectorActor(ctx, tx, fp)
+}
+
+// verifyCollectorSigned — подписанный пакет collector: дайджест канонического JSON, личность — отправитель mTLS, ключ —
+// активный ingest_binding collector, подпись Ed25519 над prefix + canonical.
+func (s *MachineService) verifyCollectorSigned(ctx context.Context, tx pgx.Tx, fp string, raw []byte, prefix string) (json.RawMessage, MachineActor, error) {
 	var signed SignedDiscoveryResult
 	if e := strict(raw, &signed); e != nil {
 		return nil, MachineActor{}, e
@@ -178,7 +194,7 @@ func (s *MachineService) VerifyPlatformSnapshot(ctx context.Context, tx pgx.Tx, 
 		return nil, actor, e
 	}
 	signature, e := base64.RawURLEncoding.Strict().DecodeString(signed.Signature)
-	if e != nil || len(public) != ed25519.PublicKeySize || !ed25519.Verify(public, append([]byte(PlatformSignaturePrefix), canonical...), signature) {
+	if e != nil || len(public) != ed25519.PublicKeySize || !ed25519.Verify(public, append([]byte(prefix), canonical...), signature) {
 		return nil, actor, domain.Invalid
 	}
 	return signed.Payload, actor, nil

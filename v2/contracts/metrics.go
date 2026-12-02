@@ -113,3 +113,54 @@ func (b MetricsBatch) Check(now time.Time) error {
 	}
 	return nil
 }
+
+// C55.02 ч. 3 — доступность ping/TCP: collector своей площадки получает адреса и шлёт результаты, подписанные своим
+// ключом с префиксом ProbesSignaturePrefix (c55-metrics: ProbeTargets, ProbeBatch, SignedProbeBatch).
+const ProbesSignaturePrefix = "SURVEYSCAN-PROBES-V1\n"
+
+type ProbeTarget struct {
+	AssetUID string `json:"asset_uid"`
+	Address  string `json:"address"`
+}
+
+type ProbeTargets struct {
+	IntervalSeconds int           `json:"interval_seconds"`
+	Items           []ProbeTarget `json:"items"`
+}
+
+type ProbeResult struct {
+	AssetUID  string `json:"asset_uid"`
+	Address   string `json:"address"`
+	Reachable bool   `json:"reachable"`
+	Method    string `json:"method"` // icmp | tcp | none
+}
+
+type ProbeBatch struct {
+	Major      int           `json:"major"`
+	BatchID    string        `json:"batch_id"`
+	Tenant     string        `json:"tenant_id"`
+	Source     string        `json:"source_id"`
+	Generation string        `json:"generation_id"`
+	ProbedAt   time.Time     `json:"probed_at"`
+	Results    []ProbeResult `json:"results"`
+}
+
+type ProbeBatchResult struct {
+	BatchID  string `json:"batch_id"`
+	Accepted int    `json:"accepted"`
+}
+
+// Check — ограничения пакета проб (как в схеме): до 5000 результатов, время — не старше 10 мин и не в будущем.
+func (b ProbeBatch) Check(now time.Time) error {
+	bad := errors.New("probe batch invalid")
+	if b.Major != 1 || !metricsUUID.MatchString(b.BatchID) || !metricsUUID.MatchString(b.Tenant) || !metricsUUID.MatchString(b.Source) || !metricsUUID.MatchString(b.Generation) ||
+		b.ProbedAt.Before(now.Add(-10*time.Minute)) || b.ProbedAt.After(now.Add(2*time.Minute)) || len(b.Results) > 5000 || b.Results == nil {
+		return bad
+	}
+	for _, r := range b.Results {
+		if !metricsUUID.MatchString(r.AssetUID) || r.Address == "" || len(r.Address) > 64 || (r.Method != "icmp" && r.Method != "tcp" && r.Method != "none") || r.Reachable != (r.Method != "none") {
+			return bad
+		}
+	}
+	return nil
+}
