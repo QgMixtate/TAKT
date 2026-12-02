@@ -194,7 +194,14 @@ impl Agent {
         let (mut inventory_at, mut heartbeat_at, mut profile_at, mut profile12_at) = (now(), now(), now(), now());
         let (mut delivery_at, mut backoff) = (now(), Duration::from_secs(1));
         let mut renewal_at = now();
+        let mut metrics = crate::metrics::Metrics::new();
         while !stop() {
+            if let Some(m) = metrics.as_mut() {
+                let client = &self.client;
+                if let Some(code) = m.tick(crate::metrics::now_unix(), &mut |p| crate::metrics::send(client, p)) {
+                    report(code);
+                }
+            }
             if now() >= profile_at {
                 self.poll_profile10();
                 profile_at = now() + Duration::from_secs(20);

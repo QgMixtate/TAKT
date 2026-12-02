@@ -21,6 +21,7 @@ pub mod spool12;
 #[cfg(target_os = "linux")]
 pub mod collect_linux;
 pub mod run;
+pub mod metrics;
 pub mod renew;
 #[cfg(windows)]
 pub mod collect_windows;
