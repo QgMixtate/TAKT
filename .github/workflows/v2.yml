@@ -144,7 +144,7 @@ jobs:
         env:
           C15_SMOKE_PLATFORM: linux/amd64
         run: .contract-tools/bin/python scripts/c15_relay_smoke.py
-      - name: VM center stand selftest (grant by prepare.json, compiled Linux agent enroll and run12 daemon, facts in PostgreSQL)
+      - name: VM center stand selftest (Rust agent by registration code, run daemon, facts in PostgreSQL)
         run: .contract-tools/bin/python scripts/vm_center.py --selftest
       - name: Portable package upload (C23.03) — slow body to the center, surveyscanctl via deploy/nginx.conf edge
         run: .contract-tools/bin/python scripts/portable_http_smoke.py

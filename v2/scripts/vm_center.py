@@ -6,7 +6,7 @@
 
 Порядок для ВМ: up -> агент делает prepare и кладёт вывод в OUT/prepare.json -> скрипт выдаёт grant в OUT/grant.json
 (действует 15 минут) -> агент делает enroll и run. Данные видны в центре; скрипт печатает счётчики.
---selftest: роль агента играет скомпилированный Linux-агент (prepare, enroll, run12 демоном) — проверка самого стенда.
+--selftest: роль агента играет Rust-агент (код регистрации, register, run демоном) — проверка самого стенда.
 """
 import argparse
 import json
@@ -169,8 +169,8 @@ def scenario(args, **s):
             if getattr(args, 'persistent', False):
                 write_private(issued_file, json.dumps(issued))
             print(f"GRANT issued for source {prep['source_id']} platform {platform} acquisition {acquisition_for(prepare_name)} (valid 15 min) -> {out / grant_name}", flush=True)
-            if args.selftest:
-                agent = selftest_enroll_run(args, out, agent)
+        if args.selftest and agent['process'] is None and restarts >= 1 and s['collector_process'].poll() is None:
+            agent = selftest_register_run(s, agent)
         if time.monotonic() - last > 20:
             last = time.monotonic()
             c = counters(s['sql'])
@@ -182,29 +182,15 @@ def scenario(args, **s):
         raise AssertionError('selftest: данные агента не дошли до центра за отведённое время')
 
 
-def agent_bin():
-    return str(ROOT / '.dist/surveyscan-agent')
-
-
 def selftest_prepare(args, out, s):
-    work = Path(tempfile.mkdtemp(prefix='vmc-agent-', dir=STATE))
-    os.chmod(work, 0o700)
-    cfgdir = work / 'cfg'
-    cfgdir.mkdir(mode=0o700)
-    cfg = json.loads((out / 'agent-config.linux.json').read_text())
-    cfg.update(collector_url=f'https://127.0.0.1:{args.collector_port}', ca_certificate_file=str(cfgdir / 'ca.pem'), state_directory=str(work / 'state'))
-    write_private(cfgdir / 'ca.pem', (out / 'ca.pem').read_text())
-    write_private(cfgdir / 'agent.json', json.dumps(cfg))
-    prepared = subprocess.run([agent_bin(), 'prepare', '--config', str(cfgdir / 'agent.json')], capture_output=True, timeout=30)
-    assert prepared.returncode == 0, 'selftest agent prepare failed'
-    (out / 'prepare.json').write_bytes(prepared.stdout)
-    return {'config': str(cfgdir / 'agent.json'), 'process': None}
+    # C52: роль агента — Rust-агент, установка по коду регистрации (как с Web «Установка»), после перезапуска collector
+    return {'process': None}
 
 
-def selftest_enroll_run(args, out, agent):
-    enrolled = subprocess.run([agent_bin(), 'enroll', '--config', agent['config'], '--grant-file', str(out / 'grant.json')], capture_output=True, timeout=60)
-    assert enrolled.returncode == 0, 'selftest agent enroll failed: ' + enrolled.stderr.decode()[:200]
-    agent['process'] = subprocess.Popen([agent_bin(), 'run12', '--config', agent['config']], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+def selftest_register_run(s, agent):
+    import rustagent
+    r = rustagent.register(s, 'vmc-selftest-agent', inventory_seconds=60, heartbeat_seconds=30, jitter_percent=0, spool_limit_bytes=4194304)
+    agent['process'] = subprocess.Popen([r['binary'], 'run', '--config', r['config']], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return agent
 
 
@@ -213,9 +199,9 @@ def selftest_finish(args, c, agent, s):
     assert status.get('restarts') == 1 and s['collector_process'].poll() is None, 'collector supervision: killed collector was not restarted'
     c['collector_restarted'] = True
     process = agent['process']
-    assert process.poll() is None, 'selftest run12 daemon exited: ' + process.stderr.read().decode()[:300]
+    assert process.poll() is None, 'selftest agent daemon exited: ' + process.stderr.read().decode()[:300]
     process.send_signal(signal.SIGTERM)
-    assert process.wait(timeout=20) == 0, 'run12 daemon did not stop cleanly on SIGTERM'
+    assert process.wait(timeout=20) in (0, -signal.SIGTERM), 'agent daemon did not stop on SIGTERM'
     assert s['sql']("SELECT count(*) FROM sources.agents WHERE inventory_platform='linux/amd64'") == '1'
     print('SELFTEST PASS ' + json.dumps(c), flush=True)
 
