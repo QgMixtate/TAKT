@@ -28,6 +28,7 @@ type RSMNav struct {
 	Conflicts  int `json:"conflicts"`
 	MyTasks    int `json:"my_tasks"` // до 999
 	Tickets    int `json:"tickets_open"`
+	Alarms     int `json:"alarms_open"` // C55.02
 	Sites      int `json:"sites"`
 }
 
@@ -44,7 +45,8 @@ JOIN cmdb.services sv ON sv.tenant_id=e.tenant_id AND sv.service_uid=e.service_u
 (SELECT count(*) FROM assets.assets WHERE tenant_id=$1 AND merged_into IS NULL AND retired_at IS NULL),
 (SELECT count(*) FROM assets.reconciliation_conflicts WHERE tenant_id=$1 AND state='open'),
 (SELECT count(*) FROM itsm.tickets WHERE tenant_id=$1 AND resolved_at IS NULL AND closed_at IS NULL),
-(SELECT count(*) FROM scope.sites WHERE tenant_id=$1)`, id.TenantID).Scan(&out.Systems, &out.Components, &out.Hosts, &out.Conflicts, &out.Tickets, &out.Sites); e != nil {
+(SELECT count(*) FROM monitoring.alarms WHERE tenant_id=$1 AND state='open'),
+(SELECT count(*) FROM scope.sites WHERE tenant_id=$1)`, id.TenantID).Scan(&out.Systems, &out.Components, &out.Hosts, &out.Conflicts, &out.Tickets, &out.Alarms, &out.Sites); e != nil {
 		return out, e
 	}
 	mine, e := r.Owners.Worklist(ctx, tx, id.TenantID, id.UserID, "mine", "", 999)

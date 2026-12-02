@@ -2356,6 +2356,10 @@
      "type": "integer",
      "minimum": 0
     },
+    "alarms_open": {
+     "type": "integer",
+     "minimum": 0
+    },
     "sites": {
      "type": "integer",
      "minimum": 0
@@ -2368,6 +2372,7 @@
     "conflicts",
     "my_tasks",
     "tickets_open",
+    "alarms_open",
     "sites"
    ],
    "additionalProperties": false

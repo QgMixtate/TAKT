@@ -74,6 +74,18 @@ try{
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Системы/}).click();await page.getByRole('button',{name:'+ Фильтр'}).click();
  await expect(page.getByLabel('Метка').locator('option',{hasText:'КИИ'})).toHaveCount(1);await page.getByRole('button',{name:'Готово'}).click();
  checks.push('C57.04 labels: admin creates a label; it appears in the systems label filter');
+ // C55.02: тревоги (пусто — нет агента с метриками) и пороги у администратора: изменить порог ЦП по умолчанию и сбросить
+ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Тревоги/}).click();await expect(page.getByRole('heading',{name:'Тревоги.'})).toBeVisible();
+ await expect(page.getByText('Открытых тревог нет')).toBeVisible();await expect(page.getByRole('toolbar',{name:'Тревоги'})).toContainText('в аварии');
+ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Мониторинг/}).click();await expect(page.getByRole('heading',{name:'Мониторинг.'})).toBeVisible();
+ await expect(page.locator('.panel-table').first()).toContainText('> 90 % 15 мин');
+ await page.getByLabel('Внимание, %').fill('70');await page.getByLabel('Внимание дольше, мин').fill('15');await page.getByLabel('Авария, %').fill('85');await page.getByLabel('Авария дольше, мин').fill('15');
+ await page.getByRole('button',{name:'Сохранить порог'}).click();await expect(page.getByRole('status').filter({hasText:'Порог сохранён'})).toBeVisible();
+ await expect(page.locator('.panel-table').first()).toContainText('по умолчанию (изменено)');await expect(page.locator('.panel-table').first()).toContainText('> 85 % 15 мин');
+ await page.getByRole('button',{name:'Сбросить'}).first().click();await expect(page.getByRole('status').filter({hasText:'возвращён к встроенному'})).toBeVisible();
+ await page.getByRole('button',{name:'Сохранить правило'}).click();await expect(page.getByRole('status').filter({hasText:'Правило сохранено'})).toBeVisible();
+ await page.screenshot({path:'../.local/c55-02-monitoring-admin.png',fullPage:true});
+ checks.push('C55.02 alarms list and monitoring admin: threshold saved and reset, incident rule saved');
  // C51: «Обследования сети» — вкладки, подсеть из боковой панели, запуск, результат настоящего collector
  await page.getByRole('button',{name:/Обследования сети/}).click();await expect(page.getByRole('heading',{name:'Обследования сети.'})).toBeVisible();
  await page.getByRole('button',{name:'+ Новая подсеть'}).click();let drawer=page.getByRole('dialog',{name:'Новая подсеть'});

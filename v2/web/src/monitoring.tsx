@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {api,errorMessage,ApiError,type HostMetrics,type MetricRange,type MetricSeries} from './api';
 import {useLoad} from './ui';
+import {HostAlarms} from './alarms';
 
 // C55.01 (макет 16): вкладка «Мониторинг» карточки хоста — графики ЦП, памяти, дисков и сети из VictoriaMetrics
 // (точка 5 мин от агента). Пороги, тревоги и доступность — C55.02 (правая панель макета появится с ними).
@@ -43,7 +44,7 @@ export function MonitoringTab({asset,onExpired}:{asset:string;onExpired:()=>void
  const cpu=get('cpu_pct','avg'),mem=get('memory_pct','avg'),netIn=get('net_in_bps','avg'),netOut=get('net_out_bps','avg');
  const any=(d?.series.length??0)>0;
  const unavailable=error instanceof ApiError&&error.code==='METRICS_UNAVAILABLE';
- return <div className="card-pad mon">
+ return <div className="card-pad mon"><div className="mon-side"><div>
   <div className="mon-bar">
    <div className="seg-tabs" role="group" aria-label="Период">{ranges.map(([k,l])=><button key={k} className={range===k?'active':''} aria-pressed={range===k} onClick={()=>setRange(k)}>{l}</button>)}</div>
    {d?.configured?<span className="muted">точка 5 мин · последняя {ago(d.last_point_at)}</span>:null}
@@ -69,5 +70,5 @@ export function MonitoringTab({asset,onExpired}:{asset:string;onExpired:()=>void
    <tr><td>Время работы</td><td>{uptime(last(get('uptime_seconds','value')))}</td></tr>
    {d.services.map(s=><tr key={s.name}><td><span className={'hdot h-'+(s.running?'green':'red')}/> {s.name}</td><td>{s.running?'работает':'остановлена'}</td></tr>)}
   </tbody></table></section>:null}
- </div>;
+ </div><aside><HostAlarms asset={asset} onExpired={onExpired}/></aside></div></div>;
 }
