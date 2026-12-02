@@ -75,8 +75,16 @@ func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f c
 	if e != nil {
 		return out, e
 	}
+	platforms, e := r.CMDB.AssetPlatformSystems(ctx, tx, id.TenantID, uids)
+	if e != nil {
+		return out, e
+	}
 	for i := range out.Items {
 		out.Items[i].Labels = labels[out.Items[i].AssetUID]
+		out.Items[i].Platforms = platforms[out.Items[i].AssetUID]
+		if out.Items[i].Platforms == nil {
+			out.Items[i].Platforms = []cmdb.PlatformRef{}
+		}
 	}
 	if out.Limit != 250 && out.Limit != 500 {
 		out.Limit = 100

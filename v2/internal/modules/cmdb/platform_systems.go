@@ -287,3 +287,39 @@ func (s Store) ComponentPlacement(ctx context.Context, tx pgx.Tx, tenant, compon
 	}
 	return out, len(uids), nil
 }
+
+// PlatformRef — система-платформа, в снимке которой есть хост (№162: чип «◆ KVM mvp» в шапке и в «Хостах»).
+type PlatformRef struct {
+	ServiceUID string `json:"service_uid"`
+	Name       string `json:"name"`
+	Platform   string `json:"platform"`
+}
+
+// AssetPlatformSystems — системы-платформы хостов (asset_uid → до 8 систем): хост — гипервизор, ВМ или компьютер
+// каталога в снимке платформы. Не привязка к компоненту: на цвет и состав систем не влияет.
+func (Store) AssetPlatformSystems(ctx context.Context, tx pgx.Tx, tenant string, assets []string) (map[string][]PlatformRef, error) {
+	out := map[string][]PlatformRef{}
+	if len(assets) == 0 {
+		return out, nil
+	}
+	rows, e := tx.Query(ctx, `SELECT DISTINCT o.asset_uid::text,p.service_uid::text,s.name,p.platform FROM cmdb.platform_objects o
+JOIN cmdb.platform_instances p ON p.tenant_id=o.tenant_id AND p.instance_id=o.instance_id
+JOIN cmdb.services s ON s.tenant_id=p.tenant_id AND s.service_uid=p.service_uid AND s.retired_at IS NULL
+WHERE o.tenant_id=$1 AND o.asset_uid=ANY($2::uuid[]) AND o.removed_at IS NULL AND o.kind IN ('host','vm','computer')
+ORDER BY 1,3 LIMIT 20000`, tenant, assets)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		var x PlatformRef
+		if e = rows.Scan(&a, &x.ServiceUID, &x.Name, &x.Platform); e != nil {
+			return nil, e
+		}
+		if len(out[a]) < 8 {
+			out[a] = append(out[a], x)
+		}
+	}
+	return out, rows.Err()
+}

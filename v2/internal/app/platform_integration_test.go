@@ -89,6 +89,13 @@ func TestC57PlatformSnapshotMatchRepeatAndRemoval(t *testing.T) {
 	if e != nil || placement[asset].Hypervisor != "esx01" || placement[asset].Cluster == nil || *placement[asset].Cluster != "Prod" {
 		t.Fatalf("vm placement: %+v %v", placement, e)
 	}
+	// №162: ВМ знает свою систему-платформу (чип в шапке и в «Хостах»), это не привязка к компоненту
+	tx1, _ := f.pool.Begin(f.ctx)
+	refs, e := f.registry.CMDB.AssetPlatformSystems(f.ctx, tx1, tenant, []string{asset})
+	tx1.Rollback(f.ctx)
+	if e != nil || len(refs[asset]) != 1 || refs[asset][0].Platform != "vsphere" || !strings.Contains(refs[asset][0].Name, "vSphere") {
+		t.Fatalf("platform systems of the vm: %+v %v", refs, e)
+	}
 	tx, _ := f.pool.Begin(f.ctx)
 	items, e := f.registry.CMDB.AssetPlatform(f.ctx, tx, tenant, asset)
 	tx.Rollback(f.ctx)

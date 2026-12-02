@@ -72,6 +72,7 @@ type HostPlacementInfo struct {
 	VMs      []cmdb.HypervisorVM  `json:"vms"`
 	VMsTotal int                  `json:"vms_total"`
 	Risks    []cmdb.PlacementRisk `json:"risks"`
+	Systems  []cmdb.PlatformRef   `json:"systems"` // №162: системы-платформы, в снимках которых есть хост
 }
 
 // sections12 — порядок разделов профиля (как в макете).
@@ -188,6 +189,14 @@ JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_
 	}
 	if out.Placement.VMs, out.Placement.VMsTotal, out.Placement.Risks, e = r.CMDB.HypervisorPlacement(ctx, tx, id.TenantID, uid, 200); e != nil {
 		return out, e
+	}
+	ps, e := r.CMDB.AssetPlatformSystems(ctx, tx, id.TenantID, []string{uid})
+	if e != nil {
+		return out, e
+	}
+	out.Placement.Systems = ps[uid]
+	if out.Placement.Systems == nil {
+		out.Placement.Systems = []cmdb.PlatformRef{}
 	}
 	return out, tx.Commit(ctx)
 }

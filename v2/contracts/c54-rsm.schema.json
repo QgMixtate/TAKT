@@ -3124,6 +3124,13 @@
     },
     "labels": {
      "$ref": "#/$defs/LabelRefs"
+    },
+    "platforms": {
+     "type": "array",
+     "maxItems": 8,
+     "items": {
+      "$ref": "#/$defs/PlatformRef"
+     }
     }
    },
    "required": [
@@ -3150,7 +3157,8 @@
     "last_inventory_at",
     "created_at",
     "computed_at",
-    "labels"
+    "labels",
+    "platforms"
    ],
    "additionalProperties": false
   },
@@ -4160,13 +4168,44 @@
      "items": {
       "$ref": "#/$defs/PlacementRisk"
      }
+    },
+    "systems": {
+     "type": "array",
+     "maxItems": 8,
+     "items": {
+      "$ref": "#/$defs/PlatformRef"
+     }
     }
    },
    "required": [
     "vm",
     "vms",
     "vms_total",
-    "risks"
+    "risks",
+    "systems"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformRef": {
+   "type": "object",
+   "properties": {
+    "service_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "platform": {
+     "type": "string",
+     "maxLength": 32
+    }
+   },
+   "required": [
+    "service_uid",
+    "name",
+    "platform"
    ],
    "additionalProperties": false
   }

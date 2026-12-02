@@ -75,7 +75,7 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
   data:h=><span className={h.sections_total&&h.sections_ok<h.sections_total?'problem-text':''}>{h.sections_total?h.sections_ok+'/'+h.sections_total:'—'}</span>,
   sources:h=>h.sources.length?h.sources.map(s=>srcNames[s]??s).join(', '):<span className="muted">—</span>,
   owner:h=>h.site_fallback?<span className="amber-text" title="Назначена резервная команда площадки">{h.accountable_name||'резерв площадки'}</span>:h.accountable_name||<span className="muted">—</span>,
-  system:h=>h.system_uid?<button className="link plain" onClick={()=>onOpenSystem?.(h.system_uid!)}>{h.system_name}</button>:<span className="muted">вне систем</span>,
+  system:h=><>{h.system_uid?<button className="link plain" onClick={()=>onOpenSystem?.(h.system_uid!)}>{h.system_name}</button>:h.platforms.length?null:<span className="muted">вне систем</span>}{h.platforms.map(x=><button key={x.service_uid} className="chip-mini link plain" title="Система-платформа (не привязка к компоненту)" onClick={e=>{e.stopPropagation();onOpenSystem?.(x.service_uid)}}>◆ {x.name}</button>)}</>,
   last:h=><span className="time">{when(h.last_inventory_at)}</span>};
  const strip:[string,string,number|undefined,string,()=>void][]=[['all','всего',c?.total,'',()=>setFilter({q:filter.q})],['fresh','актуальны',c?.fresh,'',()=>set('freshness','fresh')],['partial','неполные',c?.partial,'amber',()=>set('freshness','partial')],['stale','устарели',c?.stale,'warn',()=>set('freshness','stale')],['none','без ответственного',c?.without_owner,'amber',()=>set('owner','none','резерв площадки')],['new','новые за 7 дней',c?.new_7d,'',()=>undefined]];
  return <div className="hosts-screen">

@@ -491,3 +491,4 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 @media(max-width:1300px){.health-grid.infra-grid{grid-template-columns:minmax(0,1fr) 380px}}
 @media(max-width:1100px){.health-grid.infra-grid{grid-template-columns:1fr}}
 .composition.infra-side{position:static;max-height:none;overflow:visible}
+.chip-mini{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#E6F1F8;color:var(--blue,#1E7BB0);font-size:11.5px;white-space:nowrap}

@@ -14,31 +14,32 @@ import (
 // ответственности и привязок РСМ; здесь — запись пачками, страница с фильтрами и сортировкой, счётчики и дерево.
 
 type HostRegistryRow struct {
-	AssetUID       string     `json:"asset_uid"`
-	Name           string     `json:"name"`
-	IP             string     `json:"ip"`
-	OS             string     `json:"os"`
-	OSFamily       string     `json:"os_family"`
-	Class          string     `json:"asset_class"`
-	SiteID         string     `json:"site_id"`
-	SiteName       string     `json:"site_name"`
-	Segment        string     `json:"segment"`
-	AccountableID  *string    `json:"accountable_id"`
-	Accountable    string     `json:"accountable_name"`
-	Team           string     `json:"team_name"`
-	SiteFallback   bool       `json:"site_fallback"`
-	SystemUID      *string    `json:"system_uid"`
-	System         string     `json:"system_name"`
-	Component      string     `json:"component_name"`
-	SectionsOK     int        `json:"sections_ok"`
-	SectionsTotal  int        `json:"sections_total"`
-	Sources        []string   `json:"sources"`
-	Freshness      string     `json:"freshness"`
-	LastInventory  *time.Time `json:"last_inventory_at"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ComputedAt     time.Time  `json:"computed_at"`
-	Labels         []LabelRef `json:"labels"` // C57.04: метки хоста (заполняет вызывающий)
-	AggregateState string     `json:"-"`
+	AssetUID       string        `json:"asset_uid"`
+	Name           string        `json:"name"`
+	IP             string        `json:"ip"`
+	OS             string        `json:"os"`
+	OSFamily       string        `json:"os_family"`
+	Class          string        `json:"asset_class"`
+	SiteID         string        `json:"site_id"`
+	SiteName       string        `json:"site_name"`
+	Segment        string        `json:"segment"`
+	AccountableID  *string       `json:"accountable_id"`
+	Accountable    string        `json:"accountable_name"`
+	Team           string        `json:"team_name"`
+	SiteFallback   bool          `json:"site_fallback"`
+	SystemUID      *string       `json:"system_uid"`
+	System         string        `json:"system_name"`
+	Component      string        `json:"component_name"`
+	SectionsOK     int           `json:"sections_ok"`
+	SectionsTotal  int           `json:"sections_total"`
+	Sources        []string      `json:"sources"`
+	Freshness      string        `json:"freshness"`
+	LastInventory  *time.Time    `json:"last_inventory_at"`
+	CreatedAt      time.Time     `json:"created_at"`
+	ComputedAt     time.Time     `json:"computed_at"`
+	Labels         []LabelRef    `json:"labels"`    // C57.04: метки хоста (заполняет вызывающий)
+	Platforms      []PlatformRef `json:"platforms"` // №162: системы-платформы хоста (заполняет вызывающий)
+	AggregateState string        `json:"-"`
 }
 
 // SaveHostRegistry — upsert пачки строк (до 2000) одним запросом.
