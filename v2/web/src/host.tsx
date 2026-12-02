@@ -122,14 +122,16 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
 // C57: где этот хост в платформах виртуализации, BMC и каталогах (снимки от collector): путь и выделенные ресурсы.
 const platformName:Record<string,string>={kvm:'KVM',vsphere:'VMware',ovirt:'zVirt / oVirt',redfish:'Redfish (BMC)',ad:'Active Directory',hyperv:'Hyper-V',proxmox:'Proxmox'};
 const objKind:Record<string,string>={datacenter:'ЦОД',cluster:'кластер',host:'хост',vm:'ВМ',datastore:'хранилище',network:'сеть',pool:'пул',chassis:'шасси',bmc:'BMC',computer:'компьютер AD'};
+// №161: связь читается от этого объекта; обратная (in) — своим глаголом; после глагола — двоеточие (без падежей)
 const relName:Record<string,string>={runs_on:'работает на',member_of:'входит в',uses_storage:'хранится в',connected_to:'подключена к',located_in:'находится в',managed_by:'управляется'};
+const relBack:Record<string,string>={runs_on:'на нём работает',member_of:'включает',uses_storage:'хранит',connected_to:'подключена к',located_in:'содержит',managed_by:'управляет'};
 const attrName:Record<string,string>={vcpu:'vCPU',memory_mb:'RAM, МБ',power:'питание',state:'состояние',cpus:'CPU',version:'версия',os:'ОС гостя',disks_gb:'диски, ГБ',snapshots:'снимков',model:'модель',vendor:'производитель'};
 function PlatformPanel({asset,onExpired}:{asset:string;onExpired:()=>void}){
  const [d]=useLoad<AssetPlatform|null>(()=>api.assetPlatform(asset).catch(()=>null),[asset],onExpired);
  if(!d||!d.items.length)return null;
  return <section className="panel"><header><h3>Платформа</h3></header><div className="pad">{d.items.map(it=><div key={it.object.instance_id+it.object.ref} className="platform-item">
   <p><b>{platformName[it.object.platform]??it.object.platform}</b> · {it.object.instance_name} · {objKind[it.object.kind]??it.object.kind} «{it.object.name}»{it.object.removed_at?<span className="pill pill-bad"> удалена из платформы {when(it.object.removed_at)}</span>:null}</p>
-  {it.links.length?<ul className="plain-list">{it.links.map((l,i)=><li key={i}>{l.direction==='out'?relName[l.type]??l.type:'← '+(relName[l.type]??l.type)} {objKind[l.object.kind]??l.object.kind} <b>{l.object.name}</b></li>)}</ul>:null}
+  {it.links.length?<ul className="plain-list">{it.links.map((l,i)=><li key={i}>{l.direction==='out'?relName[l.type]??l.type:relBack[l.type]??l.type}: {objKind[l.object.kind]??l.object.kind} <b>{l.object.name}</b></li>)}</ul>:null}
   <dl className="kv">{Object.entries(it.object.attrs).filter(([,v])=>v!==null&&v!=='').slice(0,10).map(([k,v])=><Fragment key={k}><dt>{attrName[k]??k}</dt><dd>{String(v)}</dd></Fragment>)}</dl>
   <small className="muted">в снимке {when(it.object.last_seen)}</small></div>)}</div></section>;
 }

@@ -49,6 +49,10 @@ function App(){
  const [inventory,setInventory]=useState<InventoryDetail|null>(null);
  const [nav,setNav]=useState<RSMNav|null>(null),[crumbs,setCrumbs]=useState<string[]>([]),[crumbReset,setCrumbReset]=useState(0);
  const [globalQ,setGlobalQ]=useState(''),[searchSeed,setSearchSeed]=useState({q:'',n:0});const globalInput=useRef<HTMLInputElement>(null);
+ // №163: меню «Действия» (<details>) закрывается по Esc, щелчку вне него и после выбора пункта
+ useEffect(()=>{const close=(keep?:Element|null)=>document.querySelectorAll('details.actions-menu[open]').forEach(d=>{if(!keep||!d.contains(keep)||d.querySelector('.popover')?.contains(keep))d.removeAttribute('open')});
+  const click=(e:MouseEvent)=>{const t=e.target as Element|null;const inMenu=t?.closest('details.actions-menu');if(!inMenu||t?.closest('.popover button'))close(inMenu?t:null)};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};
+  document.addEventListener('click',click);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('click',click);document.removeEventListener('keydown',esc)}},[]);
  useEffect(()=>{function key(e:KeyboardEvent){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();globalInput.current?.focus()}}window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[]);
  const [refresh,setRefresh]=useState(0);const requestVersion=useRef(0);const detailVersion=useRef(0);
  useEffect(()=>{if(!session)return;api.rsmNav().then(setNav).catch(()=>{})},[session,view,refresh]);

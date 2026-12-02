@@ -1,7 +1,8 @@
 import {LabelEditor} from './labels';
+import {PlatformPanel} from './platforms';
 import {stateName} from './itsm';
 import {useEffect,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMHostRow,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMTicketList,type Subject,type TicketKind} from './api';
+import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMHostRow,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMSystemState,type RSMTicketList,type Subject,type TicketKind} from './api';
 import {CritBadge,critLabel,problemsText} from './systems';
 import {SystemCard as SystemEdit,ComponentCard as ComponentEdit} from './rsm';
 
@@ -88,7 +89,9 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
  useEffect(()=>{if(d)onCrumbs([d.system.name])},[d?.system.name]);
  if(error)return <Err e={error}/>;
  if(!d)return <p className="muted pad" role="status">Загрузка карточки…</p>;
- const s=d.system,st=d.state,hosts=st?.hosts??0,fresh=st?.fresh??0,pt=problemsText(st);
+ const s=d.system,st=d.state,pf=d.platform,fresh=st?.fresh??0,pt=problemsText(st);
+ // №160: у системы-платформы хосты — из снимка платформы (как в списке «Систем»), а не из привязок компонентов
+ const hosts=pf?(pf.platform==='ad'?pf.computers:pf.hosts):st?.hosts??0;
  const kinds=d.env_kinds;const matrix=d.matrix.filter(r=>!mq||r.name.toLowerCase().includes(mq.toLowerCase()));
  const attention=d.attention.filter(a=>!aq||(a.component_name+' '+a.hosts.map(h=>h.name).join(' ')+' '+(reasonPhrase[a.code]??a.code)).toLowerCase().includes(aq.toLowerCase()));
  const dep=(x:RSMSystemCard['depends_on'][number],critical:boolean)=><li key={x.service_uid}><button className="link plain" onClick={()=>onOpenSystem(x.service_uid)}>{x.name}</button>{critical?<CritBadge value={x.criticality}/>:<ProblemPill p={x.problems} color={x.color}/>}</li>;
@@ -104,6 +107,7 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
   <Tabs<SysTab> tabs={[['overview','Обзор'],['composition','Состав · '+fmt(hosts)],['deps','Зависимости'],['software','ПО и версии'],['changes','Изменения'],['tickets','Обращения · '+fmt(d.tickets_total)],['people','Ответственные']]} value={tab} onChange={setTab}/>
   {tab==='overview'?<div className="card-grid">
    <div className="card-col">
+    {pf?<PlatformPanel system={{service_uid:uid,platform:pf} as unknown as RSMSystemState} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
     <section className="panel"><header><h3>Состав по средам</h3><input className="panel-filter" placeholder="Фильтр по компонентам" aria-label="Фильтр по компонентам" value={mq} onChange={e=>setMq(e.target.value)}/></header>
      {d.matrix.length===0?<p className="muted pad">Компонентов нет — добавьте их на вкладке «Состав».</p>:<table className="panel-table"><thead><tr><th>Компонент</th>{kinds.map(k=><th key={k} className="num">{envShort[k]}</th>)}<th>Проблемы</th></tr></thead><tbody>{matrix.map(r=><tr key={r.name}><td><button className="link plain" onClick={()=>{const first=kinds.map(k=>r.cells[k]).find(Boolean);if(first)onComponent(first.component_id,uid)}}>{r.name}</button></td>{kinds.map(k=><td key={k} className="num">{r.cells[k]?fmt(r.cells[k]!.hosts):'—'}</td>)}<td className={ptext(r.problems)?(r.color==='red'?'problem-text':'amber-text'):'muted'}>{ptext(r.problems)||'—'}</td></tr>)}</tbody></table>}
     </section>

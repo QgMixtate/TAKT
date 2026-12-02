@@ -338,7 +338,7 @@ def build(output, version, distribution, web, go, search=None, installers=None):
         for field, name in [('openapi_sha256', 'openapi.json'), ('c09_sha256', 'c09.openapi.json'),
                             ('c12_sha256', 'c12.openapi.json')]:
             require(versions['web'].get(field) == digest(distribution / 'contracts' / name),
-                    'Web/API contract mismatch; rebuild Web UI and binaries')
+                    'Web/API contract mismatch; rebuild Web UI and binaries from one checkout (on Windows: LF line endings, git config core.autocrlf false)')
         for source, name in [(distribution / 'contracts', 'contracts'), (web, 'web'),
                              (ROOT / 'deploy/systemd', 'systemd')]:
             require(source.is_dir() and not source.is_symlink() and not any(p.is_symlink() for p in source.rglob('*')),
@@ -465,5 +465,8 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
-        raise SystemExit('release operation refused; check artifacts, trusted key and arguments')
+    except ValueError as e:
+        # №164: причина — фиксированный текст из require() (без путей с данными и секретов)
+        raise SystemExit('release operation refused: ' + str(e)[:200])
+    except (OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        raise SystemExit('release operation refused (' + type(e).__name__ + '); check artifacts, trusted key and arguments')
