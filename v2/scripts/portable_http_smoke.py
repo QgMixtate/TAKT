@@ -7,6 +7,7 @@ import argparse, http.client, json, os, re, socket, subprocess, sys, tempfile, t
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dev import ROOT
+import rustagent
 from machine_smoke import main as harness
 
 NGINX_IMAGE = 'nginxinc/nginx-unprivileged:1.30-alpine'
@@ -26,14 +27,12 @@ def run(args, timeout, env=None):
 
 def scenario(args, nginx_port, command, tenant, site, scope, tls_port, plain, origin, cookie, session, checks, directory, sql, server_environment, **_):
     work = Path(tempfile.mkdtemp())
-    portable = str(ROOT / '.dist/surveyscan-portable')
-    if not Path(portable).is_file():  # make build не собирает portable
-        run(['go', 'build', '-trimpath', '-o', portable, './cmd/surveyscan-portable'], 300)
+    portable = rustagent.portable()  # Rust-portable (C52.03); Go-portable выведен
     out = run([portable, 'init', '--state', str(work / 'state'), '--tenant', tenant, '--site', site, '--scope', scope], 30)
     source = re.search(r'source_id=(\S+)', out).group(1)
     public = re.search(r'public_key=(\S+)', out).group(1)
-    generation = None
-    for f in (work / 'state').rglob('*.json'):
+    generation = re.search(r'generation_id=(\S+)', out).group(1) if 'generation_id=' in out else None
+    for f in ([] if generation else (work / 'state').rglob('*.json')):
         m = re.search(r'"generation_id"\s*:\s*"([0-9a-f-]{36})"', f.read_text())
         if m:
             generation = m.group(1)
