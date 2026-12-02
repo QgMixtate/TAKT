@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -329,5 +330,48 @@ func TestSecondFactorIsDetected(t *testing.T) {
 	_, err := Collect(context.Background(), Target{Addr: l.Addr().String(), User: "scan", HostKeySHA256: Fingerprint(signer.PublicKey())}, Secret{Password: "pw"}, Policy{})
 	if !errors.Is(err, ErrSecondFactor) || conns.Load() != 1 {
 		t.Fatal("second factor must be reported without retries", err, conns.Load())
+	}
+}
+
+// №158: PAM (Astra, несуществующая учётка или неверный пароль) переспрашивает «Password:» в keyboard-interactive —
+// это отказ входа (auth_failed), а не недоступность узла, и повторять его нельзя (риск блокировки).
+func TestPAMPasswordRepromptIsAuthFailure(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, _ := ssh.NewSignerFromKey(priv)
+	cfg := &ssh.ServerConfig{
+		PasswordCallback: func(c ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) { return nil, errors.New("denied") },
+		KeyboardInteractiveCallback: func(c ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			for i := 0; i < 3; i++ {
+				if _, err := ch("", "", []string{"Password: "}, []bool{false}); err != nil {
+					return nil, err
+				}
+			}
+			return nil, errors.New("denied")
+		},
+	}
+	cfg.AddHostKey(signer)
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	t.Cleanup(func() { l.Close() })
+	var conns atomic.Int32
+	go func() {
+		for {
+			nc, err := l.Accept()
+			if err != nil {
+				return
+			}
+			conns.Add(1)
+			go func() { _, _, _, _ = ssh.NewServerConn(nc, cfg) }()
+		}
+	}()
+	target := Target{Addr: l.Addr().String(), User: "nobody-here", HostKeySHA256: Fingerprint(signer.PublicKey())}
+	_, err := Collect(context.Background(), target, Secret{Password: "bad"}, Policy{ConnectRetries: 3})
+	if !errors.Is(err, ErrAuth) || errors.Is(err, ErrNetwork) || conns.Load() != 1 {
+		t.Fatalf("password: want ErrAuth after one connection, got %v (conns %d)", err, conns.Load())
+	}
+	_, keyPriv, _ := ed25519.GenerateKey(rand.Reader)
+	pemKey, _ := ssh.MarshalPrivateKey(keyPriv, "")
+	_, err = Collect(context.Background(), target, Secret{PrivateKeyPEM: pem.EncodeToMemory(pemKey)}, Policy{ConnectRetries: 3})
+	if !errors.Is(err, ErrAuth) || conns.Load() != 2 {
+		t.Fatalf("key: want ErrAuth after one more connection, got %v (conns %d)", err, conns.Load())
 	}
 }

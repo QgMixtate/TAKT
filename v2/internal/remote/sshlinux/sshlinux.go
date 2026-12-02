@@ -276,7 +276,7 @@ func Connect(ctx context.Context, t Target, secret Secret, p Policy) (*ssh.Clien
 	if err != nil {
 		return nil, err
 	}
-	var mismatch, secondFactor bool
+	var mismatch, secondFactor, rejected bool
 	answered := false
 	ki := ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
 		if len(questions) == 0 {
@@ -291,6 +291,7 @@ func Connect(ctx context.Context, t Target, secret Secret, p Policy) (*ssh.Clien
 		// фактор; любой иной вопрос (код, OTP, токен) — второй фактор
 		for _, q := range questions {
 			if strings.Contains(strings.ToLower(q), "password") || strings.Contains(strings.ToLower(q), "пароль") {
+				rejected = true
 				return nil, ErrAuth
 			}
 		}
@@ -318,7 +319,8 @@ func Connect(ctx context.Context, t Target, secret Secret, p Policy) (*ssh.Clien
 		if secondFactor {
 			return nil, ErrSecondFactor
 		}
-		if strings.Contains(err.Error(), "unable to authenticate") {
+		// №158: ошибка из обработчика keyboard-interactive библиотека оборачивает без %w — отказ узнаём по флагу
+		if rejected || errors.Is(err, ErrAuth) || strings.Contains(err.Error(), "unable to authenticate") {
 			return nil, ErrAuth // не повторяем: риск блокировки учётной записи
 		}
 		select {
