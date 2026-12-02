@@ -38,7 +38,7 @@ class BaoFailure(RuntimeError):
 class CommandFailure(RuntimeError):
     def __init__(self, program, code, elapsed, stderr):
         super().__init__('test command failed')
-        names = {'systemctl','python3','surveyscanctl','surveyscan-server','surveyscan-agent','openssl','psql','systemd-run'}
+        names = {'systemctl','python3','surveyscanctl','surveyscan-server','dpkg','openssl','psql','systemd-run'}
         self.program = program if program in names else 'test_command'
         self.code, self.elapsed = code, round(elapsed,3)
         self.cli_error = None
@@ -195,14 +195,6 @@ def owned(path, user):
     os.chown(path, account.pw_uid, account.pw_gid)
 
 
-def as_agent(*args):
-    unit = 'c13-bootstrap-' + uuid.uuid4().hex[:12] + '.service'
-    return command(['systemd-run', '--quiet', '--wait', '--pipe', '--collect', '--unit=' + unit,
-                    '-p', 'User=surveyscan-agent', '-p', 'Group=surveyscan-agent', '-p', 'StateDirectory=surveyscan-agent',
-                    '-p', 'StateDirectoryMode=0700', '-p', 'LoadCredential=config:/etc/surveyscan-agent/config.json',
-                    str(BIN / 'surveyscan-agent'), *args, '--config', '/run/credentials/' + unit + '/config'])
-
-
 def first_boot(seed):
     phase('first_infra_setup')
     command(['python3', '/usr/local/lib/surveyscan-boot/updater.py', 'status', '--root', '/', '--public-key', str(SEED / 'release.pub')])
@@ -245,7 +237,7 @@ def first_boot(seed):
                'server_certificate_file': '/etc/surveyscan-server/server.pem',
                'server_private_key_file': '/run/credentials/surveyscan-server.service/server_key',
                'openbao_config_file': '/run/credentials/surveyscan-server.service/bao_config',
-               'center_signing_key_id': str(uuid.uuid4())}
+               'center_signing_key_id': str(uuid.uuid4()), 'inventory12_enabled': True}
     save('/etc/surveyscan-server/machine.json', machine)
     save('/etc/surveyscan-server/pg_password', seed['pg_password'] + '\n')
     save('/etc/surveyscan-server/server.env', 'SURVEYSCAN_V2_DATABASE_URL=postgres://surveyscan_v2@127.0.0.1:5432/surveyscan_v2?sslmode=disable\nSURVEYSCAN_V2_LISTEN=127.0.0.1:8080\nSURVEYSCAN_V2_PUBLIC_ORIGIN=https://127.0.0.1:8444\nSURVEYSCAN_V2_BAO_ADDR=https://127.0.0.1:8200\n')
@@ -290,26 +282,26 @@ def first_boot(seed):
     save('/etc/surveyscan-collector/config.json', {'source_id': source, 'credential_directory': str(collector / 'credentials'),
         'signing_private_key_file': str(collector / 'signing.key'), 'listen': '127.0.0.1:8445', 'center_url': 'https://127.0.0.1:8443',
         'certificate_file': str(collector / 'tls.pem'), 'private_key_file': str(collector / 'tls.key'),
-        'ca_certificate_file': '/etc/surveyscan-server/ca.pem', 'spool_directory': str(collector / 'spool'), 'spool_limit_bytes': 4194304})
+        'ca_certificate_file': '/etc/surveyscan-server/ca.pem', 'spool_directory': str(collector / 'spool'), 'spool_limit_bytes': 4194304,
+        'inventory12_enabled': True})
     phase('first_collector_start')
     command(['systemctl', 'enable', '--now', 'surveyscan-collector.service'])
     # Type=simple reports active before the TLS listener is ready. Verify CA and
     # the collector identity DNS name before issuing the first enrollment request.
     until(lambda: request(8445, tls, 'GET', '/health/live', server_name=source+'.collector.invalid')[0] == 200,
           'collector TLS listener not live')
-    save('/etc/surveyscan-agent/config.json', {'tenant_id': seed['tenant'], 'site_id': seed['site'], 'network_scope_id': seed['scope'],
-        'collector_url': 'https://127.0.0.1:8445', 'collector_source_id': source, 'ca_certificate_file': '/etc/surveyscan-server/ca.pem',
-        'state_directory': '/var/lib/surveyscan-agent', 'inventory_seconds': 60, 'heartbeat_seconds': 30, 'jitter_percent': 0, 'spool_limit_bytes': 4194304})
-    phase('first_agent_enroll')
-    prep = json.loads(as_agent('prepare').decode().strip())
-    body = {'tenant_id': seed['tenant'], 'source_id': prep['source_id'], 'source_kind': 'agent', 'site_id': seed['site'],
-            'collector_id': collector_id, 'ttl_seconds': 900, 'csr_sha256': prep['csr_sha256'], 'signing_public_key': prep['signing_public_key']}
-    code, grant, _ = request(8443, tls, 'POST', '/api/v1/enrollments', body, user_headers)
+    # C52: агент — Rust из deb-пакета, регистрация по коду (register.env до установки, как у оператора)
+    phase('first_agent_register')
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path('/etc/surveyscan-server/ca.pem').read_text())).hexdigest()
+    code, registration, _ = request(8443, tls, 'POST', '/api/v1/registration-codes', {'source_kind': 'agent', 'site_id': seed['site'],
+        'collector_source_id': source, 'inventory_platform': 'linux/amd64', 'max_uses': 1, 'ttl_hours': 1, 'comment': 'boot stand'}, user_headers)
     assert code == 201
-    save('/var/lib/surveyscan-agent/grant.json', grant)
-    owned('/var/lib/surveyscan-agent/grant.json', 'surveyscan-agent')
-    as_agent('enroll', '--grant-file', '/var/lib/surveyscan-agent/grant.json')
-    Path('/var/lib/surveyscan-agent/grant.json').unlink()
+    Path('/etc/surveyscan-agent').mkdir(mode=0o700, exist_ok=True)
+    save('/etc/surveyscan-agent/register.env', 'COLLECTOR_URL=https://127.0.0.1:8445\nCENTER_FINGERPRINT=' + fingerprint + '\nREG_CODE=' + registration['code'] + '\n')
+    command(['dpkg', '-i', str(SEED / 'surveyscan-agent.deb')], timeout=180)
+    until(lambda: subprocess.run(['systemctl', 'is-active', '--quiet', 'surveyscan-agent.service']).returncode == 0, 'packaged agent did not register and start')
+    assert not Path('/etc/surveyscan-agent/register.env').exists()
+    prep = json.loads(Path('/var/lib/surveyscan-agent/preparation.json').read_text())
     phase('first_agent_delivery')
     command(['systemctl', 'enable', '--now', 'surveyscan-agent.service'])
     until(lambda: sql('SELECT count(*) FROM inventory.observations') == '1', 'first systemd inventory missing')
@@ -385,12 +377,12 @@ def second_boot(seed):
     phase('second_checked_update')
     script = '/usr/local/lib/surveyscan-boot/updater.py'
     command(['python3', script, 'prepare', '--root', '/', '--public-key', str(SEED / 'release.pub'), '--bundle', '/root/candidate'])
-    command(['python3', script, 'apply', '--root', '/', '--public-key', str(SEED / 'release.pub'), '--health-url', 'https://127.0.0.1:8444/health/ready', '--ca-file', str(SEED / 'infra-ca.pem'), '--components', 'server', 'collector', 'agent'], timeout=180)
+    command(['python3', script, 'apply', '--root', '/', '--public-key', str(SEED / 'release.pub'), '--health-url', 'https://127.0.0.1:8444/health/ready', '--ca-file', str(SEED / 'infra-ca.pem'), '--components', 'server', 'collector'], timeout=180)
     current = json.loads(command([BIN / 'surveyscan-server', 'version']))
     assert current['version'] == '0.0.1-c13'
     assert not Path('/opt/surveyscan/update.fence').exists()
     assert json.loads(Path('/opt/surveyscan/update.json').read_text())['phase'] == 'complete'
-    for name in ('server', 'collector', 'agent'):
+    for name in ('server', 'collector'):
         pid = int(command(['systemctl', 'show', '-p', 'MainPID', '--value', 'surveyscan-' + name + '.service']))
         assert '/releases/0.0.1-c13/' in os.readlink('/proc/' + str(pid) + '/exe')
     code, card, _ = request(8443, tls, 'GET', '/api/v1/assets/' + old['asset_uid'], headers={'Cookie': old['cookie']})

@@ -1,9 +1,9 @@
 name: surveyscan-boot
 on:
   push:
-    paths: ['v2/cmd/**', 'v2/internal/**', 'v2/go.*', 'v2/Makefile', 'v2/web/**', 'v2/contracts/**', 'v2/deploy/systemd/**', 'v2/deploy/bootstand/**', 'v2/scripts/boot_smoke.py', 'v2/scripts/release.py', 'v2/scripts/updater.py', '.github/workflows/boot.yml']
+    paths: ['v2/cmd/**', 'v2/internal/**', 'v2/go.*', 'v2/Makefile', 'v2/web/**', 'v2/contracts/**', 'v2/deploy/systemd/**', 'v2/deploy/bootstand/**', 'v2/scripts/boot_smoke.py', 'v2/agent-rs/**', 'v2/packaging/linux/**', 'v2/scripts/release.py', 'v2/scripts/updater.py', '.github/workflows/boot.yml']
   pull_request:
-    paths: ['v2/cmd/**', 'v2/internal/**', 'v2/go.*', 'v2/Makefile', 'v2/web/**', 'v2/contracts/**', 'v2/deploy/systemd/**', 'v2/deploy/bootstand/**', 'v2/scripts/boot_smoke.py', 'v2/scripts/release.py', 'v2/scripts/updater.py', '.github/workflows/boot.yml']
+    paths: ['v2/cmd/**', 'v2/internal/**', 'v2/go.*', 'v2/Makefile', 'v2/web/**', 'v2/contracts/**', 'v2/deploy/systemd/**', 'v2/deploy/bootstand/**', 'v2/scripts/boot_smoke.py', 'v2/agent-rs/**', 'v2/packaging/linux/**', 'v2/scripts/release.py', 'v2/scripts/updater.py', '.github/workflows/boot.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,6 +39,14 @@ jobs:
           cd web
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+      - name: Rust agent (Linux musl) and its deb package for the guest (C52 — agent from the package, not from the centre release)
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          sudo apt-get install -y --no-install-recommends musl-tools
+          (cd agent-rs && cargo build --release --locked --target x86_64-unknown-linux-musl)
+          mkdir -p .dist/rust/linux && cp agent-rs/target/x86_64-unknown-linux-musl/release/surveyscan-agent .dist/rust/linux/
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+          python3 scripts/packages.py --version 0.0.0-boot --no-windows --output .dist/boot-packages
       - name: Public guest/kernel/QEMU tooling (no runtime credentials in image)
         run: docker build --secret id=proxy_ca,src=/etc/ssl/certs/ca-certificates.crt -t surveyscan-c13-boot-tools:local deploy/bootstand
       - name: First fresh private VM, real kernel reboot, autostart and systemd update

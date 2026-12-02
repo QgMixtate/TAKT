@@ -17,8 +17,8 @@ import tempfile
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARIES = {'surveyscan-server': 'server', 'surveyscan-agent': 'agent',
-            'surveyscan-collector': 'collector', 'surveyscanctl': 'cli'}
+# C52: агент — только Rust, в пакетах установки (installers/); Go-агент выведен из выпуска
+BINARIES = {'surveyscan-server': 'server', 'surveyscan-collector': 'collector', 'surveyscanctl': 'cli'}
 SEARCH = 'surveyscan-search'  # C33.02: необязательный компонент (C29), Rust; сборка с SURVEYSCAN_VERSION/REVISION/DIRTY
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9][a-zA-Z0-9.-]*)?')
 MAX_FILES = 10000
@@ -403,13 +403,13 @@ def install(bundle, public_key, target):
         sysusers = root / 'usr/lib/sysusers.d'
         sysusers.mkdir(parents=True)
         shutil.copyfile(release / 'systemd/surveyscan.conf', sysusers / 'surveyscan.conf')
-        for component in ('server', 'collector', 'agent', 'bao'):
+        for component in ('server', 'collector', 'bao'):
             (root / ('etc/surveyscan-' + component)).mkdir(parents=True)
             state = root / ('var/lib/surveyscan-' + component)
             state.mkdir(parents=True, mode=0o700)
         for directory in (root, *[p for p in root.rglob('*') if p.is_dir() and not p.is_symlink()]):
             directory.chmod(0o755)
-        for component in ('server', 'collector', 'agent', 'bao'):
+        for component in ('server', 'collector', 'bao'):
             (root / ('var/lib/surveyscan-' + component)).chmod(0o700)
         for public in (*units.glob('*.service'), sysusers / 'surveyscan.conf'):
             public.chmod(0o644)

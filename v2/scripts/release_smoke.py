@@ -51,7 +51,7 @@ def main():
         refused(lambda: release.install(bundle, foreign, target))
         assert not target.exists()
         checks.append('foreign trust anchor refused without creating installation root')
-        binary = bundle / 'payload/bin/surveyscan-agent'
+        binary = bundle / 'payload/bin/surveyscan-collector'
         with binary.open('ab') as stream:
             stream.write(b'tamper')
         refused(lambda: release.install(bundle, public, target))
@@ -69,12 +69,12 @@ def main():
         extra.write_text('extra')
         refused(lambda: release.verify(bundle, public))
         extra.unlink()
-        binary.rename(work / 'saved-agent')
+        binary.rename(work / 'saved-binary')
         refused(lambda: release.verify(bundle, public))
-        os.symlink(work / 'saved-agent', binary)
+        os.symlink(work / 'saved-binary', binary)
         refused(lambda: release.verify(bundle, public))
         binary.unlink()
-        (work / 'saved-agent').rename(binary)
+        (work / 'saved-binary').rename(binary)
         binary.chmod(0o644)
         refused(lambda: release.verify(bundle, public))
         binary.chmod(0o755)
@@ -105,8 +105,8 @@ def main():
             assert actual == manifest['components'][name]
         assert root.stat().st_mode & 0o777 == 0o755
         assert (root / 'usr/lib/systemd/system/surveyscan-server.service').stat().st_mode & 0o777 == 0o644
-        assert (root / 'var/lib/surveyscan-agent').stat().st_mode & 0o777 == 0o700
-        assert not list((root / 'etc/surveyscan-agent').iterdir())
+        assert (root / 'var/lib/surveyscan-collector').stat().st_mode & 0o777 == 0o700
+        assert not list((root / 'etc/surveyscan-collector').iterdir()) and not (root / 'opt/surveyscan/current/bin/surveyscan-agent').exists()
         checks.append('verified copy published atomically, binaries executable under umask077, empty private state and no keys copied')
         before = release.digest(root / 'staging-receipt.json')
         refused(lambda: release.install(bundle, public, root))

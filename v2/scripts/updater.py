@@ -267,7 +267,7 @@ class SystemdController:
         require(url.scheme == 'https' or dev_http and url.scheme == 'http' and url.hostname in ('127.0.0.1', '::1'), 'HTTPS or explicit literal loopback development HTTP required')
         self.url = health_url
         self.tls = ssl.create_default_context(cafile=str(ca) if ca else None)
-        require('server' in components and set(components) <= {'server', 'collector', 'agent'}, 'selected server installation components required')
+        require('server' in components and set(components) <= {'server', 'collector'}, 'selected server installation components required')
         self.units = ['surveyscan-' + component + '.service' for component in dict.fromkeys(components)]
 
     def run(self, args):
@@ -323,7 +323,7 @@ def main():
     p.add_argument('--health-url')
     p.add_argument('--ca-file', type=Path)
     p.add_argument('--dev-loopback-http', action='store_true')
-    p.add_argument('--components', nargs='+', choices=['server', 'collector', 'agent'], default=['server'])
+    p.add_argument('--components', nargs='+', choices=['server', 'collector'], default=['server'])
     a = p.parse_args()
     if a.command == 'prepare':
         require(a.bundle is not None, 'bundle required')

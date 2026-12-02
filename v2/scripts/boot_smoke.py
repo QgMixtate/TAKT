@@ -59,6 +59,10 @@ def main():
                                     'login_pressure_probe':os.environ.get('SURVEYSCAN_BOOT_LOGIN_PRESSURE_PROBE')=='1',
                                     'login_pressure_expect_status':201 if os.environ.get('SURVEYSCAN_BOOT_LOGIN_PRESSURE_EXPECT_STATUS')=='201' else 503,
                                     'login_pressure_quota_percent':int(os.environ.get('SURVEYSCAN_BOOT_LOGIN_PRESSURE_QUOTA_PERCENT','0'))}).encode())
+        # C52: агент в ВМ — Rust из deb-пакета (scripts/packages.py --no-windows --output .dist/boot-packages)
+        debs = sorted((ROOT/'.dist/boot-packages').glob('surveyscan-agent_*_amd64.deb'))
+        assert debs, 'agent deb required: python3 scripts/packages.py --version X --no-windows --output .dist/boot-packages'
+        save('surveyscan-agent.deb', debs[-1].read_bytes())
         sign_key = ed25519.Ed25519PrivateKey.generate()
         signing = save('release.key',sign_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
         public = save('release.pub',sign_key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo))
