@@ -103,8 +103,22 @@ fn collect() -> Result<(Value, Vec<Value>), String> {
 }
 
 /// Сетевой сбой (нет связи) против отказа протокола: только первый допускает работу по последнему профилю.
-fn network_failure(e: &str) -> bool {
-    e.starts_with("collector unavailable")
+/// Collector отвечает 503 TEMPORARILY_UNAVAILABLE, когда сам не достучался до центра, — это тоже недоступность:
+/// сбор на площадке продолжается по последнему принятому (подписанному центром) профилю.
+pub fn network_failure(e: &str) -> bool {
+    e.starts_with("collector unavailable") || e.contains("unavailable: HTTP 503")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn centre_outage_behind_collector_is_not_a_rejection() {
+        assert!(super::network_failure("collector unavailable: connection refused"));
+        assert!(super::network_failure("authenticated inventory capabilities unavailable: HTTP 503"));
+        assert!(super::network_failure("authenticated inventory profile unavailable: HTTP 503 {\"code\":\"TEMPORARILY_UNAVAILABLE\"}"));
+        assert!(!super::network_failure("authenticated inventory capabilities unavailable: HTTP 403"));
+        assert!(!super::network_failure("inventory profile binding invalid"));
+    }
 }
 
 pub struct Agent {
