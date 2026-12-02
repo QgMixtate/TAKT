@@ -4,10 +4,11 @@ import json,os,subprocess,time,uuid,secrets,http.client,datetime
 from pathlib import Path
 from machine_smoke import main as harness
 from dev import ROOT,STATE
+import rustagent
 
 def scenario(**s):
- checks=s['checks'];save=s['save'];request=s['request'];sql=s['sql'];agent=str(ROOT/'.dist/surveyscan-agent');cli=str(ROOT/'.dist/surveyscanctl');state=s['directory']/'profile-agent'
- config=save('profile-agent-config.json',json.dumps({'tenant_id':s['tenant'],'site_id':s['site'],'network_scope_id':s['scope'],'collector_url':f"https://127.0.0.1:{s['collector_port']}",'collector_source_id':s['collector_source'],'ca_certificate_file':s['ca_file'],'state_directory':str(state),'inventory_seconds':180,'heartbeat_seconds':60,'jitter_percent':0,'spool_limit_bytes':1048576}))
+ checks=s['checks'];save=s['save'];request=s['request'];sql=s['sql'];cli=str(ROOT/'.dist/surveyscanctl')
+ rust=rustagent.register(s,'profile-agent',inventory_seconds=180,heartbeat_seconds=60,jitter_percent=0,spool_limit_bytes=1048576);agent=rust['binary'];state=rust['state'];config=rust['config']
  def a(operation,extra=None):
   p=subprocess.run([agent,operation,'--config',config,*(extra or [])],capture_output=True,text=True,timeout=30);assert p.returncode==0,'agent command failed';return p.stdout
  def until(check,message,seconds=55):
@@ -16,8 +17,7 @@ def scenario(**s):
    if check():return
    time.sleep(.3)
   raise RuntimeError(message)
- prep=json.loads(a('prepare'));headers={'Origin':s['origin'],'Cookie':s['cookie'],'X-CSRF-Token':s['session']['csrf_token']}
- grant={'tenant_id':s['tenant'],'source_id':prep['source_id'],'source_kind':'agent','site_id':s['site'],'collector_id':s['collector_id'],'ttl_seconds':900,'csr_sha256':prep['csr_sha256'],'signing_public_key':prep['signing_public_key']};code,grant,_=request(s['tls_port'],s['plain'],'POST','/api/v1/enrollments',grant,headers);assert code==201;permission=save('profile-grant.json',json.dumps(grant));a('enroll',['--grant-file',permission])
+ prep={'source_id':rust['source']};headers={'Origin':s['origin'],'Cookie':s['cookie'],'X-CSRF-Token':s['session']['csrf_token']}
  # Reuse the existing verified browser session, without exposing it; CLI profile commands use the same API.
  context=save('profile-context.json',json.dumps({'version':1,'server':s['origin'],'ca_file':s['ca_file'],'dev_loopback_http':False,'tenant_id':s['tenant'],'user_id':s['session']['user_id'],'cookie':s['cookie'],'csrf':s['session']['csrf_token'],'expires_at':s['session']['expires_at']}))
  def c(args,expect=0,context_file=context):
@@ -58,5 +58,5 @@ def scenario(**s):
  checks.append('real viewer cannot publish; another tenant admin cannot read or update known source profile')
  assert int(sql("SELECT count(*) FROM audit.audit_events WHERE action='source.profile_updated'"))==3 and int(sql("SELECT count(*) FROM messaging.outbox_events WHERE event_type='source.profile_updated.v1'"))==3;checks.append('all three accepted profile updates have one durable audit and outbox event each')
  observations=sql('SELECT count(*) FROM inventory.observations');code,_,_=request(s['tls_port'],s['plain'],'POST','/api/v1/sources/'+prep['source_id']+'/revocations',{'reason_code':'OPERATOR_DISABLE'},headers);assert code==200 and profile()['source_state']=='revoked' and sql('SELECT count(*) FROM assets.assets')=='1' and sql('SELECT count(*) FROM inventory.observations')==observations;checks.append('operator revoke stops future authorized access without deleting assets or fabricating missing observations')
- report={'package':'C12','task':'C12.02-C12.04','status':'passed','count':len(checks),'checks':checks,'target':'compiled agent/collector/server/CLI +real HTTPS/PG; signed config relay and origin proof; real clock/outage/restart; no mocked configuration/auth','unrun':['UI interval editing (CLI/API only)','24h soak','collector autonomous network inventory (C16)'],'source_health':'profile last_config_contact/applied_revision remain separate from heartbeat and inventory freshness'};(STATE/'profiles-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
-if __name__=='__main__':harness(agent_scenario=scenario)
+ report={'package':'C12','task':'C12.02-C12.04','status':'passed','count':len(checks),'checks':checks,'target':'compiled Rust agent/Go collector/server/CLI +real HTTPS/PG; signed config relay and origin proof; real clock/outage/restart; no mocked configuration/auth','unrun':['UI interval editing (CLI/API only)','24h soak','collector autonomous network inventory (C16)'],'source_health':'profile last_config_contact/applied_revision remain separate from heartbeat and inventory freshness'};(STATE/'profiles-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
+if __name__=='__main__':harness(agent_scenario=scenario,inventory12=True,collector_inventory12=True)

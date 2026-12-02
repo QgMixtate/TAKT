@@ -12,6 +12,34 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 pub const REQUEST_DOMAIN: &[u8] = b"SURVEYSCAN-PROFILE-REQUEST-V1\n";
 pub const RESPONSE_DOMAIN: &[u8] = b"SURVEYSCAN-PROFILE-V1\n";
 
+/// Свободное место для очереди (доступно непривилегированному процессу) — на томе каталога очереди.
+#[cfg(target_os = "linux")]
+pub fn disk_available(dir: &std::path::Path) -> Option<u64> {
+    let c = std::ffi::CString::new(dir.to_string_lossy().as_bytes()).ok()?;
+    // SAFETY: c — нуль-терминированная строка; st заполняется системным вызовом
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    (st.f_bavail as u64).checked_mul(st.f_frsize as u64)
+}
+
+#[cfg(windows)]
+pub fn disk_available(dir: &std::path::Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut z: Vec<u16> = dir.as_os_str().encode_wide().collect();
+    z.push(0);
+    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+    // SAFETY: z — нуль-терминированный путь; выходные значения — локальные переменные
+    let ok = unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(z.as_ptr(), &mut avail, &mut total, &mut free) };
+    (ok != 0).then_some(avail)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn disk_available(_dir: &std::path::Path) -> Option<u64> {
+    None
+}
+
 /// Диагностика для центра: очередь на диске (*.pending) и срок сертификата — как telemetry.Snapshot.
 pub fn diagnostics(spool: &std::path::Path, cert_expires: OffsetDateTime) -> Result<Value, String> {
     let (mut files, mut bytes, mut oldest): (u64, u64, Option<SystemTime>) = (0, 0, None);
@@ -36,7 +64,7 @@ pub fn diagnostics(spool: &std::path::Path, cert_expires: OffsetDateTime) -> Res
     }
     let fmt = |t: OffsetDateTime| t.format(&Rfc3339).unwrap_or_default();
     Ok(json!({"collected_at": now_rfc3339(), "pending_files": files, "pending_bytes": bytes,
-        "oldest_pending_at": oldest.map(|t| fmt(OffsetDateTime::from(t))), "disk_available_bytes": Value::Null,
+        "oldest_pending_at": oldest.map(|t| fmt(OffsetDateTime::from(t))), "disk_available_bytes": disk_available(spool).map(Value::from).unwrap_or(Value::Null),
         "certificate_expires_at": fmt(cert_expires)}))
 }
 

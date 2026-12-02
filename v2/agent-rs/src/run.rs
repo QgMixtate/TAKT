@@ -185,7 +185,8 @@ impl Agent {
         self.client.queue12(limits, &candidates, &sections, &at)
     }
 
-    pub fn poll_profile10(&mut self) {
+    /// true — применена новая ревизия профиля (интервалы могли измениться).
+    pub fn poll_profile10(&mut self) -> bool {
         match profile::poll(&mut self.client, self.profile10.as_ref()) {
             Ok((p, changed)) => {
                 if p["managed"] == true {
@@ -194,10 +195,12 @@ impl Agent {
                 if changed {
                     report("profile_applied");
                 }
+                changed
             }
             Err(e) => {
                 report("profile_unavailable_cached_or_local");
                 detail("poll_profile_1_0", &e);
+                false
             }
         }
     }
@@ -217,7 +220,10 @@ impl Agent {
                 }
             }
             if now() >= profile_at {
-                self.poll_profile10();
+                // новая ревизия: следующий сбор — через новый интервал от применения, а не по старому расписанию
+                if self.poll_profile10() && self.limits.is_some() {
+                    inventory_at = now() + jitter(self.client.cfg.inventory_seconds, self.client.cfg.jitter_percent);
+                }
                 profile_at = now() + Duration::from_secs(20);
             }
             if now() >= profile12_at {
