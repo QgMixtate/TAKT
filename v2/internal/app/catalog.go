@@ -9,6 +9,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/imports"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/inventory"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/itsm"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/monitoring"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/responsibility"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/scope"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
@@ -19,7 +20,7 @@ import (
 )
 
 func Migrations() ([]migrate.Migration, error) {
-	providers := []func() ([]migrate.Migration, error){foundation.Migrations, access.Migrations, responsibility.Migrations, scope.Migrations, sources.Migrations, assets.Migrations, inventory.Migrations, cmdb.Migrations, warehouse.Migrations, itsm.Migrations, imports.Migrations, audit.Migrations, messaging.Migrations}
+	providers := []func() ([]migrate.Migration, error){foundation.Migrations, access.Migrations, responsibility.Migrations, scope.Migrations, sources.Migrations, assets.Migrations, inventory.Migrations, cmdb.Migrations, warehouse.Migrations, itsm.Migrations, monitoring.Migrations, imports.Migrations, audit.Migrations, messaging.Migrations}
 	var all []migrate.Migration
 	for _, provider := range providers {
 		ms, err := provider()

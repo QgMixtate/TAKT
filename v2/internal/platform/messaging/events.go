@@ -28,14 +28,16 @@ func (Writer) Emit(ctx context.Context, tx pgx.Tx, event Event) error {
 	kinds := map[string][3]string{"asset.created.v1": {"Assets", "asset", "asset_uid"}, "asset.facts_changed.v1": {"Assets", "asset", "asset_uid"}, "responsibility.assigned.v1": {"Responsibility", "asset", "asset_uid"}, "observation.recorded.v1": {"Inventory", "observation", "observation_id"}, "source.contact_updated.v1": {"Sources", "source", "source_id"}, "source.profile_updated.v1": {"Sources", "source", "source_id"},
 		// W3 (C50.02): события обращений — новый контракт W3 вне C03 (decisions/C46), только для webhook
 		"ticket.created.v1": {"ITSM", "ticket", "ticket_id"}, "ticket.state_changed.v1": {"ITSM", "ticket", "ticket_id"}, "ticket.assigned.v1": {"ITSM", "ticket", "ticket_id"},
-		"ticket.sla_warning.v1": {"ITSM", "ticket", "ticket_id"}, "ticket.sla_breached.v1": {"ITSM", "ticket", "ticket_id"}}
+		"ticket.sla_warning.v1": {"ITSM", "ticket", "ticket_id"}, "ticket.sla_breached.v1": {"ITSM", "ticket", "ticket_id"},
+		// C55.02: тревоги мониторинга — вне C03, только для webhook
+		"alarm.opened.v1": {"Monitoring", "alarm", "alarm_id"}, "alarm.escalated.v1": {"Monitoring", "alarm", "alarm_id"}, "alarm.closed.v1": {"Monitoring", "alarm", "alarm_id"}}
 	binding, ok := kinds[event.Type]
 	if !ok || binding[0] != event.Producer || binding[1] != event.Aggregate || event.Data[binding[2]] != event.AssetID || !identifier.Valid(event.Tenant) || !identifier.Valid(event.AssetID) || event.Version == "0" {
 		return domain.Invalid
 	}
 	for key, value := range event.Data {
 		switch key {
-		case "asset_uid", "observation_id", "source_id", "subject_id", "ticket_id":
+		case "asset_uid", "observation_id", "source_id", "subject_id", "ticket_id", "alarm_id":
 			if !identifier.Valid(value) {
 				return domain.Invalid
 			}
@@ -57,6 +59,14 @@ func (Writer) Emit(ctx context.Context, tx pgx.Tx, event Event) error {
 			}
 		case "metric":
 			if value != "response" && value != "resolution" {
+				return domain.Invalid
+			}
+		case "severity":
+			if value != "warn" && value != "crit" {
+				return domain.Invalid
+			}
+		case "alarm_metric":
+			if value != "cpu_pct" && value != "memory_pct" && value != "disk_used_pct" && value != "service_down" && value != "unreachable" {
 				return domain.Invalid
 			}
 		case "reason_code":

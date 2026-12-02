@@ -14,6 +14,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/audit"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/cmdb"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/inventory"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/monitoring"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/responsibility"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
 	sourceport "github.com/QgMixtate/surveyscan/v2/internal/modules/sources/port"
@@ -41,6 +42,7 @@ type Registry struct {
 	Inventory         inventory.Store
 	Owners            responsibility.Store
 	CMDB              cmdb.Store
+	Monitoring        monitoring.Store // C55.02: пороги и тревоги
 	topology          topologyCache
 	Metrics           *tsdb.Client   // C55.01: VictoriaMetrics (metrics_url); nil — мониторинг не настроен
 	Search            *SearchClient  // C29: nil — сервис поиска не настроен (только точный запасной режим)

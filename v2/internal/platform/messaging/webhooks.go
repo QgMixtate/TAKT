@@ -25,7 +25,9 @@ const (
 var WebhookEventTypes = map[string]bool{"asset.created.v1": true, "asset.facts_changed.v1": true, "responsibility.assigned.v1": true,
 	"observation.recorded.v1": true, "source.contact_updated.v1": true, "source.profile_updated.v1": true,
 	// W3 (C50.02): обращения ITSM
-	"ticket.created.v1": true, "ticket.state_changed.v1": true, "ticket.assigned.v1": true, "ticket.sla_warning.v1": true, "ticket.sla_breached.v1": true}
+	"ticket.created.v1": true, "ticket.state_changed.v1": true, "ticket.assigned.v1": true, "ticket.sla_warning.v1": true, "ticket.sla_breached.v1": true,
+	// C55.02: тревоги мониторинга
+	"alarm.opened.v1": true, "alarm.escalated.v1": true, "alarm.closed.v1": true}
 
 type WebhookSubscription struct {
 	ID         string    `json:"subscription_id"`

@@ -1,0 +1,312 @@
+//go:build integration
+
+package app_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/QgMixtate/surveyscan/v2/contracts"
+	"github.com/QgMixtate/surveyscan/v2/internal/app"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/itsm"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/monitoring"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/health"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/tsdb"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
+)
+
+// C55.02: пороги (переопределение на компонент), тревоги по пакетам метрик агента — авария сразу и по службе,
+// гистерезис, закрытие; цвет РСМ; подтверждение и заглушение; правило «тревога → инцидент» (один на систему за час,
+// комментарий при закрытии); уведомление в outbox; подавление окном изменения C49; ответы — по контракту c55.
+func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
+	f := registrySetup(t)
+	machine, _ := machineService(t, f)
+	f.registry.Machine = &app.MachineAPI{Sources: machine}
+	ctx := f.ctx
+	agentID, agentGen, keyID, collectorSource, collectorID := identifier.New(), identifier.New(), identifier.New(), identifier.New(), identifier.New()
+	fp := strings.Repeat("ef", 32)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, e := f.pool.Exec(ctx, sql, args...); e != nil {
+			t.Fatal(sql, e)
+		}
+	}
+	exec("INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'collector',$3,'active',$4)", tenant, collectorSource, siteID, identifier.New())
+	exec("INSERT INTO sources.collectors(tenant_id,collector_id,source_id) VALUES($1,$2,$3)", tenant, collectorID, collectorSource)
+	exec("INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'agent',$3,'active',$4)", tenant, agentID, siteID, agentGen)
+	exec("INSERT INTO sources.agents(tenant_id,agent_id,source_id,collector_id,acquisition) VALUES($1,$2,$3,$4,'agent')", tenant, identifier.New(), agentID, collectorID)
+	exec("INSERT INTO sources.machine_identities(fingerprint,tenant_id,source_id,generation_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')", fp, tenant, agentID, agentGen)
+	exec("INSERT INTO sources.ingest_bindings(tenant_id,source_id,generation_id,key_id,namespace,scope_id,public_key) VALUES($1,$2,$3,$4,'host',$5,$6)", tenant, agentID, agentGen, keyID, scopeID, []byte(f.key.Public().(ed25519.PublicKey)))
+	o := f.observation("1")
+	o.Origin = contracts.Origin{SourceID: agentID, SourceKind: "agent", GenerationID: agentGen}
+	sign := func(payload []byte, prefix string) []byte {
+		canonical, _ := wire.Canonical(payload)
+		sum := sha256.Sum256(canonical)
+		raw, _ := json.Marshal(contracts.SignedObservation{Payload: payload, Digest: hex.EncodeToString(sum[:]), KeyID: keyID, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(f.key, append([]byte(prefix), canonical...)))})
+		return raw
+	}
+	payload, _ := json.Marshal(o)
+	if _, e := f.registry.Ingest(ctx, tenant, agentID, sign(payload, "SURVEYSCAN-OBSERVATION-V1\n")); e != nil {
+		t.Fatal(e)
+	}
+	var asset string
+	if e := f.pool.QueryRow(ctx, "SELECT asset_uid::text FROM assets.source_records WHERE source_id=$1 AND resolution_state='resolved'", agentID).Scan(&asset); e != nil {
+		t.Fatal(e)
+	}
+	system, env, comp := identifier.New(), identifier.New(), identifier.New()
+	exec("INSERT INTO cmdb.services(tenant_id,service_uid,name,criticality) VALUES($1,$2,'ERP','high')", tenant, system)
+	exec("INSERT INTO cmdb.environments(tenant_id,environment_id,service_uid,kind,name) VALUES($1,$2,$3,'prod','Прод')", tenant, env, system)
+	exec("INSERT INTO cmdb.components(tenant_id,component_id,environment_id,name,critical) VALUES($1,$2,$3,'Сервер приложений',true)", tenant, comp, env)
+	exec("INSERT INTO cmdb.bindings(tenant_id,binding_id,component_id,asset_uid,status,is_primary,origin,actor_ref) VALUES($1,$2,$3,$4,'active',true,'manual','test')", tenant, identifier.New(), comp, asset)
+	f.registry.Metrics = &tsdb.Client{URL: httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })).URL}
+	inTx := func(fn func(tx pgx.Tx) error) {
+		t.Helper()
+		tx, e := f.pool.Begin(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Rollback(ctx)
+		if e = fn(tx); e != nil {
+			t.Fatal(e)
+		}
+		if e = tx.Commit(ctx); e != nil {
+			t.Fatal(e)
+		}
+	}
+	st := monitoring.Store{}
+	crit := 85.0
+	inTx(func(tx pgx.Tx) error {
+		// компонент: авария ЦП > 85 % без удержания; правило инцидента — без задержки
+		if _, e := st.SaveThreshold(ctx, tx, tenant, "admin", monitoring.Threshold{Metric: "cpu_pct", ScopeKind: "component", ScopeID: &comp, Crit: &crit}); e != nil {
+			return e
+		}
+		s := monitoring.DefaultSettings
+		s.HoldMinutes = 0
+		_, e := st.SaveSettings(ctx, tx, tenant, "admin", s)
+		return e
+	})
+	end := time.Now().UTC().Truncate(5 * time.Minute).Add(-30 * time.Minute)
+	send := func(i int, cpu float64, nginx bool) {
+		t.Helper()
+		mem := 4096.0
+		b := contracts.MetricsBatch{Major: 1, BatchID: identifier.New(), Tenant: tenant, Origin: contracts.MetricsOrigin{SourceID: agentID, SourceKind: "agent", GenerationID: agentGen}, SentAt: time.Now().UTC(),
+			Points: []contracts.MetricsPoint{{WindowEnd: end.Add(time.Duration(i) * 5 * time.Minute), WindowSeconds: 300, CPU: &contracts.MinAvgMax{Min: cpu, Avg: cpu, Max: cpu}, Memory: &contracts.MinAvgMax{Min: 40, Avg: 40, Max: 40},
+				MemoryTotalMB: &mem, Disks: []contracts.DiskUsage{{Mount: "/", UsedPct: 50, TotalGB: 10}}, Services: []contracts.ServiceState{{Name: "nginx", Running: nginx}}}}}
+		raw, _ := json.Marshal(b)
+		canonical, _ := wire.Canonical(raw)
+		sum := sha256.Sum256(canonical)
+		body, _ := json.Marshal(contracts.SignedMetricsBatch{Payload: raw, Digest: hex.EncodeToString(sum[:]), KeyID: keyID, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(f.key, append([]byte(contracts.MetricsSignaturePrefix), canonical...)))})
+		if res, e := f.registry.SubmitMetrics(ctx, fp, body); e != nil || !res.Stored {
+			t.Fatalf("submit: %+v %v", res, e)
+		}
+	}
+	page := func(state string) app.AlarmPage {
+		t.Helper()
+		p, e := f.registry.AlarmList(ctx, f.identity, monitoring.AlarmFilter{State: state, Limit: 100})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	events := func(typ string) int {
+		var n int
+		_ = f.pool.QueryRow(ctx, "SELECT count(*) FROM messaging.outbox_events WHERE event_type=$1", typ).Scan(&n)
+		return n
+	}
+	send(0, 95, false)
+	p := page("open")
+	if p.Total != 2 || p.Counters.Crit != 2 || p.Items[0].HostName == "" || len(p.Items[0].Systems) != 1 || p.Items[0].Systems[0].Name != "ERP" || events("alarm.opened.v1") != 2 {
+		t.Fatalf("opened: %+v events=%d", p, events("alarm.opened.v1"))
+	}
+	var cpuAlarm app.AlarmView
+	for _, a := range p.Items {
+		if a.Metric == "cpu_pct" {
+			cpuAlarm = a
+		}
+	}
+	if cpuAlarm.Rule != "ЦП > 85 %" || cpuAlarm.Severity != "crit" {
+		t.Fatalf("component override rule: %+v", cpuAlarm)
+	}
+	// цвет РСМ: хост красный по тревоге
+	if _, e := f.registry.RecomputeRSMState(ctx, tenant); e != nil {
+		t.Fatal(e)
+	}
+	var color, reasons string
+	_ = f.pool.QueryRow(ctx, "SELECT color,reasons::text FROM cmdb.host_states WHERE asset_uid=$1", asset).Scan(&color, &reasons)
+	if color != "red" || !strings.Contains(reasons, "ALARM_CRIT") {
+		t.Fatalf("rsm colour %s %s", color, reasons)
+	}
+	// инцидент: один на систему, вторая тревога — в него
+	created, linked, e := f.registry.MonitoringIncidents(ctx, tenant)
+	if e != nil || created != 1 || linked != 1 {
+		t.Fatalf("incidents created=%d linked=%d %v", created, linked, e)
+	}
+	if c, l, _ := f.registry.MonitoringIncidents(ctx, tenant); c+l != 0 {
+		t.Fatal("incident rule must not repeat")
+	}
+	d, e := f.registry.AlarmDetail(ctx, f.identity, cpuAlarm.ID)
+	if e != nil || d.Alarm.Incident == nil || !strings.HasPrefix(d.Alarm.Incident.Number, "INC-") {
+		t.Fatalf("incident on alarm %+v %v", d.Alarm, e)
+	}
+	var links int
+	_ = f.pool.QueryRow(ctx, "SELECT count(*) FROM itsm.ticket_links WHERE ticket_id=$1 AND target_id IN ($2,$3)", d.Alarm.Incident.ID, asset, system).Scan(&links)
+	if links != 2 {
+		t.Fatal("incident must link host and system", links)
+	}
+	// подтверждение и заглушение; устаревшая ревизия — конфликт
+	inTx(func(tx pgx.Tx) error { return st.Acknowledge(ctx, tx, tenant, "op", cpuAlarm.ID, d.Alarm.Revision) })
+	tx, _ := f.pool.Begin(ctx)
+	if e = st.Silence(ctx, tx, tenant, "op", cpuAlarm.ID, d.Alarm.Revision, 60); !errors.Is(e, domain.Revision) {
+		t.Fatal("stale revision", e)
+	}
+	tx.Rollback(ctx)
+	d, _ = f.registry.AlarmDetail(ctx, f.identity, cpuAlarm.ID)
+	inTx(func(tx pgx.Tx) error { return st.Silence(ctx, tx, tenant, "op", cpuAlarm.ID, d.Alarm.Revision, 60) })
+	// 82 %: ниже 85, но в полосе гистерезиса — открыта; 70 % — закрыта, в инцидент — комментарий, служба поднялась
+	send(1, 82, false)
+	if page("open").Total != 2 {
+		t.Fatal("hysteresis must keep the alarm open")
+	}
+	send(2, 70, true)
+	if p = page("open"); p.Total != 0 || p.Counters.Closed24h != 2 {
+		t.Fatalf("closed: %+v", p.Counters)
+	}
+	var comments int
+	_ = f.pool.QueryRow(ctx, "SELECT count(*) FROM itsm.ticket_events WHERE ticket_id=$1 AND kind='comment'", d.Alarm.Incident.ID).Scan(&comments)
+	if comments < 3 { // новая тревога (общий инцидент) + два закрытия
+		t.Fatal("incident comments", comments)
+	}
+	// заглушённая тревога закрылась без уведомления; служебная — с уведомлением
+	if events("alarm.closed.v1") != 1 {
+		t.Fatal("closed notifications", events("alarm.closed.v1"))
+	}
+	// окно изменения C49 на хост: новая авария подавлена — без уведомления и цвета
+	ch, e := itsmCreate(ctx, f, itsm.Input{Kind: "change", Title: "Обновление ERP", Impact: 2, Urgency: 2, Asset: asset})
+	if e != nil {
+		t.Fatal(e)
+	}
+	exec("UPDATE itsm.tickets SET state='scheduled' WHERE ticket_id=$1", ch)
+	exec("INSERT INTO itsm.change_windows(tenant_id,ticket_id,starts_at,ends_at,risk,plan,rollback_plan) VALUES($1,$2,now()-interval '2 hours',now()+interval '1 hour','low','план','откат')", tenant, ch)
+	before := events("alarm.opened.v1")
+	send(3, 99, true)
+	p = page("open")
+	if p.Total != 1 || p.Items[0].Suppressed == nil || p.Counters.Suppressed != 1 || events("alarm.opened.v1") != before {
+		t.Fatalf("suppressed: %+v", p)
+	}
+	if c, l, _ := f.registry.MonitoringIncidents(ctx, tenant); c+l != 0 {
+		t.Fatal("no incident during a change window")
+	}
+	if _, e = f.registry.RecomputeRSMState(ctx, tenant); e != nil {
+		t.Fatal(e)
+	}
+	_ = f.pool.QueryRow(ctx, "SELECT reasons::text FROM cmdb.host_states WHERE asset_uid=$1", asset).Scan(&reasons)
+	if strings.Contains(reasons, "ALARM") {
+		t.Fatal("suppressed alarm must not colour the host", reasons)
+	}
+	// ответы — по контракту c55
+	doc, _ := os.ReadFile("../../contracts/c55-metrics.schema.json")
+	c := jsonschema.NewCompiler()
+	sd, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(doc)))
+	_ = c.AddResource("urn:c55", sd)
+	check := func(def string, v any) {
+		t.Helper()
+		sch, err := c.Compile("urn:c55#/$defs/" + def)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(v)
+		inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
+		if err = sch.Validate(inst); err != nil {
+			t.Fatalf("%s violates c55: %v\n%s", def, err, raw)
+		}
+	}
+	check("AlarmPage", page("all"))
+	d, _ = f.registry.AlarmDetail(ctx, f.identity, cpuAlarm.ID)
+	check("AlarmDetail", d)
+	tx, _ = f.pool.Begin(ctx)
+	items, _ := st.Thresholds(ctx, tx, tenant)
+	settings, _ := st.Settings(ctx, tx, tenant)
+	tx.Rollback(ctx)
+	if len(items) != 6 || items[1].ScopeName == nil || *items[1].ScopeName != "Сервер приложений" {
+		t.Fatalf("thresholds %+v", items)
+	}
+	check("ThresholdList", app.ThresholdList{Items: items, Settings: settings})
+	// HTTP: маршруты и права — наблюдатель читает, оператор подтверждает, пороги и правило — только администратор
+	for _, u := range []struct{ name, role string }{{"op55", "operator"}, {"view55", "viewer"}} {
+		if err := f.users.Provision(ctx, false, tenant, "", u.name, password, u.role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	auth, err := access.NewHTTP(f.users, "https://ui.example", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := app.NewHTTP(auth, health.Handler(func(context.Context) error { return nil }), f.registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	as := func(user string) func(method, path, body string, want int, def string) []byte {
+		b := newBrowser(t, server)
+		session := b.login(t, user)
+		return func(method, path, body string, want int, def string) []byte {
+			t.Helper()
+			code, raw, _ := b.request(t, method, path, body, session.CSRFToken, "https://ui.example", nil)
+			if code != want {
+				t.Fatalf("%s %s %s: want %d, got %d %s", method, path, user, want, code, raw)
+			}
+			if def != "" {
+				var v any
+				_ = json.Unmarshal(raw, &v)
+				check(def, v)
+			}
+			return raw
+		}
+	}
+	admin, op, view := as("admin"), as("op55"), as("view55")
+	open := page("open").Items[0]
+	view("GET", "/api/v1/monitoring/alarms?state=all&criticality=high&limit=50", "", 200, "AlarmPage")
+	view("GET", "/api/v1/monitoring/alarms?state=bogus", "", 422, "")
+	view("GET", "/api/v1/monitoring/alarms/"+open.ID, "", 200, "AlarmDetail")
+	view("POST", "/api/v1/monitoring/alarms/"+open.ID+"/acknowledge", `{"revision":"`+open.Revision+`"}`, 403, "")
+	op("POST", "/api/v1/monitoring/alarms/"+open.ID+"/acknowledge", `{"revision":"`+open.Revision+`"}`, 200, "AlarmDetail")
+	op("POST", "/api/v1/monitoring/alarms/"+open.ID+"/acknowledge", `{"revision":"`+open.Revision+`"}`, 412, "")
+	view("GET", "/api/v1/monitoring/thresholds", "", 200, "ThresholdList")
+	op("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":70,"warn_minutes":15,"crit_value":85,"crit_minutes":15}`, 403, "")
+	var saved monitoring.Threshold
+	_ = json.Unmarshal(admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":70,"warn_minutes":15,"crit_value":85,"crit_minutes":15}`, 200, "Threshold"), &saved)
+	admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":90,"crit_value":85}`, 422, "")
+	admin("POST", "/api/v1/monitoring/thresholds/"+*saved.RuleID+"/retire", `{}`, 200, "")
+	admin("PUT", "/api/v1/monitoring/settings", `{"incident_enabled":false,"incident_min_criticality":"critical","incident_hold_minutes":10,"incident_impact":1,"incident_urgency":2,"revision":null}`, 200, "MonitoringSettings")
+}
+
+func itsmCreate(ctx context.Context, f *registryFixture, in itsm.Input) (string, error) {
+	tx, e := f.pool.Begin(ctx)
+	if e != nil {
+		return "", e
+	}
+	defer tx.Rollback(ctx)
+	d, e := itsm.Store{}.Create(ctx, tx, tenant, "test", in)
+	if e != nil {
+		return "", e
+	}
+	return d.ID, tx.Commit(ctx)
+}

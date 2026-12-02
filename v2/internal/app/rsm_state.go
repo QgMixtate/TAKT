@@ -16,6 +16,7 @@ import (
 
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/cmdb"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/monitoring"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -49,6 +50,7 @@ type hostInput struct {
 	Presence      string // present | missing | unknown
 	Conflicts     int
 	Deviations    []RSMReason
+	Alarms        []monitoring.HostAlarm // C55.02: открытые тревоги (без подавленных окном изменения)
 }
 
 func hostColor(in hostInput, now time.Time) (string, []RSMReason) {
@@ -76,6 +78,19 @@ func hostColor(in hostInput, now time.Time) (string, []RSMReason) {
 	if len(in.Deviations) > 0 {
 		color = worse(color, "yellow")
 		reasons = append(reasons, in.Deviations...)
+	}
+	for _, a := range in.Alarms {
+		detail := a.Rule
+		if a.Label != "" {
+			detail += " · " + a.Label
+		}
+		if a.Severity == "crit" {
+			color = worse(color, "red")
+			reasons = append(reasons, RSMReason{Code: "ALARM_CRIT", Detail: detail})
+		} else {
+			color = worse(color, "yellow")
+			reasons = append(reasons, RSMReason{Code: "ALARM_WARN", Detail: detail})
+		}
 	}
 	return color, reasons
 }
@@ -369,6 +384,11 @@ func (r *Registry) RecomputeRSMState(ctx context.Context, tenant string) (RSMSta
 			return out, e
 		}
 		phase("conflicts")
+		alarms, e := r.Monitoring.OpenForAssets(ctx, read, tenant, batch)
+		if e != nil {
+			return out, e
+		}
+		phase("alarms")
 		software := map[string]hostSoftware{}
 		if softwareNeeded {
 			if software, e = rsmSoftware(ctx, read, tenant, batch); e != nil {
@@ -384,7 +404,7 @@ func (r *Registry) RecomputeRSMState(ctx context.Context, tenant string) (RSMSta
 			if p == "" {
 				p = "unknown"
 			}
-			color, reasons := hostColor(hostInput{LastInventory: a.LastInventory, Presence: p, Conflicts: conflicts[a.UID], Deviations: dev}, now)
+			color, reasons := hostColor(hostInput{LastInventory: a.LastInventory, Presence: p, Conflicts: conflicts[a.UID], Deviations: dev, Alarms: alarms[a.UID]}, now)
 			colors[a.UID] = color
 			flags[a.UID] = hostFlagsOf(a.LastInventory, reasons, now)
 			states = append(states, cmdb.HostState{AssetUID: a.UID, Color: color, Reasons: raw(reasons), LastInventory: a.LastInventory})
@@ -543,7 +563,8 @@ type hostFlags struct {
 
 // problemKind — вид проблемы по коду причины хоста (для экрана «Системы»: «5 устарели · 2 не по эталону»).
 var problemKind = map[string]string{"INVENTORY_STALE": "stale", "INVENTORY_LOST": "stale", "NO_INVENTORY": "no_data", "HOST_MISSING": "missing",
-	"BASELINE_OS": "baseline", "BASELINE_SOFTWARE_MISSING": "baseline", "BASELINE_SOFTWARE_VERSION": "baseline", "RECONCILIATION_CONFLICT": "conflict"}
+	"BASELINE_OS": "baseline", "BASELINE_SOFTWARE_MISSING": "baseline", "BASELINE_SOFTWARE_VERSION": "baseline", "RECONCILIATION_CONFLICT": "conflict",
+	"ALARM_CRIT": "alarm", "ALARM_WARN": "alarm"}
 
 func hostFlagsOf(last *time.Time, reasons []RSMReason, now time.Time) hostFlags {
 	f := hostFlags{fresh: last != nil && now.Sub(*last) <= rsmStaleAfter}

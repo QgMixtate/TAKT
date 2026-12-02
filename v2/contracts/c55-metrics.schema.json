@@ -458,6 +458,526 @@
     "services"
    ],
    "additionalProperties": false
+  },
+  "TicketRef": {
+   "type": "object",
+   "properties": {
+    "ticket_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "number": {
+     "type": "string",
+     "pattern": "^(INC|REQ|CHG|PRB)-[0-9]{4}-[0-9]{6}$"
+    },
+    "state": {
+     "type": "string",
+     "maxLength": 32
+    }
+   },
+   "required": [
+    "ticket_id",
+    "number",
+    "state"
+   ],
+   "additionalProperties": false
+  },
+  "AlarmSystem": {
+   "type": "object",
+   "properties": {
+    "system_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "system_name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "criticality": {
+     "enum": [
+      "unknown",
+      "low",
+      "medium",
+      "high",
+      "critical"
+     ]
+    },
+    "component_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "component_name": {
+     "type": "string",
+     "maxLength": 256
+    }
+   },
+   "required": [
+    "system_uid",
+    "system_name",
+    "criticality",
+    "component_id",
+    "component_name"
+   ],
+   "additionalProperties": false
+  },
+  "Alarm": {
+   "type": "object",
+   "description": "Тревога C55.02: открывается по порогу, закрывается сама при возврате в норму (гистерезис 5 п. п.)",
+   "properties": {
+    "alarm_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "host_name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "metric": {
+     "enum": [
+      "cpu_pct",
+      "memory_pct",
+      "disk_used_pct",
+      "service_down",
+      "unreachable"
+     ]
+    },
+    "label": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "severity": {
+     "enum": [
+      "warn",
+      "crit"
+     ]
+    },
+    "state": {
+     "enum": [
+      "open",
+      "closed"
+     ]
+    },
+    "opened_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "closed_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_value": {
+     "type": "number"
+    },
+    "rule": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    },
+    "acknowledged_by": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "acknowledged_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "silenced_until": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "suppressed_by": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/TicketRef"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "incident": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/TicketRef"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]{0,19}$"
+    },
+    "systems": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "$ref": "#/$defs/AlarmSystem"
+     }
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "alarm_id",
+    "asset_uid",
+    "host_name",
+    "metric",
+    "label",
+    "severity",
+    "state",
+    "opened_at",
+    "closed_at",
+    "last_value",
+    "rule",
+    "acknowledged_by",
+    "acknowledged_at",
+    "silenced_until",
+    "suppressed_by",
+    "incident",
+    "revision",
+    "systems"
+   ]
+  },
+  "AlarmCounters": {
+   "type": "object",
+   "properties": {
+    "open": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "crit": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "warn": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "with_incident": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "suppressed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "closed_24h": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "open",
+    "crit",
+    "warn",
+    "with_incident",
+    "suppressed",
+    "closed_24h"
+   ],
+   "additionalProperties": false
+  },
+  "AlarmPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "maxItems": 500,
+     "items": {
+      "$ref": "#/$defs/Alarm"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "counters": {
+     "$ref": "#/$defs/AlarmCounters"
+    }
+   },
+   "required": [
+    "items",
+    "total",
+    "counters"
+   ],
+   "additionalProperties": false
+  },
+  "AlarmEvent": {
+   "type": "object",
+   "properties": {
+    "at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "kind": {
+     "enum": [
+      "opened",
+      "escalated",
+      "deescalated",
+      "acknowledged",
+      "silenced",
+      "suppressed",
+      "incident",
+      "incident_linked",
+      "notified",
+      "closed"
+     ]
+    },
+    "actor": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "detail": {
+     "type": "string",
+     "maxLength": 512
+    }
+   },
+   "required": [
+    "at",
+    "kind",
+    "actor",
+    "detail"
+   ],
+   "additionalProperties": false
+  },
+  "AlarmDetail": {
+   "type": "object",
+   "properties": {
+    "alarm": {
+     "$ref": "#/$defs/Alarm"
+    },
+    "events": {
+     "type": "array",
+     "maxItems": 200,
+     "items": {
+      "$ref": "#/$defs/AlarmEvent"
+     }
+    }
+   },
+   "required": [
+    "alarm",
+    "events"
+   ],
+   "additionalProperties": false
+  },
+  "Threshold": {
+   "type": "object",
+   "description": "Порог: по умолчанию (built_in — встроенный, строки нет) или переопределение на компонент/метку",
+   "properties": {
+    "rule_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "metric": {
+     "enum": [
+      "cpu_pct",
+      "memory_pct",
+      "disk_used_pct",
+      "service_down",
+      "unreachable"
+     ]
+    },
+    "scope_kind": {
+     "enum": [
+      "default",
+      "component",
+      "label"
+     ]
+    },
+    "scope_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "scope_name": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "warn_value": {
+     "oneOf": [
+      {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "warn_minutes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1440
+    },
+    "crit_value": {
+     "oneOf": [
+      {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "crit_minutes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1440
+    },
+    "built_in": {
+     "type": "boolean"
+    },
+    "revision": {
+     "oneOf": [
+      {
+       "type": "string",
+       "pattern": "^[1-9][0-9]{0,19}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "rule_id",
+    "metric",
+    "scope_kind",
+    "scope_id",
+    "scope_name",
+    "warn_value",
+    "warn_minutes",
+    "crit_value",
+    "crit_minutes",
+    "built_in",
+    "revision"
+   ]
+  },
+  "MonitoringSettings": {
+   "type": "object",
+   "properties": {
+    "incident_enabled": {
+     "type": "boolean"
+    },
+    "incident_min_criticality": {
+     "enum": [
+      "medium",
+      "high",
+      "critical"
+     ]
+    },
+    "incident_hold_minutes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1440
+    },
+    "incident_impact": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 3
+    },
+    "incident_urgency": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 3
+    },
+    "revision": {
+     "oneOf": [
+      {
+       "type": "string",
+       "pattern": "^[1-9][0-9]{0,19}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "incident_enabled",
+    "incident_min_criticality",
+    "incident_hold_minutes",
+    "incident_impact",
+    "incident_urgency",
+    "revision"
+   ]
+  },
+  "ThresholdList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "maxItems": 1000,
+     "items": {
+      "$ref": "#/$defs/Threshold"
+     }
+    },
+    "settings": {
+     "$ref": "#/$defs/MonitoringSettings"
+    }
+   },
+   "required": [
+    "items",
+    "settings"
+   ],
+   "additionalProperties": false
   }
  }
 }

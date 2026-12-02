@@ -324,7 +324,10 @@
        "ticket.state_changed.v1",
        "ticket.assigned.v1",
        "ticket.sla_warning.v1",
-       "ticket.sla_breached.v1"
+       "ticket.sla_breached.v1",
+       "alarm.opened.v1",
+       "alarm.escalated.v1",
+       "alarm.closed.v1"
       ]
      }
     },
@@ -389,7 +392,10 @@
        "ticket.state_changed.v1",
        "ticket.assigned.v1",
        "ticket.sla_warning.v1",
-       "ticket.sla_breached.v1"
+       "ticket.sla_breached.v1",
+       "alarm.opened.v1",
+       "alarm.escalated.v1",
+       "alarm.closed.v1"
       ]
      }
     },
@@ -449,7 +455,10 @@
       "ticket.state_changed.v1",
       "ticket.assigned.v1",
       "ticket.sla_warning.v1",
-      "ticket.sla_breached.v1"
+      "ticket.sla_breached.v1",
+      "alarm.opened.v1",
+      "alarm.escalated.v1",
+      "alarm.closed.v1"
      ]
     },
     "occurred_at": {
@@ -573,7 +582,10 @@
       "ticket.state_changed.v1",
       "ticket.assigned.v1",
       "ticket.sla_warning.v1",
-      "ticket.sla_breached.v1"
+      "ticket.sla_breached.v1",
+      "alarm.opened.v1",
+      "alarm.escalated.v1",
+      "alarm.closed.v1"
      ]
     },
     "tenant_id": {

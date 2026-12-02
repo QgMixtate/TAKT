@@ -10,7 +10,7 @@ import {api,ApiError,errorMessage,type RSMColor,type RSMComposition,type RSMComp
 export const critLabel:Record<string,string>={critical:'критичная',high:'высокая',medium:'средняя',low:'низкая',unknown:'не задана'};
 const envLabel:Record<RSMEnvKind,string>={prod:'прод',dr:'DR',stage:'предпрод',test:'тест',dev:'разработка',other:'другая'};
 const envTitle:Record<RSMEnvKind,string>={prod:'Прод',dr:'DR',stage:'Предпрод',test:'Тест',dev:'Разработка',other:'Другая'};
-const problemLabel:[keyof RSMNodeState['problems'],string][]=[['missing','пропали'],['stale','устарели'],['no_data','нет данных'],['baseline','не по эталону'],['conflict','конфликт сопоставления']];
+const problemLabel:[keyof RSMNodeState['problems'],string][]=[['missing','пропали'],['stale','устарели'],['no_data','нет данных'],['baseline','не по эталону'],['conflict','конфликт сопоставления'],['alarm','тревоги']];
 const fmt=(n:number)=>n.toLocaleString('ru-RU');
 function plural(n:number,one:string,few:string,many:string){const m10=n%10,m100=n%100;return m10===1&&m100!==11?one:m10>=2&&m10<=4&&(m100<10||m100>=20)?few:many}
 export function problemsText(s:RSMNodeState|null):string{if(!s||s.computed_at.startsWith('1970'))return '';const parts=problemLabel.filter(([k])=>s.problems?.[k]).map(([k,l])=>fmt(s.problems[k]!)+' '+l);return parts.join(' · ')}
@@ -97,7 +97,7 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
 function shortReason(h:RSMCompHost):string{
  const r=h.reasons[0];if(!r)return h.color==='green'?'':'нет данных';
  const days=(d?:string)=>{if(!d)return '';const t=Date.parse(d);return Number.isFinite(t)?Math.max(1,Math.round((Date.now()-t)/86400000))+' дн':''};
- switch(r.code){case 'INVENTORY_STALE':case 'INVENTORY_LOST':return 'устарело '+days(r.detail);case 'NO_INVENTORY':return 'нет данных';case 'HOST_MISSING':return 'пропал из сети';case 'BASELINE_SOFTWARE_MISSING':return 'нет '+(r.detail??'ПО');case 'BASELINE_SOFTWARE_VERSION':return 'версия '+(r.detail?.split(':')[0]??'ПО');case 'BASELINE_OS':return 'ОС не по эталону';case 'RECONCILIATION_CONFLICT':return 'конфликт';default:return r.code}
+ switch(r.code){case 'INVENTORY_STALE':case 'INVENTORY_LOST':return 'устарело '+days(r.detail);case 'NO_INVENTORY':return 'нет данных';case 'HOST_MISSING':return 'пропал из сети';case 'BASELINE_SOFTWARE_MISSING':return 'нет '+(r.detail??'ПО');case 'BASELINE_SOFTWARE_VERSION':return 'версия '+(r.detail?.split(':')[0]??'ПО');case 'BASELINE_OS':return 'ОС не по эталону';case 'RECONCILIATION_CONFLICT':return 'конфликт';case 'ALARM_CRIT':return 'авария: '+(r.detail??'');case 'ALARM_WARN':return 'внимание: '+(r.detail??'');default:return r.code}
 }
 const nonGreen=(s:RSMNodeState|null)=>s?s.red+s.yellow:0;
 function compSummary(s:RSMNodeState|null){if(!s)return 'не рассчитано';const pt=problemsText(s);return fmt(s.hosts)+' · '+(pt||'ок')}

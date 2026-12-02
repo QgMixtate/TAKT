@@ -41,7 +41,7 @@ export type CIService={service_uid:string;name:string;description:string|null;cr
 // C54 — РСМ (contracts/c54-rsm.schema.json)
 export type RSMColor='green'|'yellow'|'red'|'grey';
 export type RSMReason={code:string;ref?:string;name?:string;count?:number;detail?:string};
-export type RSMNodeState={node_kind:string;node_id:string;color:RSMColor;hosts:number;green:number;yellow:number;red:number;grey:number;unassigned:number;reasons:RSMReason[];computed_at:string;fresh:number;problems:Partial<Record<'stale'|'no_data'|'missing'|'baseline'|'conflict',number>>};
+export type RSMNodeState={node_kind:string;node_id:string;color:RSMColor;hosts:number;green:number;yellow:number;red:number;grey:number;unassigned:number;reasons:RSMReason[];computed_at:string;fresh:number;problems:Partial<Record<'stale'|'no_data'|'missing'|'baseline'|'conflict'|'alarm',number>>};
 export type RSMDirection={direction_uid:string;name:string;revision:string;created_at:string;retired_at:string|null;state?:RSMNodeState|null};
 export type RSMOverview={tenant_id:string;state:RSMNodeState|null;directions:RSMDirection[];proposals:number;counters:{systems:number;critical:number;with_problems:number;without_owner:number};unassigned:number};
 // C57.04 — метки организации (справочник ведёт администратор)

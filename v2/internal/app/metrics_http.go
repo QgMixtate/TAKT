@@ -14,6 +14,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/monitoring"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/pki"
@@ -102,8 +103,59 @@ WHERE r.tenant_id=$1 AND r.source_id=$2 AND r.resolution_state='resolved' ORDER 
 	if e = r.Metrics.Write(ctx, samples); e != nil {
 		return out, e
 	}
+	if e = r.evaluateMetrics(ctx, b.Tenant, asset, b); e != nil {
+		return out, e
+	}
 	out.Accepted, out.Stored = len(b.Points), true
 	return out, nil
+}
+
+// evaluateMetrics — C55.02: окна пакета по порогам хоста → нарушения и тревоги (одна транзакция на пакет).
+func (r *Registry) evaluateMetrics(ctx context.Context, tenant, asset string, b contracts.MetricsBatch) error {
+	tx, e := r.Pool.Begin(ctx)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback(ctx)
+	th, e := r.Monitoring.Effective(ctx, tx, tenant, asset)
+	if e != nil {
+		return e
+	}
+	changes, e := r.Monitoring.Observe(ctx, tx, tenant, asset, MonitoringSamples(b), th)
+	if e != nil {
+		return e
+	}
+	if e = r.commentClosed(ctx, tx, tenant, changes); e != nil {
+		return e
+	}
+	return tx.Commit(ctx)
+}
+
+// MonitoringSamples — значения для порогов: ЦП и память — среднее окна, диск — заполнение тома, служба — 1, если остановлена.
+func MonitoringSamples(b contracts.MetricsBatch) []monitoring.Sample {
+	points := append([]contracts.MetricsPoint(nil), b.Points...)
+	sort.Slice(points, func(i, j int) bool { return points[i].WindowEnd.Before(points[j].WindowEnd) })
+	out := []monitoring.Sample{}
+	for _, p := range points {
+		w := time.Duration(p.WindowSeconds) * time.Second
+		if p.CPU != nil {
+			out = append(out, monitoring.Sample{Metric: "cpu_pct", Value: p.CPU.Avg, At: p.WindowEnd, Window: w})
+		}
+		if p.Memory != nil {
+			out = append(out, monitoring.Sample{Metric: "memory_pct", Value: p.Memory.Avg, At: p.WindowEnd, Window: w})
+		}
+		for _, d := range p.Disks {
+			out = append(out, monitoring.Sample{Metric: "disk_used_pct", Label: d.Mount, Value: d.UsedPct, At: p.WindowEnd, Window: w})
+		}
+		for _, s := range p.Services {
+			v := 0.0
+			if !s.Running {
+				v = 1
+			}
+			out = append(out, monitoring.Sample{Metric: "service_down", Label: s.Name, Value: v, At: p.WindowEnd, Window: w})
+		}
+	}
+	return out
 }
 
 // MetricsSamples — точки пакета в ряды VictoriaMetrics (метки tenant и asset; диск — mount, служба — service).

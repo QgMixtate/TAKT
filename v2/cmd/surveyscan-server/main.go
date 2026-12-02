@@ -220,6 +220,7 @@ func run(args []string) error {
 		go registry.DiscoveryMaintain(ctx, func(m string) { fmt.Println(m) })    // C51: расписание обследований
 		go registry.SLAMaintain(ctx, func(m string) { fmt.Println(m) })          // W3 C50.01: предупреждения и нарушения SLA
 		go registry.RSMStateMaintain(ctx, func(m string) { fmt.Println(m) })     // C54.03: светофор РСМ раз в 5 мин
+		go registry.MonitoringMaintain(ctx, func(m string) { fmt.Println(m) })   // C55.02: тревога → инцидент раз в минуту
 		go registry.HostRegistryMaintain(ctx, func(m string) { fmt.Println(m) }) // C53.04: проекция реестра хостов
 		go registry.RetentionMaintain(ctx, func(m string) { fmt.Println(m) })    // C36.03 // C31.05: тенанты с настройками из Web или конфигурации
 		if registry.Search != nil {
