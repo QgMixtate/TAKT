@@ -126,7 +126,7 @@ func (c *Manager) Tick(ctx, task context.Context) error {
 	defer set.mu.Unlock()
 	seen := map[string]bool{}
 	for _, t := range got.Items {
-		if !identifier.Valid(t.ID) || (t.Kind != "ssh" && t.Kind != "winrm" && t.Kind != "snmp" && t.Kind != "vsphere" && t.Kind != "ovirt") {
+		if !identifier.Valid(t.ID) || (t.Kind != "ssh" && t.Kind != "winrm" && t.Kind != "snmp" && t.Kind != "vsphere" && t.Kind != "ovirt" && t.Kind != "proxmox" && t.Kind != "redfish") {
 			continue
 		}
 		seen[t.ID] = true
@@ -212,7 +212,7 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 			})
 		}
 	}()
-	if t.Kind == "vsphere" || t.Kind == "ovirt" { // C57.03: без личности агента — только снимок платформы
+	if t.Kind == "vsphere" || t.Kind == "ovirt" || t.Kind == "proxmox" || t.Kind == "redfish" { // C57.03: без личности агента — только снимок платформы
 		c.runPlatform(ctx, t)
 		return
 	}

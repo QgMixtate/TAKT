@@ -802,6 +802,27 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if ot.State != "pending" || ot.LastError == nil || *ot.LastError != "ovirt:auth_failed" {
 		t.Fatalf("ovirt target after failed login %+v", ot)
 	}
+	// C57.04: Proxmox VE — токен (логин — идентификатор токена), порт 8006; Redfish — 443; без агента
+	var pcred sources.CollectCredential
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/credentials", `{"name":"PVE RO","kind":"proxmox","username":"ro-takt@pve!takt","secret":{"password":"pve-token-secret"}}`, 201), &pcred)
+	var pt sources.RemoteTarget
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/targets", fmt.Sprintf(`{"collector_id":%q,"address":"10.51.0.42","kind":"proxmox","credential_id":%q}`, collector, pcred.ID), 201), &pt)
+	if pt.Port != 8006 || pt.State != "pending" {
+		t.Fatalf("proxmox target %+v", pt)
+	}
+	if code, _ = post("/api/v1/machine/collect-targets/"+pt.ID+"/grant", []byte(`{"source_id":"`+identifier.New()+`","csr_sha256":"`+strings.Repeat("0", 64)+`","signing_public_key":"x"}`)); code == 200 {
+		t.Fatal("proxmox target must not get an agent grant")
+	}
+	var rcred sources.CollectCredential
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/credentials", `{"name":"iDRAC RO","kind":"redfish","username":"takt-ro","secret":{"password":"bmc-secret"}}`, 201), &rcred)
+	var rt sources.RemoteTarget
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/targets", fmt.Sprintf(`{"collector_id":%q,"address":"10.51.0.43","kind":"redfish","credential_id":%q}`, collector, rcred.ID), 201), &rt)
+	if rt.Port != 443 {
+		t.Fatalf("redfish target %+v", rt)
+	}
+	if code, _ = post("/api/v1/machine/collect-targets/"+rt.ID+"/tlscert", []byte(`{"tls_cert_sha256":"`+firstCert+`"}`)); code != 204 {
+		t.Fatal("redfish certificate pin on first use", code)
+	}
 }
 
 // C51.03 (A): учётки сбора — вводит только администратор, секрет уходит в хранилище секретов и нигде не

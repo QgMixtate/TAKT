@@ -27,7 +27,7 @@ type CollectCredential struct {
 }
 
 func validKind(k string) bool {
-	return k == "ssh" || k == "winrm" || k == "snmp" || k == "vsphere" || k == "ovirt"
+	return k == "ssh" || k == "winrm" || k == "snmp" || k == "vsphere" || k == "ovirt" || k == "proxmox" || k == "redfish"
 }
 
 func cleanText(s string, max int) (string, bool) {

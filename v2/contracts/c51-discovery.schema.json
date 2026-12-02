@@ -751,7 +751,9 @@
       "winrm",
       "snmp",
       "vsphere",
-      "ovirt"
+      "ovirt",
+      "proxmox",
+      "redfish"
      ]
     },
     "username": {
@@ -850,7 +852,9 @@
       "winrm",
       "snmp",
       "vsphere",
-      "ovirt"
+      "ovirt",
+      "proxmox",
+      "redfish"
      ]
     },
     "port": {

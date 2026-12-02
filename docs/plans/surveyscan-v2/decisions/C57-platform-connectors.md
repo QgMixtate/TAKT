@@ -234,4 +234,15 @@ PlatformSnapshot { schema_version, snapshot_id, tenant_id, origin (источн�
   PlacementGroup/Risk, HypervisorVM. Проверено: integration (система и метка платформы один раз, сводка в списке систем,
   гипервизор ВМ и кластер, ВМ на гипервизоре KVM), web smoke (меню без «Платформ», метки). Не проверено: экраны с
   данными в браузере — на стенде (KVM mvp, следующее задание).
+- 2026-12-02: **C57.04, часть 3 — Proxmox VE и Redfish.** Миграция 0081, контракт C51: виды `proxmox` (API 8006,
+  вход API-токеном `PVEAPIToken=<user@realm!tokenid>=<секрет>`, роль PVEAuditor) и `redfish` (BMC, 443, Basic). Proxmox:
+  /version, /cluster/status (имя кластера), /cluster/resources (узлы, QEMU, LXC, хранилища), конфигурация ВМ (SMBIOS
+  UUID → BIOS UUID, MAC; до 8 запросов одновременно) → снимок «proxmox», система платформы создаётся. Redfish: корень,
+  Systems (UUID, серийник, модель, питание, здоровье, CPU/память), Chassis (здоровье, БП, вентиляторы, макс.
+  температура), Managers (прошивка BMC); ссылки — только внутри /redfish/v1 → снимок «redfish» (host/chassis/bmc;
+  located_in, managed_by); сервер сопоставляется с физическим хостом по BIOS UUID и серийнику; системой платформы не
+  становится (объекты инфраструктуры — C55). Collector — общий цикл runPlatform. Проверено: unit на поддельных
+  серверах (синтетические ответы PVE 8 и Redfish по образцу iDRAC 9: данные, шаблоны и контейнеры, вход, токен,
+  сертификат, «не Redfish», схема c57), integration (цели proxmox/redfish: порт, без агента, закрепление сертификата),
+  web smoke. Не проверено: живые Proxmox и BMC (на стенде нет). Профили SNMP (СХД, ИБП) — в C55 (источник SNMP).
 

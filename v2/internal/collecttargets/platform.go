@@ -13,11 +13,14 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/telemetry"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/ovirt"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/proxmox"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/redfish"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/tlspin"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/vsphere"
 )
 
-// runPlatform — C57.03: цель платформы (vsphere — vCenter/ESXi, ovirt — engine oVirt/zVirt). Источник-агент не
+// runPlatform — C57.03–04: цель платформы (vsphere — vCenter/ESXi, ovirt — engine oVirt/zVirt, proxmox — Proxmox VE,
+// redfish — BMC). Источник-агент не
 // регистрируется: раз в период цели (не чаще 15 мин; «Собрать сейчас» перезапускает цикл) collector входит в API
 // только на чтение и отправляет снимок платформы от своего имени. Сертификат без PEM закрепляется в центре при
 // первом подключении, как у WinRM.
@@ -101,6 +104,18 @@ func (c *Manager) platformOnce(ctx context.Context, t machineTarget, addr string
 			return code, false
 		}
 		snap = ovirt.Snapshot(inv, addr, &id, time.Now())
+	case "proxmox":
+		inv, err := proxmox.Collect(ctx, proxmox.Target{Host: t.Address, Port: t.Port, TokenID: t.Username, Secret: password, CAPEM: caPEM, ServerName: serverName, CertSHA256: pin, Timeout: 5 * time.Minute})
+		if code := platformProblem(t.Kind, err, proxmox.ErrAuth, proxmox.ErrNotProxmox); code != "" {
+			return code, false
+		}
+		snap = proxmox.Snapshot(inv, addr, &id, time.Now())
+	case "redfish":
+		inv, err := redfish.Collect(ctx, redfish.Target{Host: t.Address, Port: t.Port, User: t.Username, Password: password, CAPEM: caPEM, ServerName: serverName, CertSHA256: pin, Timeout: 3 * time.Minute})
+		if code := platformProblem(t.Kind, err, redfish.ErrAuth, redfish.ErrNotRedfish); code != "" {
+			return code, false
+		}
+		snap = redfish.Snapshot(inv, addr, &id, time.Now())
 	default:
 		return "collector:unsupported_kind", false
 	}
