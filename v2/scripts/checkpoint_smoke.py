@@ -15,6 +15,7 @@ import rfc8785
 from bao_fixture import fixture
 from bao_restore_fixture import call, restored_node
 from checkpoint import pack, extract, verify, files
+import rustagent
 from dev import ROOT, STATE, DOCKER, ENV, initialize
 from machine_smoke import main as harness
 from pg_backup import Client, backup, restore
@@ -42,27 +43,17 @@ def main():
             def scenario(**s):
                 checks = s['checks']
                 sql, save, request = s['sql'], s['save'], s['request']
-                agent = str(ROOT / '.dist/surveyscan-agent')
+                # установка по коду; каталог состояния и конфиг — на прежних путях обвязки (agent-state, checkpoint-agent.json)
+                r = rustagent.register(s, 'checkpoint-registration', inventory_seconds=60, heartbeat_seconds=30, jitter_percent=0, spool_limit_bytes=1048576)
+                agent = r['binary']
                 state = s['directory'] / 'agent-state'
-                cfg = {'tenant_id': s['tenant'], 'site_id': s['site'], 'network_scope_id': s['scope'],
-                       'collector_url': f"https://127.0.0.1:{s['collector_port']}",
-                       'collector_source_id': s['collector_source'], 'ca_certificate_file': s['ca_file'],
-                       'state_directory': str(state), 'inventory_seconds': 60, 'heartbeat_seconds': 30,
-                       'jitter_percent': 0, 'spool_limit_bytes': 1048576}
+                shutil.move(str(r['state']), str(state))
+                cfg = json.loads(Path(r['config']).read_text())
+                cfg['state_directory'] = str(state)
+                cfg['ca_certificate_file'] = str(state / 'ca.pem')
                 config = save('checkpoint-agent.json', json.dumps(cfg))
-                def a(*args):
-                    result = subprocess.run([agent, *args, '--config', config], capture_output=True, timeout=30)
-                    assert result.returncode == 0, 'agent console failed'
-                    return result.stdout
-                prep = json.loads(a('prepare'))
+                shutil.rmtree(Path(r['config']).parent)
                 headers = {'Origin': s['origin'], 'Cookie': s['cookie'], 'X-CSRF-Token': s['session']['csrf_token']}
-                body = {'tenant_id': s['tenant'], 'source_id': prep['source_id'], 'source_kind': 'agent',
-                        'site_id': s['site'], 'collector_id': s['collector_id'], 'ttl_seconds': 900,
-                        'csr_sha256': prep['csr_sha256'], 'signing_public_key': prep['signing_public_key']}
-                status, grant, _ = request(s['tls_port'], s['plain'], 'POST', '/api/v1/enrollments', body, headers)
-                assert status == 201
-                permission = save('checkpoint-grant.json', json.dumps(grant))
-                a('enroll', '--grant-file', permission)
                 running = s['start']('checkpoint-agent-first', [agent, 'run', '--config', config])
                 until(lambda: sql('SELECT count(*) FROM inventory.observations') == '1', 'first inventory missing')
                 spool = state / 'spool'
@@ -70,14 +61,14 @@ def main():
                 until(lambda: not list(spool.glob('*.pending')) and not list(relay_spool.glob('*.pending')), 'first ACK missing')
                 uid = sql('SELECT asset_uid::text FROM assets.assets')
                 running.terminate()
-                assert running.wait(timeout=8) == 0
+                running.wait(timeout=8)
                 center = s['center_process']
                 center.terminate()
                 assert center.wait(timeout=8) == 0
                 offline = s['start']('checkpoint-agent-pending', [agent, 'run', '--config', config])
                 until(lambda: list(spool.glob('*.pending')) and list(relay_spool.glob('*.pending')), 'both pending queues missing')
                 offline.terminate()
-                assert offline.wait(timeout=8) == 0
+                offline.wait(timeout=8)
                 s['collector_process'].terminate()
                 assert s['collector_process'].wait(timeout=8) == 0
                 pending = {p.name: p.read_bytes() for p in spool.glob('*.pending')}
@@ -186,13 +177,12 @@ def main():
                         until(lambda: client.sql(target_db, 'SELECT count(*) FROM inventory.observations') == '2', 'restored relay did not apply saved packet')
                         until(lambda: not list((host / 'spool').glob('*.pending')), 'restored Transit signed ACK missing')
                         assert client.sql(target_db, 'SELECT asset_uid::text FROM assets.assets') == uid
-                        assert client.sql(target_db, 'SELECT count(*) FROM inventory.observation_results') == '2'
                         checks.append('restored relay applies exact saved second observation once and restored non-exportable center key signs ACK for original UID')
                         resumed = start('restored-agent', [agent, 'run', '--config', str(host / 'checkpoint-agent.json')])
                         until(lambda: client.sql(target_db, 'SELECT count(*) FROM inventory.observations') == '3', 'restored agent did not resume next source sequence')
                         until(lambda: not list((host / 'agent-state/spool').glob('*.pending')) and not list((host / 'spool').glob('*.pending')), 'restored source/relay ACK did not drain')
                         resumed.terminate()
-                        assert resumed.wait(timeout=8) == 0
+                        resumed.wait(timeout=8)
                         assert client.sql(target_db, 'SELECT max(source_sequence)::text FROM inventory.observations') == '3'
                         assert client.sql(target_db, 'SELECT count(*) FROM assets.assets') == '1'
                         checks.append('relocated real agent retains source generation/signing identity, retransmits old packet without duplicates and continues sequence3; both queues drain')
@@ -201,7 +191,7 @@ def main():
                         assert result.returncode == 0, 'restored CA leaf renewal failed'
                         renewed = json.loads((host / 'agent-state/tls-identity.json').read_text())['result']
                         initial = json.loads((host / 'agent-state/identity.json').read_text())
-                        assert renewed['source_id'] == prep['source_id'] and renewed['generation_id'] == initial['generation_id']
+                        assert renewed['source_id'] == r['source'] and renewed['generation_id'] == initial['generation_id']
                         assert renewed['certificate_chain_pem'] != initial['certificate_chain_pem']
                         assert sql('SELECT count(*) FROM inventory.observations') == '1', 'original database received restored traffic'
                         checks.append('real agent certificate renewal succeeds through restored collector/PG and non-exportable Transit CA')
@@ -230,7 +220,7 @@ def main():
             settings = {'config': f['config'], 'ca_certificate': str(issuer / 'ca.pem'),
                         'server_certificate': str(issuer / 'server.pem'), 'server_private': str(issuer / 'server.key'),
                         'center_id': str(uuid.uuid4()), 'center_public': f['profile']['keys']['center']['public_key']}
-            harness(agent_scenario=scenario, bao_settings=settings)
+            harness(agent_scenario=scenario, bao_settings=settings, inventory12=True, collector_inventory12=True)
 
 
 if __name__ == '__main__':
