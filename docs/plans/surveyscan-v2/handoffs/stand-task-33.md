@@ -9,11 +9,32 @@
 Действия вне задания — только с «да», в отчёте отдельным списком. Снимки — 1440 px, `t33-<пункт>.png`.
 
 ## 1. Выкладка
-Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `cfe0a7e`). Копия БД
+Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `563afbd`). **Сначала п. 1а** (агенты),
+затем копия БД
 (`pg_backup.py backup`) → выпуск **0.0.0-c33** (как в №29–31) → центр с `--release-dir …/stage-c33/…` → **затем**
 collector стенда (новый collector шлёт имя PTR — старый центр его не примет). **Миграций 85** (0000–0084; на момент выдачи — число из STATUS, если develop ушёл дальше) — число из
 БД (`SELECT count(*) FROM platform.schema_migrations`, №153). `version.json` = sha, Ctrl+F5. Правило iptables центра —
 на месте (`! -i lo`).
+
+### 1а. Агенты Linux: Go → Rust из пакета (C52.09, решение пользователя 02.12 — Go-агент удалён)
+В выпуске центра с `563afbd` **нет Go-агента** (бинарника `/opt/surveyscan/current/bin/surveyscan-agent` и его unit) —
+агент ставится только пакетом Rust. Поэтому **до** выкладки центра Linux-узлы с Go-агентом переводятся на пакет. Rust-агент
+работает на каталоге состояния Go-агента: тот же источник, тот же хост, нумерация продолжается — перерегистрация не нужна
+(проверено в облаке: Go `prepare`/`enroll`/`run12` → Rust `once` и `heartbeat` на том же `/var/lib/surveyscan-agent`).
+Каждый узел — с отдельного «да» пользователя:
+1. Перечислить узлы с Go-агентом: `systemctl cat surveyscan-agent` → `ExecStart=/opt/surveyscan/current/bin/surveyscan-agent …`
+   (и drop-in `run12.conf`, если есть). Имя, ОС, версия — в отчёт.
+2. Пакет — из выпуска **0.0.0-c33** (`installers/`: `surveyscan-agent_0.0.0~c33-1_amd64.deb`, для РЕД ОС/Альт — `.rpm`),
+   SHA-256 сверить с `installers/index.json`.
+3. На узле: `sudo systemctl stop surveyscan-agent`; копия `sudo tar -C / -cpf /root/agent-go-backup.tar
+   etc/surveyscan-agent var/lib/surveyscan-agent` (остаётся на узле, не копировать); если есть
+   `/etc/systemd/system/surveyscan-agent.service.d/run12.conf` — удалить (содержимое — в отчёт); `sudo dpkg -i …deb`
+   (или `rpm -Uvh`). Пакет видит `/etc/surveyscan-agent/config.json` и сам запускает службу.
+4. Проверка: `systemctl show -p ExecStart surveyscan-agent` → `/usr/bin/surveyscan-agent run`; в журнале
+   `inventory_profile_synced`, `heartbeat_accepted`, `inventory_queued`; в Web тот же хост (без дубля), «последний
+   контакт» свежий. Если служба не стартует — журнал (без секретов) в отчёт и остановиться на этом узле: вернуть
+   нельзя без старого выпуска — спросить пользователя.
+5. Windows (win-ar) — уже Rust (MSI №27–30), здесь не трогать.
 
 **C55 в этой выкладке (02.12):** в develop уже мониторинг C55.01–02. VictoriaMetrics на стенде нет — вкладка
 «Мониторинг» хоста пишет «Мониторинг не настроен» (так и должно быть, не замечание). Collector начнёт раз в минуту

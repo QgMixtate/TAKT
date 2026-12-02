@@ -89,8 +89,8 @@ fn main() -> ExitCode {
         },
         // C55: разовый пакет метрик (окно 60 с по двум замерам) — проверка установки и smoke; журнал как у службы
         Some("metrics") => match arg(&args, "--config") {
+            // без блокировки состояния: метрики не меняют счётчики и очередь — команда работает рядом с запущенной службой
             Some(config) => ssagent::enroll::read_config(std::path::Path::new(&config)).and_then(|cfg| {
-                let _lock = ssagent::run::lock_state(std::path::Path::new(&cfg.state_directory))?;
                 let c = ssagent::client::Client::open(cfg)?;
                 let code = ssagent::metrics::once(&c)?;
                 println!("{code}");
