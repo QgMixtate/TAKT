@@ -1,0 +1,634 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:surveyscan:c55:infra:1:0",
+ "title": "C55.03 — объекты инфраструктуры: помещения, стойки, устройства, размещение, влияние",
+ "$defs": {
+  "Reason": {
+   "type": "object",
+   "properties": {
+    "code": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "ref": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "count": {
+     "type": "integer"
+    },
+    "detail": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "code"
+   ],
+   "additionalProperties": false
+  },
+  "InfraObject": {
+   "type": "object",
+   "properties": {
+    "object_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "kind": {
+     "enum": [
+      "room",
+      "rack",
+      "chassis",
+      "storage",
+      "ups",
+      "switch",
+      "pdu",
+      "other"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "parent_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "height_u": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 60
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "model": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "note": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "origin": {
+     "enum": [
+      "manual",
+      "csv"
+     ]
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]{0,19}$"
+    },
+    "retired_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "object_id",
+    "kind",
+    "name",
+    "site_id",
+    "parent_id",
+    "height_u",
+    "model",
+    "note",
+    "origin",
+    "revision",
+    "retired_at"
+   ],
+   "additionalProperties": false
+  },
+  "InfraSite": {
+   "type": "object",
+   "properties": {
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 512
+    }
+   },
+   "required": [
+    "site_id",
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "InfraNode": {
+   "type": "object",
+   "properties": {
+    "depth": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 16
+    },
+    "kind": {
+     "enum": [
+      "room",
+      "rack",
+      "chassis",
+      "storage",
+      "ups",
+      "switch",
+      "pdu",
+      "other",
+      "host",
+      "cluster",
+      "platform"
+     ]
+    },
+    "object_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "detail": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "units": {
+     "type": "string",
+     "maxLength": 16
+    },
+    "color": {
+     "enum": [
+      "green",
+      "yellow",
+      "red",
+      "grey"
+     ]
+    },
+    "reason": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/Reason"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "via": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "counts": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   },
+   "required": [
+    "depth",
+    "kind",
+    "object_id",
+    "asset_uid",
+    "name",
+    "detail",
+    "units",
+    "color",
+    "reason",
+    "via",
+    "counts"
+   ],
+   "additionalProperties": false,
+   "description": "Строка дерева оси «Инфраструктура»: родитель — ближайшая строка выше с depth-1"
+  },
+  "InfraTree": {
+   "type": "object",
+   "properties": {
+    "sites": {
+     "type": "array",
+     "maxItems": 1000,
+     "items": {
+      "$ref": "#/$defs/InfraSite"
+     }
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 20000,
+     "items": {
+      "$ref": "#/$defs/InfraNode"
+     }
+    },
+    "counters": {
+     "type": "object",
+     "properties": {
+      "green": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "yellow": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "red": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "grey": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "green",
+      "yellow",
+      "red",
+      "grey"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "sites",
+    "items",
+    "counters"
+   ],
+   "additionalProperties": false
+  },
+  "InfraUnit": {
+   "type": "object",
+   "properties": {
+    "placement_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "item_kind": {
+     "enum": [
+      "host",
+      "object",
+      "rack"
+     ]
+    },
+    "item_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "model": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "kind": {
+     "type": "string",
+     "maxLength": 16
+    },
+    "unit_from": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    },
+    "unit_to": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    },
+    "color": {
+     "enum": [
+      "green",
+      "yellow",
+      "red",
+      "grey"
+     ]
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "placement_id",
+    "item_kind",
+    "item_id",
+    "name",
+    "model",
+    "kind",
+    "unit_from",
+    "unit_to",
+    "color",
+    "asset_uid"
+   ],
+   "additionalProperties": false
+  },
+  "ImpactSystem": {
+   "type": "object",
+   "properties": {
+    "system_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "system_name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "criticality": {
+     "enum": [
+      "unknown",
+      "low",
+      "medium",
+      "high",
+      "critical"
+     ]
+    },
+    "component_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "component_name": {
+     "type": "string",
+     "maxLength": 256
+    }
+   },
+   "required": [
+    "system_uid",
+    "system_name",
+    "criticality",
+    "component_id",
+    "component_name"
+   ],
+   "additionalProperties": false
+  },
+  "InfraImpact": {
+   "type": "object",
+   "properties": {
+    "physical_hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "vms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "hosts_total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "systems": {
+     "type": "array",
+     "maxItems": 5000,
+     "items": {
+      "$ref": "#/$defs/ImpactSystem"
+     }
+    }
+   },
+   "required": [
+    "physical_hosts",
+    "vms",
+    "hosts_total",
+    "systems"
+   ],
+   "additionalProperties": false,
+   "description": "«Если отключится»: хосты в стойке/помещении, ВМ на них (C57), их системы"
+  },
+  "InfraCard": {
+   "type": "object",
+   "properties": {
+    "object": {
+     "$ref": "#/$defs/InfraObject"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "room_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "color": {
+     "enum": [
+      "green",
+      "yellow",
+      "red",
+      "grey"
+     ]
+    },
+    "units": {
+     "type": "array",
+     "maxItems": 120,
+     "items": {
+      "$ref": "#/$defs/InfraUnit"
+     }
+    },
+    "used_u": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "racks": {
+     "type": "array",
+     "maxItems": 2000,
+     "items": {
+      "$ref": "#/$defs/InfraNode"
+     }
+    },
+    "placed_in": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/InfraUnit"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "impact": {
+     "$ref": "#/$defs/InfraImpact"
+    },
+    "alarms": {
+     "type": "array",
+     "maxItems": 50,
+     "items": {
+      "$ref": "urn:surveyscan:c55:metrics:1:0#/$defs/Alarm"
+     }
+    }
+   },
+   "required": [
+    "object",
+    "site_name",
+    "room_name",
+    "color",
+    "units",
+    "used_u",
+    "racks",
+    "placed_in",
+    "impact",
+    "alarms"
+   ],
+   "additionalProperties": false
+  },
+  "Placement": {
+   "type": "object",
+   "properties": {
+    "placement_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "rack_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "item_kind": {
+     "enum": [
+      "host",
+      "object"
+     ]
+    },
+    "item_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "unit_from": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    },
+    "unit_to": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    },
+    "since": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "placement_id",
+    "rack_id",
+    "item_kind",
+    "item_id",
+    "unit_from",
+    "unit_to",
+    "since"
+   ],
+   "additionalProperties": false
+  },
+  "InfraImportResult": {
+   "type": "object",
+   "properties": {
+    "rows": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "created_objects": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "placed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "errors": {
+     "type": "array",
+     "maxItems": 5000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "line": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "code": {
+        "enum": [
+         "SITE_NOT_FOUND",
+         "ROOM_INVALID",
+         "HEIGHT_INVALID",
+         "RACK_REQUIRED",
+         "RACK_INVALID",
+         "UNITS_INVALID",
+         "UNITS_BUSY",
+         "HOST_NOT_FOUND",
+         "KIND_INVALID",
+         "OBJECT_INVALID"
+        ]
+       },
+       "detail": {
+        "type": "string",
+        "maxLength": 512
+       }
+      },
+      "required": [
+       "line",
+       "code",
+       "detail"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "rows",
+    "created_objects",
+    "placed",
+    "errors"
+   ],
+   "additionalProperties": false
+  }
+ }
+}

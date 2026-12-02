@@ -403,3 +403,8 @@ func (r *Registry) MonitoringMaintain(ctx context.Context, log func(string)) {
 		done()
 	}
 }
+
+// monitoringOpen — фильтр открытых тревог одного хоста (для карточек инфраструктуры).
+func monitoringOpen(asset string) monitoring.AlarmFilter {
+	return monitoring.AlarmFilter{State: "open", Asset: asset, Limit: 20}
+}
