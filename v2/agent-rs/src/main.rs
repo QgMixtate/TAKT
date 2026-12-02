@@ -48,6 +48,20 @@ fn main() -> ExitCode {
                 }),
             None => Err("profile --config ПУТЬ".into()),
         },
+        // разовый локальный сбор секций 1.2 без сети и состояния: {"identity_candidates":[…],"sections":[…]} (диагностика, CI)
+        Some("collect12") => {
+            #[cfg(target_os = "linux")]
+            let s = ssagent::collect_linux::collect();
+            #[cfg(windows)]
+            let s = ssagent::collect_windows::collect();
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                println!("{}", serde_json::json!({"identity_candidates": s.candidates, "sections": s.sections}));
+                Ok(())
+            }
+            #[cfg(not(any(target_os = "linux", windows)))]
+            Err("collection for this OS is not implemented".into())
+        }
         Some("inventory-section") => match args.get(1) {
             // один раздел сбора этого хоста (JSON) — для сравнения с Go-агентом на эталонных ВМ (C52-01)
             #[cfg(windows)]

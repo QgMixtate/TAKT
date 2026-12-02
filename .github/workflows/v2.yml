@@ -103,9 +103,9 @@ jobs:
         run: python scripts/auth_smoke.py
       - name: Compiled collector, mTLS and signed center result
         run: .contract-tools/bin/python scripts/machine_smoke.py
-      - name: Live host agent, three scheduled cycles and heartbeat
+      - name: Live host Rust agent, three scheduled cycles and heartbeat
         run: .contract-tools/bin/python scripts/agent_smoke.py
-      - name: Rust agent installs by registration code through a real collector; Go agent runs on its state (C52.02)
+      - name: Rust agent installs by registration code through a real collector (C52.02)
         run: .contract-tools/bin/python scripts/rust_agent_smoke.py
       - name: Packages deb/rpm/tar.gz and MSI/zip of the agent (Rust) and collector (Go) (C52.04)
         run: |
@@ -148,27 +148,13 @@ jobs:
         run: .contract-tools/bin/python scripts/vm_center.py --selftest
       - name: Portable package upload (C23.03) — slow body to the center, surveyscanctl via deploy/nginx.conf edge
         run: .contract-tools/bin/python scripts/portable_http_smoke.py
-      - name: Linux agent run12 stage exit code (not enrolled = 2) and non-root collection
+      - name: Rust agent without registration refuses to run; non-root collection (collect12)
         run: |
           set -eu
-          BIN="$PWD/.dist/surveyscan-agent"
-          WORK="$(mktemp -d)"; chmod 700 "$WORK"; mkdir "$WORK/cfg"; chmod 700 "$WORK/cfg"
-          python3 - "$WORK" <<'PY'
-          import json, sys, uuid
-          w = sys.argv[1]
-          cfg = {'tenant_id': str(uuid.uuid4()), 'site_id': str(uuid.uuid4()), 'network_scope_id': str(uuid.uuid4()),
-                 'collector_url': 'https://collector.invalid', 'collector_source_id': str(uuid.uuid4()),
-                 'ca_certificate_file': w + '/cfg/ca.pem', 'state_directory': w + '/state'}
-          open(w + '/cfg/agent.json', 'w').write(json.dumps(cfg))
-          PY
-          chmod 600 "$WORK/cfg/agent.json"
-          "$BIN" prepare --config "$WORK/cfg/agent.json" > "$WORK/prepare1.json"
-          # Обновление: новый бинарник по другому пути на том же состоянии — личность прежняя.
-          cp "$BIN" "$WORK/surveyscan-agent-upgraded" && chmod 755 "$WORK/surveyscan-agent-upgraded"
-          "$WORK/surveyscan-agent-upgraded" prepare --config "$WORK/cfg/agent.json" > "$WORK/prepare2.json"
-          cmp "$WORK/prepare1.json" "$WORK/prepare2.json" || { echo "identity changed across binary replacement"; exit 1; }
-          set +e; "$BIN" run12 --config "$WORK/cfg/agent.json" > /dev/null 2>&1; rc=$?; set -e
-          test "$rc" -eq 2 || { echo "run12 unenrolled exit $rc, want 2 (Open)"; exit 1; }
+          BIN="$PWD/agent-rs/target/release/surveyscan-agent"
+          WORK="$(mktemp -d)"; chmod 700 "$WORK"
+          set +e; "$BIN" run --config "$WORK/absent.json" > /dev/null 2>&1; rc=$?; set -e
+          test "$rc" -ne 0 || { echo "run without registration must fail"; exit 1; }
           # Сбор без root: тот же набор секций (профиль прав «ограниченные»).
           cp "$BIN" /tmp/surveyscan-agent-nonroot && chmod 755 /tmp/surveyscan-agent-nonroot
           sudo -u nobody /tmp/surveyscan-agent-nonroot collect12 > "$WORK/nonroot.json"

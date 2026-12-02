@@ -16,6 +16,7 @@ from pathlib import Path
 import subprocess
 import ssl
 import tempfile
+import rustagent
 import time
 import uuid
 
@@ -71,8 +72,8 @@ def scenario(relay12=False, **s):
                    source_record={'namespace': 'host', 'source_local_id': 'synthetic-windows12'},
                    scope={'site_id': s['site'], 'network_scope_id': s['scope']})
     if LINUX:
-        # Настоящий разовый сбор скомпилированным Linux-агентом (collect12), а не фикстура Windows.
-        collected = subprocess.run([str(ROOT / '.dist/surveyscan-agent'), 'collect12'], capture_output=True, timeout=90)
+        # Настоящий разовый сбор скомпилированным Rust-агентом Linux (collect12), а не фикстура Windows.
+        collected = subprocess.run([rustagent.binary(), 'collect12'], capture_output=True, timeout=90)
         assert collected.returncode == 0, 'compiled agent collect12 failed'
         snapshot = json.loads(collected.stdout)
         payload['sections'] = snapshot['sections']
