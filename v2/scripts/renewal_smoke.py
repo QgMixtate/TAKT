@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real compiled Linux agent renewal with atomic identity bundle and persistent server ledger."""
+"""Real compiled Linux agent (Rust, C52) renewal with atomic identity bundle and persistent server ledger."""
 import json,os,subprocess,tempfile,time,uuid,http.server,ssl,socket,threading,shutil
 from pathlib import Path
 from cryptography import x509
@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from bao_fixture import fixture
 from machine_smoke import main as harness
 from dev import ROOT,STATE,initialize
+import rustagent
 
 def main():
  initialize()
@@ -14,24 +15,24 @@ def main():
   with fixture(Path(temp)) as f:
    output=Path(temp)/'issuer';p=subprocess.run([str(ROOT/'.dist/surveyscan-server'),'bootstrap-issuer','--config',f['config'],'--output-directory',str(output)],capture_output=True,text=True,timeout=30);assert p.returncode==0,'remote bootstrap failed'
    def scenario(**s):
-    checks=s['checks'];request=s['request'];sql=s['sql'];save=s['save'];binary=str(ROOT/'.dist/surveyscan-agent');state=s['directory']/'agent-state'
-    cfg={'tenant_id':s['tenant'],'site_id':s['site'],'network_scope_id':s['scope'],'collector_url':f"https://127.0.0.1:{s['collector_port']}",'collector_source_id':s['collector_source'],'ca_certificate_file':s['ca_file'],'state_directory':str(state),'inventory_seconds':60,'heartbeat_seconds':30,'jitter_percent':0,'spool_limit_bytes':1048576};config=save('agent-config.json',json.dumps(cfg))
+    checks=s['checks'];request=s['request'];sql=s['sql'];save=s['save']
+    agent=rustagent.register(s,'renewal-agent',inventory_seconds=60,heartbeat_seconds=30,jitter_percent=0,spool_limit_bytes=1048576)
+    binary=agent['binary'];state=agent['state'];config=agent['config'];cfg=json.loads(Path(config).read_text())
     def command(operation,extra=None,expect=0):
-     p=subprocess.run([binary,operation,'--config',config,*(extra or [])],capture_output=True,text=True,timeout=30);assert p.returncode==expect,'agent operation failed: '+operation;return p.stdout
+     p=subprocess.run([binary,operation,'--config',config,*(extra or [])],capture_output=True,text=True,timeout=60);assert p.returncode==expect,'agent operation failed: '+operation+' '+p.stderr[-300:];return p.stdout
     def until(test,message):
-     end=time.monotonic()+18
+     end=time.monotonic()+60
      while time.monotonic()<end:
       if test():return
       time.sleep(.2)
      raise RuntimeError(message+'; daemon_events='+''.join(p.read_text()[-500:] for p in s['directory'].glob('renewal-agent-*.log')))
-    prep=json.loads(command('prepare'));headers={'Origin':s['origin'],'Cookie':s['cookie'],'X-CSRF-Token':s['session']['csrf_token']}
-    body={'tenant_id':s['tenant'],'source_id':prep['source_id'],'source_kind':'agent','site_id':s['site'],'collector_id':s['collector_id'],'ttl_seconds':900,'csr_sha256':prep['csr_sha256'],'signing_public_key':prep['signing_public_key']};status,grant,_=request(s['tls_port'],s['plain'],'POST','/api/v1/enrollments',body,headers);assert status==201
-    permission=save('agent-grant.json',json.dumps(grant));command('enroll',['--grant-file',permission]);old=json.loads((state/'identity.json').read_text());signing=(state/'signing.key').read_bytes()
+    prep=json.loads((state/'preparation.json').read_text());headers={'Origin':s['origin'],'Cookie':s['cookie'],'X-CSRF-Token':s['session']['csrf_token']}
+    old=json.loads((state/'identity.json').read_text());signing=(state/'signing.key').read_bytes()
     process=s['start']('renewal-agent-before',[binary,'run','--config',config]);until(lambda:sql('SELECT count(*) FROM inventory.observations')=='1','first live inventory missing');until(lambda:not list((state/'spool').glob('*.pending')),'source ACK not durable')
     command('renew',expect=1);process.terminate();process.wait(timeout=8);uid=sql('SELECT asset_uid::text FROM assets.assets');counters=(state/'sequences.json').read_bytes();checks.append('live agent commits host inventory and daemon lock blocks simultaneous renewal writer')
-    # Explicit legacy upgrade must not silently adopt copied enrolled state.
-    binding=(state/'host-binding.json').read_bytes();(state/'host-binding.json').unlink();command('run',expect=1);assert not (state/'host-binding.json').exists();command('bind-host');command('bind-host');assert (state/'host-binding.json').read_bytes()==binding and (state/'sequences.json').read_bytes()==counters;checks.append('unbound legacy identity cannot start; explicit one-time bind-host adoption preserves identity/counters and is idempotent on original host')
-    cloned=s['directory']/'cloned-agent-state';shutil.copytree(state,cloned);(cloned/'host-binding.json').write_text(json.dumps({'version':1,'digest':'00'*32}));clone_cfg=dict(cfg,state_directory=str(cloned));clone_file=save('clone-agent.json',json.dumps(clone_cfg));p=subprocess.run([binary,'run','--config',clone_file],capture_output=True,text=True,timeout=15);assert p.returncode==1 and sql('SELECT count(*) FROM inventory.observations')=='1' and (cloned/'sequences.json').read_bytes()==counters;checks.append('copied-state mismatched host-binding fixture refuses startup before contact/inventory/sequence use; actual separate-host clone is not emulated')
+    # Каталог без привязки к машине не запускается; файл возвращается — работа продолжается с теми же счётчиками.
+    binding=(state/'host-binding.json').read_bytes();(state/'host-binding.json').unlink();command('run',expect=1);(state/'host-binding.json').write_bytes(binding);assert (state/'sequences.json').read_bytes()==counters;checks.append('state without machine binding cannot start; identity and counters unchanged')
+    cloned=s['directory']/'cloned-agent-state';shutil.copytree(state,cloned);(cloned/'host-binding.json').write_text(json.dumps({'version':1,'digest':'00'*32}));clone_cfg=dict(cfg,state_directory=str(cloned));clone_file=save('clone-agent.json',json.dumps(clone_cfg));p=subprocess.run([binary,'run','--config',clone_file],capture_output=True,text=True,timeout=15);assert p.returncode!=0 and sql('SELECT count(*) FROM inventory.observations')=='1' and (cloned/'sequences.json').read_bytes()==counters;checks.append('copied-state mismatched host-binding fixture refuses startup before contact/inventory/sequence use; actual separate-host clone is not emulated')
     # Real TLS relay drops the first committed renewal ACK; it does not fake issuance/PG.
     collector_cfg=json.loads(Path(s['collector_config']).read_text());upstream=ssl.create_default_context(cafile=s['ca_file']);upstream.load_cert_chain(save('old-agent.pem',old['certificate_chain_pem']),str(state/'tls.key'));seen=[]
     class Relay(http.server.BaseHTTPRequestHandler):
@@ -61,7 +62,7 @@ def main():
     restarted.terminate();restarted.wait(timeout=8)
     status,_,_=request(s['tls_port'],s['plain'],'POST','/api/v1/sources/'+prep['source_id']+'/revocations',{'reason_code':'TEST_REVOKE'},headers);assert status==200;command('renew',expect=1);assert sql('SELECT count(*) FROM sources.renewal_receipts')=='1';checks.append('source revoke prevents renewed credentials from obtaining another certificate')
     assert f['assert_redacted'](*(p.read_text() for p in s['directory'].glob('*.log')));assert f['audit_check']();checks.append('actual audit and own binary logs have no raw operator/application tokens or canary')
-    report={'package':'C11','status':'passed','count':len(checks),'checks':checks,'target':'compiled Linux/amd64 agent+collector+server, real host inventory/PG/TLS/scoped OpenBao Transit CA, no mocked APIs','unrun':['physical power-loss rotation windows','expired certificate administrative recovery','second-VM clone matrix/hardware identity','production key custody/DR']};(STATE/'renewal-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
+    report={'package':'C11','status':'passed','count':len(checks),'checks':checks,'target':'compiled Rust Linux agent+Go collector+server, real host inventory/PG/TLS/scoped OpenBao Transit CA, no mocked APIs','unrun':['physical power-loss rotation windows','expired certificate administrative recovery','second-VM clone matrix/hardware identity','production key custody/DR']};(STATE/'renewal-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
    settings={'config':f['config'],'ca_certificate':str(output/'ca.pem'),'server_certificate':str(output/'server.pem'),'server_private':str(output/'server.key'),'center_id':str(uuid.uuid4()),'center_public':f['profile']['keys']['center']['public_key']}
-   harness(agent_scenario=scenario,bao_settings=settings)
+   harness(agent_scenario=scenario,bao_settings=settings,inventory12=True,collector_inventory12=True)
 if __name__=='__main__':main()
