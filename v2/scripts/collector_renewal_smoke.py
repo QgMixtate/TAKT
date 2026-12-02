@@ -6,6 +6,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from bao_fixture import fixture
 from machine_smoke import main as harness,freeport
+import rustagent
 from dev import ROOT,STATE,initialize
 
 def main():
@@ -14,8 +15,9 @@ def main():
   with fixture(Path(temp)) as f:
    output=Path(temp)/'issuer';p=subprocess.run([str(ROOT/'.dist/surveyscan-server'),'bootstrap-issuer','--config',f['config'],'--output-directory',str(output)],capture_output=True,text=True,timeout=30);assert p.returncode==0,'remote bootstrap failed'
    def scenario(**s):
-    checks=s['checks'];request=s['request'];sql=s['sql'];save=s['save'];agent=str(ROOT/'.dist/surveyscan-agent');collector=str(ROOT/'.dist/surveyscan-collector');state=s['directory']/'agent-state'
-    cfg={'tenant_id':s['tenant'],'site_id':s['site'],'network_scope_id':s['scope'],'collector_url':f"https://127.0.0.1:{s['collector_port']}",'collector_source_id':s['collector_source'],'ca_certificate_file':s['ca_file'],'state_directory':str(state),'inventory_seconds':60,'heartbeat_seconds':30,'jitter_percent':0,'spool_limit_bytes':1048576};config=save('agent-config.json',json.dumps(cfg))
+    checks=s['checks'];request=s['request'];sql=s['sql'];save=s['save'];collector=str(ROOT/'.dist/surveyscan-collector')
+    headers={'Origin':s['origin'],'Cookie':s['cookie'],'X-CSRF-Token':s['session']['csrf_token']}
+    rust=rustagent.register(s,'collector-renew-agent',inventory_seconds=60,heartbeat_seconds=30,jitter_percent=0,spool_limit_bytes=1048576);agent=rust['binary'];state=rust['state'];config=rust['config']
     def command(binary,operation,config_path,extra=None,expect=0):
      p=subprocess.run([binary,operation,'--config',config_path,*(extra or [])],capture_output=True,text=True,timeout=30);assert p.returncode==expect,'console failed: '+Path(binary).name+'/'+operation;return p.stdout
     def until(test,message):
@@ -24,9 +26,7 @@ def main():
       if test():return
       time.sleep(.2)
      raise RuntimeError(message)
-    prep=json.loads(command(agent,'prepare',config));headers={'Origin':s['origin'],'Cookie':s['cookie'],'X-CSRF-Token':s['session']['csrf_token']}
-    body={'tenant_id':s['tenant'],'source_id':prep['source_id'],'source_kind':'agent','site_id':s['site'],'collector_id':s['collector_id'],'ttl_seconds':900,'csr_sha256':prep['csr_sha256'],'signing_public_key':prep['signing_public_key']};status,grant,_=request(s['tls_port'],s['plain'],'POST','/api/v1/enrollments',body,headers);assert status==201
-    permission=save('agent-grant.json',json.dumps(grant));command(agent,'enroll',config,['--grant-file',permission]);first=s['start']('collector-renew-agent-first',[agent,'run','--config',config]);until(lambda:sql('SELECT count(*) FROM inventory.observations')=='1','first inventory missing');until(lambda:not list((state/'spool').glob('*.pending')),'first ACK missing');first.terminate();first.wait(timeout=8);uid=sql('SELECT asset_uid::text FROM assets.assets')
+    first=s['start']('collector-renew-agent-first',[agent,'run','--config',config]);until(lambda:sql('SELECT count(*) FROM inventory.observations')=='1','first inventory missing');until(lambda:not list((state/'spool').glob('*.pending')),'first ACK missing');first.terminate();first.wait(timeout=8);uid=sql('SELECT asset_uid::text FROM assets.assets')
     collector_config=Path(s['collector_config']);original=json.loads(collector_config.read_text());credentials=Path(original['credential_directory']);spool=Path(original['spool_directory']);old=x509.load_pem_x509_certificate(Path(original['certificate_file']).read_bytes());signing=Path(original['signing_private_key_file']).read_bytes()
     other=dict(original,spool_directory=str(s['directory']/'other-spool'),listen='127.0.0.1:'+str(freeport()));other_file=save('other-collector.json',json.dumps(other));command(collector,'run',other_file,expect=1);checks.append('separate credential writer lock rejects a second collector using another spool/listen address')
     s['center_process'].terminate();s['center_process'].wait(timeout=8)
@@ -63,6 +63,6 @@ def main():
     assert sql('SELECT count(*) FROM sources.renewal_receipts')=='2';checks.append('real collector Run auto-renews under injected scheduler clock, hot-reloads listener TLS and authenticates new outbound identity; race detector; real center/PG/Bao, no restart')
     status,_,_=request(s['tls_port'],s['plain'],'POST','/api/v1/sources/'+s['collector_source']+'/revocations',{'reason_code':'TEST_REVOKE'},headers);assert status==200;command(collector,'renew',str(collector_config),expect=1);assert sql('SELECT count(*) FROM sources.renewal_receipts')=='2';checks.append('source revoke prevents further renewal of all collector certificates')
     assert f['assert_redacted'](*(p.read_text() for p in s['directory'].glob('*.log')));assert f['audit_check']();checks.append('actual masked Bao audit excludes application/root tokens and KV canary; own binary logs also scanned')
-    report={'package':'C11','status':'passed','count':len(checks),'checks':checks,'target':'compiled Linux agent+collector+server, real host inventory/PG/scoped Bao; real TLS ACK loss; automatic loop tested via Go collector runtime with scheduler clock advanced only','unrun':['real24h auto-renewal soak','physical power loss','production custody/DR','second-VM clone matrix/hardware identity; automatic expired-credential reissue unsupported']};(STATE/'collector-renewal-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
-   settings={'config':f['config'],'ca_certificate':str(output/'ca.pem'),'server_certificate':str(output/'server.pem'),'server_private':str(output/'server.key'),'center_id':str(uuid.uuid4()),'center_public':f['profile']['keys']['center']['public_key']};harness(agent_scenario=scenario,bao_settings=settings)
+    report={'package':'C11','status':'passed','count':len(checks),'checks':checks,'target':'compiled Rust Linux agent + Go collector + server, real host inventory/PG/scoped Bao; real TLS ACK loss; automatic loop tested via Go collector runtime with scheduler clock advanced only','unrun':['real24h auto-renewal soak','physical power loss','production custody/DR','second-VM clone matrix/hardware identity; automatic expired-credential reissue unsupported']};(STATE/'collector-renewal-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
+   settings={'config':f['config'],'ca_certificate':str(output/'ca.pem'),'server_certificate':str(output/'server.pem'),'server_private':str(output/'server.key'),'center_id':str(uuid.uuid4()),'center_public':f['profile']['keys']['center']['public_key']};harness(agent_scenario=scenario,bao_settings=settings,inventory12=True,collector_inventory12=True)
 if __name__=='__main__':main()
