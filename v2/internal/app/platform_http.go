@@ -108,7 +108,7 @@ func (r *Registry) platformHandlers(h map[string]rsmRoute) {
 		registryJSON(w, map[string]any{"items": items})
 	})
 	h["GET /api/v1/platforms/{instance_id}/objects"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
-		q, ok := queryOnly(w, req, "kind", "q", "unmatched", "offset", "limit")
+		q, ok := queryOnly(w, req, "kind", "q", "unmatched", "removed", "offset", "limit")
 		if !ok {
 			return
 		}
@@ -131,7 +131,7 @@ func (r *Registry) platformHandlers(h map[string]rsmRoute) {
 			return
 		}
 		defer tx.Rollback(ctx)
-		items, total, e := r.CMDB.PlatformObjects(ctx, tx, id.TenantID, req.PathValue("instance_id"), q.Get("kind"), q.Get("q"), q.Get("unmatched") == "true", offset, limit)
+		items, total, e := r.CMDB.PlatformObjects(ctx, tx, id.TenantID, req.PathValue("instance_id"), q.Get("kind"), q.Get("q"), q.Get("unmatched") == "true", q.Get("removed") == "true", offset, limit)
 		if e != nil {
 			cmdbError(w, req, e)
 			return

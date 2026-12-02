@@ -1,3 +1,4 @@
+import {PlatformPanel,ago,platformProblems} from './platforms';
 import {LabelChips,LabelFilter,useLabels} from './labels';
 import React,{useEffect,useMemo,useState} from 'react';
 import {api,ApiError,errorMessage,type RSMColor,type RSMComposition,type RSMComponentRow,type RSMCompHost,type RSMEnvKind,type RSMNodeState,type RSMOverview,type RSMSystemPage,type RSMSystemQuery,type RSMSystemState} from './api';
@@ -76,19 +77,19 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
      {page&&page.items.length===0?<div className="empty"><h3>Систем по фильтру нет</h3><p>Системы — это бизнес-сервисы. Заведите сервис в «Сервисы и связи», затем среды и компоненты — в карточке системы или импортом.</p></div>:
      <div className="table-scroll"><table className="systems-table"><thead><tr><th>Система</th><th>Критичность</th>{columns.includes('owner')?<th>Владелец</th>:null}{columns.includes('hosts')?<th className="num">Хостов</th>:null}{columns.includes('fresh')?<th>Данные актуальны</th>:null}{columns.includes('problems')?<th>Проблемы</th>:null}</tr></thead>
       {groups.map(([name,items])=><tbody key={name||'all'}>{name?<tr className="group-row"><td colSpan={2+columns.length}>▾ <b>{name}</b> <span>{items.length} {plural(items.length,'система','системы','систем')}</span></td></tr>:null}
-       {items.map(s=>{const pt=problemsText(s.state);return <tr key={s.service_uid} className={selected===s.service_uid?'selected':''} onClick={()=>setSelected(s.service_uid)}>
+       {items.map(s=>{const pt=s.platform?platformProblems(s.platform):problemsText(s.state);return <tr key={s.service_uid} className={selected===s.service_uid?'selected':''} onClick={()=>setSelected(s.service_uid)}>
         <td><button className="row-title" onClick={e=>{e.stopPropagation();setSelected(s.service_uid)}} onDoubleClick={()=>onOpenSystem(s.service_uid)}>{s.name}</button><LabelChips labels={s.labels}/></td>
         <td><CritBadge value={s.criticality}/></td>
         {columns.includes('owner')?<td>{s.business_owner??<span className="amber-text">нет владельца</span>}</td>:null}
-        {columns.includes('hosts')?<td className="num">{fmt(s.state.hosts)}</td>:null}
-        {columns.includes('fresh')?<td><Fresh s={s.state}/></td>:null}
+        {columns.includes('hosts')?<td className="num">{fmt(s.platform?(s.platform.platform==='ad'?s.platform.computers:s.platform.hosts):s.state.hosts)}</td>:null}
+        {columns.includes('fresh')?<td>{s.platform?<span className={s.platform.complete?'muted':'problem-text'}>{ago(s.platform.last_snapshot_at)}</span>:<Fresh s={s.state}/>}</td>:null}
         {columns.includes('problems')?<td className={pt?'problem-text':'muted'}>{pt||(s.state.computed_at.startsWith('1970')?'не рассчитано':'—')}</td>:null}
        </tr>})}</tbody>)}
      </table></div>}
     </div>
     <div className="systems-footer">Показаны {fmt(page?.items.length??0)} из {fmt(c?.systems??0)} систем по фильтру · хостов вне систем: {fmt(overview?.unassigned??0)} — <button className="link" onClick={onUnassigned}>разобрать</button>{page?.next_offset!=null?<> · <button className="link" onClick={()=>setOffset(page.next_offset!)}>следующие 500</button></>:null}{offset>0?<> · <button className="link" onClick={()=>setOffset(Math.max(0,offset-500))}>предыдущие</button></>:null}</div>
    </section>
-   {selected?<CompositionPanel key={selected+(overview?.state?.computed_at??'')} uid={selected} onOpenSystem={onOpenSystem} onOpenComponent={onOpenComponent} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<aside className="composition empty-panel"><p className="muted">Выберите систему — здесь появится её состав.</p></aside>}
+   {selected&&page?.items.find(x=>x.service_uid===selected)?.platform?<PlatformPanel key={selected} system={page.items.find(x=>x.service_uid===selected)!} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:selected?<CompositionPanel key={selected+(overview?.state?.computed_at??'')} uid={selected} onOpenSystem={onOpenSystem} onOpenComponent={onOpenComponent} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<aside className="composition empty-panel"><p className="muted">Выберите систему — здесь появится её состав.</p></aside>}
   </div>
  </div>;
 }

@@ -62,6 +62,16 @@ type HostOverview struct {
 	TicketsOpen   int                `json:"tickets_open"`
 	TicketsTotal  int                `json:"tickets_total"`
 	Labels        []cmdb.LabelRef    `json:"labels"` // C57.04
+	Placement     HostPlacementInfo  `json:"placement"`
+}
+
+// HostPlacementInfo — роль хоста в виртуализации (C57.04): ВМ — на каком гипервизоре; гипервизор — его ВМ и риски
+// размещения (несколько хостов одного компонента на нём).
+type HostPlacementInfo struct {
+	VM       *cmdb.HostPlacement  `json:"vm"`
+	VMs      []cmdb.HypervisorVM  `json:"vms"`
+	VMsTotal int                  `json:"vms_total"`
+	Risks    []cmdb.PlacementRisk `json:"risks"`
 }
 
 // sections12 — порядок разделов профиля (как в макете).
@@ -169,6 +179,16 @@ JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_
 		return out, e
 	}
 	out.Labels = labels[uid]
+	pl, e := r.CMDB.Placements(ctx, tx, id.TenantID, []string{uid})
+	if e != nil {
+		return out, e
+	}
+	if p, ok := pl[uid]; ok {
+		out.Placement.VM = &p
+	}
+	if out.Placement.VMs, out.Placement.VMsTotal, out.Placement.Risks, e = r.CMDB.HypervisorPlacement(ctx, tx, id.TenantID, uid, 200); e != nil {
+		return out, e
+	}
 	return out, tx.Commit(ctx)
 }
 

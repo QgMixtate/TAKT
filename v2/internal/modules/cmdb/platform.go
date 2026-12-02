@@ -259,8 +259,15 @@ ON CONFLICT (tenant_id,instance_id,from_ref,rel_type,to_ref) DO UPDATE SET last_
 			return out, e
 		}
 	}
-	e = tx.QueryRow(ctx, `SELECT count(*) FROM cmdb.platform_objects WHERE tenant_id=$1 AND instance_id=$2 AND last_seen=$3 AND asset_uid IS NOT NULL`, s.Tenant, out.InstanceID, s.CollectedAt).Scan(&out.Matched)
-	return out, e
+	if e = tx.QueryRow(ctx, `SELECT count(*) FROM cmdb.platform_objects WHERE tenant_id=$1 AND instance_id=$2 AND last_seen=$3 AND asset_uid IS NOT NULL`, s.Tenant, out.InstanceID, s.CollectedAt).Scan(&out.Matched); e != nil {
+		return out, e
+	}
+	// C57.04: экземпляр платформы — система в «Системах» (создаётся при первом снимке)
+	name := s.InstanceName
+	if name == "" {
+		name = s.Instance
+	}
+	return out, Store{}.ensurePlatformSystem(ctx, tx, s.Tenant, out.InstanceID, s.Platform, name)
 }
 
 type PlatformInstance struct {
@@ -330,7 +337,7 @@ func scanObject(r pgx.Row) (PlatformObjectView, error) {
 }
 
 // PlatformObjects — объекты экземпляра (фильтр по виду и имени; «не сопоставлены» — объекты-хосты без актива).
-func (Store) PlatformObjects(ctx context.Context, tx pgx.Tx, tenant, instance, kind, query string, unmatched bool, offset, limit int) ([]PlatformObjectView, int, error) {
+func (Store) PlatformObjects(ctx context.Context, tx pgx.Tx, tenant, instance, kind, query string, unmatched, removed bool, offset, limit int) ([]PlatformObjectView, int, error) {
 	if !identifier.Valid(instance) || (kind != "" && !platformObjKinds[kind]) || offset < 0 {
 		return nil, 0, domain.Invalid
 	}
@@ -339,15 +346,17 @@ func (Store) PlatformObjects(ctx context.Context, tx pgx.Tx, tenant, instance, k
 	}
 	var total int
 	if e := tx.QueryRow(ctx, `SELECT count(*) FROM cmdb.platform_objects o WHERE o.tenant_id=$1 AND o.instance_id=$2 AND ($3='' OR o.kind=$3)
-AND ($4='' OR lower(o.name) LIKE '%'||lower($4)||'%') AND (NOT $5 OR (o.asset_uid IS NULL AND o.kind IN ('host','vm','computer','chassis') AND o.removed_at IS NULL))`,
-		tenant, instance, kind, query, unmatched).Scan(&total); e != nil {
+AND ($4='' OR lower(o.name) LIKE '%'||lower($4)||'%') AND (NOT $5 OR (o.asset_uid IS NULL AND o.kind IN ('host','vm','computer','chassis') AND o.removed_at IS NULL AND COALESCE(o.attrs->>'template','false')<>'true'))
+AND (NOT $6 OR o.removed_at IS NOT NULL)`,
+		tenant, instance, kind, query, unmatched, removed).Scan(&total); e != nil {
 		return nil, 0, e
 	}
 	rows, e := tx.Query(ctx, `SELECT o.instance_id::text,p.platform,COALESCE(NULLIF(p.name,''),p.instance_key),o.ref,o.kind,o.name,o.asset_uid::text,o.attrs,o.first_seen,o.last_seen,o.removed_at
 FROM cmdb.platform_objects o JOIN cmdb.platform_instances p ON p.tenant_id=o.tenant_id AND p.instance_id=o.instance_id
 WHERE o.tenant_id=$1 AND o.instance_id=$2 AND ($3='' OR o.kind=$3) AND ($4='' OR lower(o.name) LIKE '%'||lower($4)||'%')
-AND (NOT $5 OR (o.asset_uid IS NULL AND o.kind IN ('host','vm','computer','chassis') AND o.removed_at IS NULL))
-ORDER BY o.removed_at IS NOT NULL,o.kind,o.name,o.ref OFFSET $6 LIMIT $7`, tenant, instance, kind, query, unmatched, offset, limit)
+AND (NOT $5 OR (o.asset_uid IS NULL AND o.kind IN ('host','vm','computer','chassis') AND o.removed_at IS NULL AND COALESCE(o.attrs->>'template','false')<>'true'))
+AND (NOT $8 OR o.removed_at IS NOT NULL)
+ORDER BY o.removed_at IS NOT NULL,o.kind,o.name,o.ref OFFSET $6 LIMIT $7`, tenant, instance, kind, query, unmatched, offset, limit, removed)
 	if e != nil {
 		return nil, 0, e
 	}

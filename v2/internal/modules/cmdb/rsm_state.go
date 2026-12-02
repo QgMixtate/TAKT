@@ -253,6 +253,8 @@ type SystemState struct {
 	BusinessOwner *string    `json:"business_owner"`
 	State         NodeState  `json:"state"`
 	Labels        []LabelRef `json:"labels"` // C57.04
+	// Platform — сводка платформы, если система — экземпляр платформы (C57.04); иначе null
+	Platform *PlatformSummary `json:"platform"`
 }
 
 // SystemFilter — фильтры списка систем (все — на сервере): цвет, важность (несколько), вид среды, направление

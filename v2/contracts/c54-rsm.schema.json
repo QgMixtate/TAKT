@@ -490,6 +490,9 @@
     },
     "labels": {
      "$ref": "#/$defs/LabelRefs"
+    },
+    "platform": {
+     "$ref": "#/$defs/NullablePlatformSummary"
     }
    },
    "required": [
@@ -499,7 +502,8 @@
     "direction_uid",
     "state",
     "business_owner",
-    "labels"
+    "labels",
+    "platform"
    ],
    "additionalProperties": false
   },
@@ -2018,6 +2022,9 @@
     },
     "labels": {
      "$ref": "#/$defs/LabelRefs"
+    },
+    "platform": {
+     "$ref": "#/$defs/NullablePlatformSummary"
     }
    },
    "required": [
@@ -2036,7 +2043,8 @@
     "backup_subject_name",
     "tickets_open",
     "tickets_total",
-    "labels"
+    "labels",
+    "platform"
    ],
    "additionalProperties": false
   },
@@ -2282,6 +2290,17 @@
     },
     "labels": {
      "$ref": "#/$defs/LabelRefs"
+    },
+    "placement": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/PlacementGroup"
+     },
+     "maxItems": 5000
+    },
+    "placement_hosts": {
+     "type": "integer",
+     "minimum": 0
     }
    },
    "required": [
@@ -2301,7 +2320,9 @@
     "matched",
     "tickets_open",
     "tickets_total",
-    "labels"
+    "labels",
+    "placement",
+    "placement_hosts"
    ],
    "additionalProperties": false
   },
@@ -2950,6 +2971,9 @@
     },
     "labels": {
      "$ref": "#/$defs/LabelRefs"
+    },
+    "placement": {
+     "$ref": "#/$defs/HostPlacementInfo"
     }
    },
    "required": [
@@ -2969,7 +2993,8 @@
     "software_count",
     "tickets_open",
     "tickets_total",
-    "labels"
+    "labels",
+    "placement"
    ],
    "additionalProperties": false
   },
@@ -3744,6 +3769,396 @@
     "object_kind",
     "object_id",
     "labels"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformSummary": {
+   "type": "object",
+   "description": "C57.04: сводка платформы у системы-платформы",
+   "properties": {
+    "instance_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "platform": {
+     "enum": [
+      "kvm",
+      "vsphere",
+      "ovirt",
+      "redfish",
+      "ad",
+      "hyperv",
+      "proxmox"
+     ]
+    },
+    "instance_name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "last_snapshot_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "complete": {
+     "type": "boolean"
+    },
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "vms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "computers": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unmatched": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "removed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "errors": {
+     "type": "array",
+     "maxItems": 32,
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     }
+    }
+   },
+   "required": [
+    "instance_id",
+    "platform",
+    "instance_name",
+    "last_snapshot_at",
+    "complete",
+    "hosts",
+    "vms",
+    "computers",
+    "unmatched",
+    "removed",
+    "errors"
+   ],
+   "additionalProperties": false
+  },
+  "NullablePlatformSummary": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/PlatformSummary"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "HostPlacement": {
+   "type": "object",
+   "properties": {
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "platform": {
+     "enum": [
+      "kvm",
+      "vsphere",
+      "ovirt",
+      "redfish",
+      "ad",
+      "hyperv",
+      "proxmox"
+     ]
+    },
+    "instance_name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "hypervisor": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "hypervisor_asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "cluster": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "asset_uid",
+    "platform",
+    "instance_name",
+    "hypervisor",
+    "hypervisor_asset_uid",
+    "cluster"
+   ],
+   "additionalProperties": false
+  },
+  "PlacementGroup": {
+   "type": "object",
+   "properties": {
+    "hypervisor": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "hypervisor_asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "cluster": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "platform": {
+     "enum": [
+      "kvm",
+      "vsphere",
+      "ovirt",
+      "redfish",
+      "ad",
+      "hyperv",
+      "proxmox"
+     ]
+    },
+    "hosts": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "maxItems": 5000
+    }
+   },
+   "required": [
+    "hypervisor",
+    "hypervisor_asset_uid",
+    "cluster",
+    "platform",
+    "hosts"
+   ],
+   "additionalProperties": false
+  },
+  "HypervisorVM": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "state": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "vcpu": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "memory_mb": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "template": {
+     "type": "boolean"
+    },
+    "service_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "system_name": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "component_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "component_name": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "name",
+    "state",
+    "vcpu",
+    "memory_mb",
+    "asset_uid",
+    "template",
+    "service_uid",
+    "system_name",
+    "component_id",
+    "component_name"
+   ],
+   "additionalProperties": false
+  },
+  "PlacementRisk": {
+   "type": "object",
+   "properties": {
+    "component_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "component_name": {
+     "type": "string"
+    },
+    "service_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "system_name": {
+     "type": "string"
+    },
+    "hosts_here": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "hosts_total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "component_id",
+    "component_name",
+    "service_uid",
+    "system_name",
+    "hosts_here",
+    "hosts_total"
+   ],
+   "additionalProperties": false
+  },
+  "HostPlacementInfo": {
+   "type": "object",
+   "properties": {
+    "vm": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/HostPlacement"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "vms": {
+     "type": "array",
+     "maxItems": 200,
+     "items": {
+      "$ref": "#/$defs/HypervisorVM"
+     }
+    },
+    "vms_total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "risks": {
+     "type": "array",
+     "maxItems": 50,
+     "items": {
+      "$ref": "#/$defs/PlacementRisk"
+     }
+    }
+   },
+   "required": [
+    "vm",
+    "vms",
+    "vms_total",
+    "risks"
    ],
    "additionalProperties": false
   }

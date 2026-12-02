@@ -60,6 +60,35 @@ func TestC57PlatformSnapshotMatchRepeatAndRemoval(t *testing.T) {
 	if again := save(first); !again.Duplicate {
 		t.Fatalf("repeat must be a no-op: %+v", again)
 	}
+	// C57.04: экземпляр платформы — система «Виртуализация · vSphere …» с меткой платформы (один раз); у ВМ — гипервизор
+	var sysUID, sysName string
+	if e := f.pool.QueryRow(f.ctx, "SELECT s.service_uid::text,s.name FROM cmdb.platform_instances p JOIN cmdb.services s ON s.tenant_id=p.tenant_id AND s.service_uid=p.service_uid WHERE p.instance_key='vc01.example'").Scan(&sysUID, &sysName); e != nil || sysName != "Виртуализация · vSphere vCenter" {
+		t.Fatalf("platform system: %q %v", sysName, e)
+	}
+	var platformLabels int
+	_ = f.pool.QueryRow(f.ctx, "SELECT count(*) FROM cmdb.label_links k JOIN cmdb.labels l USING(tenant_id,label_id) WHERE k.object_id=$1 AND l.kind='platform' AND l.name='платформа · vSphere'", sysUID).Scan(&platformLabels)
+	if platformLabels != 1 {
+		t.Fatalf("platform label on the system: %d", platformLabels)
+	}
+	page, e := f.registry.RSMSystems(f.ctx, f.identity, cmdb.SystemFilter{Limit: 100})
+	if e != nil {
+		t.Fatal(e)
+	}
+	var summary *cmdb.PlatformSummary
+	for _, it := range page.Items {
+		if it.UID == sysUID {
+			summary = it.Platform
+		}
+	}
+	if summary == nil || summary.Platform != "vsphere" || summary.Hosts != 1 || summary.VMs != 1 || summary.Unmatched != 0 {
+		t.Fatalf("platform summary in systems: %+v", summary)
+	}
+	tx0, _ := f.pool.Begin(f.ctx)
+	placement, e := f.registry.CMDB.Placements(f.ctx, tx0, tenant, []string{asset})
+	tx0.Rollback(f.ctx)
+	if e != nil || placement[asset].Hypervisor != "esx01" || placement[asset].Cluster == nil || *placement[asset].Cluster != "Prod" {
+		t.Fatalf("vm placement: %+v %v", placement, e)
+	}
 	tx, _ := f.pool.Begin(f.ctx)
 	items, e := f.registry.CMDB.AssetPlatform(f.ctx, tx, tenant, asset)
 	tx.Rollback(f.ctx)
@@ -105,7 +134,9 @@ func TestC57PlatformSnapshotMatchRepeatAndRemoval(t *testing.T) {
 	kvm := func(target *string, platform string) cmdb.PlatformSnapshot {
 		return cmdb.PlatformSnapshot{Major: 1, SnapshotID: identifier.New(), Tenant: tenant, Source: sourceID, Generation: generationID, Target: target, Platform: platform,
 			Instance: "ssh:10.0.0.2:22:" + platform, InstanceName: "mvp", CollectedAt: time.Now().UTC().Truncate(time.Microsecond), Complete: true, Errors: []string{},
-			Objects: []cmdb.PlatformObject{{Ref: "host", Kind: "host", Name: "mvp", MACs: []string{}, Attrs: map[string]any{}}}, Relations: []cmdb.PlatformRelation{}}
+			Objects: []cmdb.PlatformObject{{Ref: "host", Kind: "host", Name: "mvp", MACs: []string{}, Attrs: map[string]any{}},
+				{Ref: "vm:t31-web", Kind: "vm", Name: "t31-web", MACs: []string{}, Attrs: map[string]any{"state": "off", "vcpu": 2.0, "memory_mb": 1024.0}}},
+			Relations: []cmdb.PlatformRelation{{From: "vm:t31-web", Type: "runs_on", To: "host"}}}
 	}
 	if got := save(kvm(&targetID, "kvm")); got.Matched != 1 {
 		t.Fatalf("kvm host of the target must match its asset: %+v", got)
@@ -114,6 +145,12 @@ func TestC57PlatformSnapshotMatchRepeatAndRemoval(t *testing.T) {
 	_ = f.pool.QueryRow(f.ctx, "SELECT asset_uid::text FROM cmdb.platform_objects o JOIN cmdb.platform_instances i USING(tenant_id,instance_id) WHERE i.instance_key='ssh:10.0.0.2:22:kvm' AND o.ref='host'").Scan(&hostAsset)
 	if hostAsset != asset {
 		t.Fatalf("kvm host asset %q want %q", hostAsset, asset)
+	}
+	txh, _ := f.pool.Begin(f.ctx)
+	vms, vmsTotal, risks, e := f.registry.CMDB.HypervisorPlacement(f.ctx, txh, tenant, asset, 200)
+	txh.Rollback(f.ctx)
+	if e != nil || vmsTotal != 1 || len(vms) != 1 || vms[0].Name != "t31-web" || vms[0].AssetUID != nil || vms[0].VCPU == nil || *vms[0].VCPU != 2 || len(risks) != 0 {
+		t.Fatalf("hypervisor placement: %+v %d %+v %v", vms, vmsTotal, risks, e)
 	}
 	if got := save(kvm(nil, "kvm")); got.Matched != 0 {
 		t.Fatalf("snapshot without target must not match the host: %+v", got)

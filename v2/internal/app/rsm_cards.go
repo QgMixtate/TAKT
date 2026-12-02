@@ -64,22 +64,23 @@ type RSMChange struct {
 }
 
 type RSMSystemCard struct {
-	System        cmdb.System     `json:"system"`
-	State         *cmdb.NodeState `json:"state"`
-	DirectionName *string         `json:"direction_name"`
-	ITSubjectName *string         `json:"it_subject_name"`
-	BackupName    *string         `json:"backup_subject_name"`
-	TicketsOpen   int             `json:"tickets_open"`
-	TicketsTotal  int             `json:"tickets_total"`
-	Sites         int             `json:"sites"`
-	EnvKinds      []string        `json:"env_kinds"`
-	Matrix        []RSMMatrixRow  `json:"matrix"`
-	Attention     []RSMAttention  `json:"attention"`
-	DependsOn     []RSMDependency `json:"depends_on"`
-	Dependents    []RSMDependency `json:"dependents"`
-	Changes       []RSMChange     `json:"changes"`
-	ChangesTotal  int             `json:"changes_total"`
-	Labels        []cmdb.LabelRef `json:"labels"` // C57.04
+	System        cmdb.System           `json:"system"`
+	State         *cmdb.NodeState       `json:"state"`
+	DirectionName *string               `json:"direction_name"`
+	ITSubjectName *string               `json:"it_subject_name"`
+	BackupName    *string               `json:"backup_subject_name"`
+	TicketsOpen   int                   `json:"tickets_open"`
+	TicketsTotal  int                   `json:"tickets_total"`
+	Sites         int                   `json:"sites"`
+	EnvKinds      []string              `json:"env_kinds"`
+	Matrix        []RSMMatrixRow        `json:"matrix"`
+	Attention     []RSMAttention        `json:"attention"`
+	DependsOn     []RSMDependency       `json:"depends_on"`
+	Dependents    []RSMDependency       `json:"dependents"`
+	Changes       []RSMChange           `json:"changes"`
+	ChangesTotal  int                   `json:"changes_total"`
+	Labels        []cmdb.LabelRef       `json:"labels"` // C57.04
+	Platform      *cmdb.PlatformSummary `json:"platform"`
 }
 
 var envOrder = map[string]int{"prod": 0, "dr": 1, "stage": 2, "test": 3, "dev": 4, "other": 5}
@@ -211,6 +212,13 @@ LEFT JOIN cmdb.node_states ns ON ns.tenant_id=s.tenant_id AND ns.node_kind='syst
 		return out, e
 	}
 	out.Labels = labels[uid]
+	platforms, e := r.CMDB.PlatformSummaries(ctx, tx, id.TenantID, []string{uid})
+	if e != nil {
+		return out, e
+	}
+	if p, ok := platforms[uid]; ok {
+		out.Platform = &p
+	}
 	return out, tx.Commit(ctx)
 }
 
@@ -372,6 +380,9 @@ type RSMComponentCard struct {
 	TicketsOpen   int                `json:"tickets_open"`
 	TicketsTotal  int                `json:"tickets_total"`
 	Labels        []cmdb.LabelRef    `json:"labels"` // C57.04
+	// Placement — хосты-ВМ компонента по гипервизорам (C57.04: риски размещения); PlacementHosts — хостов всего
+	Placement      []cmdb.PlacementGroup `json:"placement"`
+	PlacementHosts int                   `json:"placement_hosts"`
 }
 
 type baselineSpec struct {
@@ -564,6 +575,9 @@ ORDER BY CASE COALESCE(h.color,'grey') WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 WH
 		return out, e
 	}
 	out.Labels = labels[component]
+	if out.Placement, out.PlacementHosts, e = r.CMDB.ComponentPlacement(ctx, tx, id.TenantID, component); e != nil {
+		return out, e
+	}
 	return out, tx.Commit(ctx)
 }
 

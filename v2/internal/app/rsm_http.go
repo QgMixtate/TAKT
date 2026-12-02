@@ -209,8 +209,15 @@ func (r *Registry) RSMSystems(ctx context.Context, id accessport.Identity, f cmd
 	if e != nil {
 		return out, e
 	}
+	platforms, e := r.CMDB.PlatformSummaries(ctx, tx, id.TenantID, uids)
+	if e != nil {
+		return out, e
+	}
 	for i := range items {
 		items[i].Labels = labels[items[i].UID]
+		if p, ok := platforms[items[i].UID]; ok {
+			items[i].Platform = &p
+		}
 	}
 	out.Items = items
 	return out, tx.Commit(ctx)
