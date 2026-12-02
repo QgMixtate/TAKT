@@ -24,7 +24,7 @@ iptables центра (`! -i lo`) — на месте.
 1. Бинарник `victoria-metrics-prod` выпуска **v1.106.1** (linux-amd64): если у центра нет доступа в интернет — файл
    приносит пользователь. Сверить SHA-256 с `*_checksums.txt` выпуска; записать в отчёт хэш.
 2. Пользователь `victoriametrics`, данные `/var/lib/victoria-metrics`, служба systemd с
-   `-retentionPeriod=13M -httpListenAddr=127.0.0.1:8428 -dedup.minScrapeInterval=1m`. **Только loopback.**
+   `-retentionPeriod=395d -httpListenAddr=127.0.0.1:8428 -dedup.minScrapeInterval=1m`. **Только loopback.**
 3. Проверка: `curl -s 127.0.0.1:8428/health` → `OK`; `ss -ltnp | grep 8428` — только 127.0.0.1.
 4. В `machine.json` центра — `"metrics_url": "http://127.0.0.1:8428"`, перезапуск центра.
 

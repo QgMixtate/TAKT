@@ -1,6 +1,6 @@
 // Package tsdb — C55.01: хранение метрик в VictoriaMetrics (single-node, решение пользователя 02.12). Пишет и читает
 // только центр: запись — /api/v1/import/prometheus (текстовый формат, метки tenant и asset), чтение — /api/v1/query_range.
-// В открытой версии VictoriaMetrics нет прореживания: 5-минутные точки хранятся весь срок (-retentionPeriod=13M).
+// В открытой версии VictoriaMetrics нет прореживания: 5-минутные точки хранятся весь срок (-retentionPeriod=395d, 13 мес.; суффикс «M» VictoriaMetrics не понимает и не запускается).
 package tsdb
 
 import (

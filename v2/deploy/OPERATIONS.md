@@ -360,7 +360,7 @@ Match User scanprobe Address 10.170.108.2
 следующими шагами C55.
 1. Установка (Linux центра, пользователь `victoriametrics`, данные `/var/lib/victoria-metrics`): бинарник
    `victoria-metrics-prod` из выпуска VictoriaMetrics (проверить SHA-256 из `*_checksums.txt` выпуска), служба systemd:
-   `ExecStart=/usr/local/bin/victoria-metrics-prod -storageDataPath=/var/lib/victoria-metrics -retentionPeriod=13M
+   `ExecStart=/usr/local/bin/victoria-metrics-prod -storageDataPath=/var/lib/victoria-metrics -retentionPeriod=395d
    -httpListenAddr=127.0.0.1:8428 -dedup.minScrapeInterval=1m`. **Только loopback**: авторизации у single-node нет;
    наружу порт не открывать (правило iptables центра — как в §16).
 2. Центр: в `machine.json` — `"metrics_url": "http://127.0.0.1:8428"` (другой адрес центр не примет), перезапуск.

@@ -87,8 +87,9 @@ jobs:
         run: python scripts/ldap_mock.py up >> "$GITHUB_ENV"
       - name: VictoriaMetrics (C55.01) for the metrics integration test
         run: |
-          docker run -d --name c55-vm -p 127.0.0.1:8428:8428 victoriametrics/victoria-metrics:v1.106.1 -retentionPeriod=13M -search.latencyOffset=0s
+          docker run -d --name c55-vm -p 127.0.0.1:8428:8428 victoriametrics/victoria-metrics:v1.106.1 -retentionPeriod=395d -search.latencyOffset=0s
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8428/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8428/health || { docker logs c55-vm; exit 1; }
           echo "SURVEYSCAN_TEST_VM_URL=http://127.0.0.1:8428" >> "$GITHUB_ENV"
       - name: Real PostgreSQL integration tests
         env:
