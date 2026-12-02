@@ -19,6 +19,7 @@ import (
 	sourceport "github.com/QgMixtate/surveyscan/v2/internal/modules/sources/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/messaging"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/tsdb"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -41,6 +42,7 @@ type Registry struct {
 	Owners            responsibility.Store
 	CMDB              cmdb.Store
 	topology          topologyCache
+	Metrics           *tsdb.Client   // C55.01: VictoriaMetrics (metrics_url); nil — мониторинг не настроен
 	Search            *SearchClient  // C29: nil — сервис поиска не настроен (только точный запасной режим)
 	Webhooks          *WebhookSender // C31.03: nil — уведомления не настроены (нет webhook_secret_file)
 	Hooks             messaging.Webhooks

@@ -447,3 +447,15 @@ tr.src-row{cursor:pointer}.src-panel{display:flex;flex-direction:column;gap:12px
 .labels-new{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line-2)}
 .label-swatches{display:inline-flex;gap:6px;align-items:center}
 .sw-magenta{background:var(--magenta)}.sw-blue{background:var(--blue)}.sw-green{background:var(--ok)}.sw-amber{background:var(--warn)}.sw-violet{background:#6741B5}.sw-teal{background:#1D7C78}.sw-grey{background:var(--muted)}
+/* C55.01: вкладка «Мониторинг» (макет 16) */
+.mon-bar{display:flex;align-items:center;gap:14px;margin-bottom:12px;flex-wrap:wrap}
+.mon-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;margin-bottom:14px}
+.mon-grid2 .panel{margin:0}
+.mon-big{font:600 26px/1.2 var(--head);margin-bottom:8px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.mon-legend{font:400 13px var(--sans);color:var(--text-2);display:inline-flex;gap:12px;flex-wrap:wrap}
+.mon-legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.mon-chart{position:relative}
+.mon-chart svg{width:100%;height:150px;display:block;border-bottom:1px solid var(--line)}
+.mon-grid{stroke:var(--line-2);stroke-width:1;vector-effect:non-scaling-stroke}
+.mon-axis{position:absolute;top:0;right:0;font-size:11px}
+.mon-ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px}

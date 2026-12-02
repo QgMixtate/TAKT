@@ -317,6 +317,7 @@ func (c *Collector) Handler() http.Handler {
 		w.WriteHeader(status)
 		_, _ = w.Write(b)
 	})
+	mux.HandleFunc("POST /api/v1/machine/metrics", c.metricsRelay)
 	mux.HandleFunc("POST /api/v1/machine/heartbeats", func(w http.ResponseWriter, r *http.Request) {
 		claims, e := c.peer(r)
 		if e != nil {

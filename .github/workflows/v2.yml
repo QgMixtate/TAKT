@@ -85,10 +85,16 @@ jobs:
         run: cargo build --release --locked
       - name: Mock directory (OpenLDAP over LDAPS, not AD) for the C31 integration test
         run: python scripts/ldap_mock.py up >> "$GITHUB_ENV"
+      - name: VictoriaMetrics (C55.01) for the metrics integration test
+        run: |
+          docker run -d --name c55-vm -p 127.0.0.1:8428:8428 victoriametrics/victoria-metrics:v1.106.1 -retentionPeriod=13M -search.latencyOffset=0s
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8428/health && break; sleep 1; done
+          echo "SURVEYSCAN_TEST_VM_URL=http://127.0.0.1:8428" >> "$GITHUB_ENV"
       - name: Real PostgreSQL integration tests
         env:
           SURVEYSCAN_SEARCH_BIN: ${{ github.workspace }}/v2/search/target/release/surveyscan-search
           SURVEYSCAN_REQUIRE_LDAP_MOCK: "1"
+          SURVEYSCAN_REQUIRE_VM: "1"
         run: make integration
       - name: HTTP, dependency outage and restart checks
         run: python scripts/smoke.py

@@ -4,6 +4,7 @@ import {api,ApiError,errorMessage,type Asset,type AssetPlatform,type HostOvervie
 import {TicketDialog,TicketsPanel} from './cards';
 import {SoftwareTab,ComponentsTab,RelationsTab,AssetClassBlock} from './cmdb';
 import {AssignmentsTab} from './ownership';
+import {MonitoringTab} from './monitoring';
 import {AssetOperations} from './assetops';
 import {PresenceBlock} from './presence';
 import {AssetWarehouseBlock} from './warehouse';
@@ -33,7 +34,7 @@ function sectionState(s:HostOverview['sections'][number]):[string,string]{
 }
 const sourceLabel=(kind:string|null,acq:string|null)=>kind==='portable'?'Portable-аудит':kind==='collector'?'Collector':acq==='ssh'?'SSH через collector':acq==='winrm'?'WinRM через collector':acq==='snmp'?'SNMP через collector':'Агент';
 
-type Tab='overview'|'sections'|'software'|'network'|'users'|'history'|'sources'|'tickets'|'accounting';
+type Tab='overview'|'monitoring'|'sections'|'software'|'network'|'users'|'history'|'sources'|'tickets'|'accounting';
 export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsset,onOpenTopology,onOpenSystem,onOpenComponent,onExpired}:{asset:Asset;inventory:InventoryDetail|null;csrf:string;canWrite:boolean;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenTopology:(focus:string)=>void;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string,system:string)=>void;onExpired:()=>void}){
  const [tab,setTab]=useState<Tab>('overview'),[d,setD]=useState<HostOverview|null>(null),[error,setError]=useState<unknown>(null),[n,setN]=useState(0),[ticket,setTicket]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[sq,setSq]=useState(''),[hq,setHq]=useState('');
  const close=useRef<HTMLButtonElement>(null);const closeRef=useRef(onClose);closeRef.current=onClose;
@@ -61,7 +62,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
  const hint=agentSilent&&presence?.state==='present'?'Вероятно, остановлена служба агента или закрыт порт до collector — хост в сети, но агент не присылает данные.':missing?'Хост не найден в подсети: выключен, переехал или сменил адрес.':(d?.targets??[]).some(t=>t.last_error)?'Проверьте учётку сбора и доступность порта на хосте.':stale?'Источники давно не присылали данные; запросите сбор.':'';
  const winrm=d?.targets.find(t=>t.kind==='winrm'&&t.state!=='disabled');
  const history=[...(lastInv?[{at:lastInv,text:'Последний полный сбор'}]:[]),...(inventory?.history??[]).map(h=>{const det=h.details as {from?:string[];to?:string[]};return {at:h.occurred_at,text:(historyName[h.reason_code]??h.reason_code)+(h.reason_code==='HOSTNAME_CHANGED'&&det.from&&det.to?': '+det.from.join(', ')+' → '+det.to.join(', '):'')}})].sort((x,y)=>y.at.localeCompare(x.at));
- const tabs:[Tab,string][]=[['overview','Обзор'],['sections','Разделы · '+(d?.sections.length??12)],['software','ПО · '+fmt(d?.software_count??0)],['network','Сеть'],['users','Пользователи'],['history','История'],['sources','Источники · '+sources.length],['tickets','Обращения · '+(d?.tickets_total??0)],['accounting','Учёт и связи']];
+ const tabs:[Tab,string][]=[['overview','Обзор'],['monitoring','Мониторинг'],['sections','Разделы · '+(d?.sections.length??12)],['software','ПО · '+fmt(d?.software_count??0)],['network','Сеть'],['users','Пользователи'],['history','История'],['sources','Источники · '+sources.length],['tickets','Обращения · '+(d?.tickets_total??0)],['accounting','Учёт и связи']];
  const sourcesPanel=<section className="panel"><header><h3>Источники</h3></header><ul className="src-list">{sources.map(s=>{const silent=s.contact_status!=='recently_seen';const dd=daysAgo(s.last_contact_at);return <li key={s.source_id}><span className="src-badge">{s.source_kind==='portable'?'P':s.source_kind==='collector'?'C':s.acquisition&&s.acquisition!=='agent'?s.acquisition[0].toUpperCase():'A'}</span><span>{sourceLabel(s.source_kind,s.acquisition??null)}</span><span className={'src-right'+(silent&&s.source_kind==='agent'?' problem-text':'')}>{silent&&dd!==null&&dd>=1?'нет связи '+dd+' дн':s.last_contact_at?when(s.last_contact_at):'контакта не было'}</span></li>})}{(d?.presence??[]).map(p=><li key={p.network_name+p.ip}><span className="src-badge">D</span><span>Обследование сети {p.network_name}</span><span className="src-right">{when(p.last_seen)}</span></li>)}{sources.length+(d?.presence.length??0)===0?<li className="muted">Источников нет</li>:null}</ul></section>;
  const sectionsTable=(filter:string)=><table className="panel-table"><thead><tr><th>Раздел</th><th>Источник</th><th>Собран</th><th>Состояние</th></tr></thead><tbody>{(d?.sections??[]).filter(s=>!filter||(sectionName[s.name]??s.name).toLowerCase().includes(filter.toLowerCase())).map(s=>{const [c,l]=sectionState(s);return <tr key={s.name}><td>{sectionName[s.name]??s.name}</td><td className="muted">{s.source_kind?sourceLabel(s.source_kind,s.acquisition):'—'}</td><td className="muted">{when(s.collected_at)}</td><td><span className={'hdot h-'+c}/> {l}</td></tr>})}</tbody></table>;
  return <section className="host-page" role="dialog" aria-modal="true" aria-labelledby="card-title">
@@ -99,6 +100,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
     </section>
    </div>
   </div>:null}
+  {tab==='monitoring'?<MonitoringTab asset={a.asset_uid} onExpired={onExpired}/>:null}
   {tab==='sections'?<div className="card-pad"><section className="panel"><header><h3>Разделы профиля</h3></header>{d?sectionsTable(''):null}</section><section className="panel"><header><h3>Данные разделов</h3></header><div className="pad"><Inventory12 sourceNames={srcNames} asset={a.asset_uid} onExpired={onExpired} bare/></div></section></div>:null}
   {tab==='software'?<div className="card-pad"><section className="panel"><header><h3>ПО · {fmt(d?.software_count??0)}</h3></header><div className="pad"><SoftwareTab sourceNames={srcNames} asset={a.asset_uid} onExpired={onExpired}/></div></section></div>:null}
   {tab==='network'?<div className="card-pad"><section className="panel"><header><h3>Сеть</h3></header><div className="pad"><PresenceBlock asset={a.asset_uid} onExpired={onExpired}/><Inventory12 sourceNames={srcNames} asset={a.asset_uid} onExpired={onExpired} only={['network','routes_ports','neighbors']} bare/></div></section></div>:null}

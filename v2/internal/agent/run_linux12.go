@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/diskspool"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
@@ -39,5 +40,7 @@ func RunLinux12(ctx context.Context, c Config, report func(string)) error {
 	if e != nil {
 		return stage(StageSetup, e)
 	}
+	// C55.01: метрики хоста — отдельно от цикла инвентаризации, тем же клиентом
+	go runMetrics(ctx, hostSampler(), client.SendMetrics, report, time.Minute, 5*time.Minute)
 	return runLoop12(ctx, cl, report, CollectLinux12, own, defaultLoop12Timing)
 }

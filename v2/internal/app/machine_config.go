@@ -18,6 +18,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/bao"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/pki"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/tsdb"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
 	"io"
 	"net"
@@ -34,6 +35,8 @@ type MachineConfig struct {
 	// C29: сервис поиска surveyscan-search (loopback) и приватный файл его токена; пусто — только точный поиск по PostgreSQL
 	SearchURL       string `json:"search_url,omitempty"`
 	SearchTokenFile string `json:"search_token_file,omitempty"`
+	// C55.01: VictoriaMetrics single-node (loopback, без авторизации); пусто — мониторинг выключен
+	MetricsURL string `json:"metrics_url,omitempty"`
 	// C31.02: синхронизация оргструктуры из Active Directory (только чтение); нет — выключена
 	LDAPSync *DirectorySyncConfig `json:"ldap_sync,omitempty"`
 	// C31.03: приватный файл (≥ 32 байт) — мастер-ключ подписей исходящих уведомлений; нет — уведомления выключены
@@ -214,6 +217,12 @@ func ConfigureMachine(path string, r *Registry, auth *access.Service) (string, *
 			return "", nil, e
 		}
 		r.Search = &SearchClient{BaseURL: cfg.SearchURL, Token: strings.TrimSpace(string(token))}
+	}
+	if cfg.MetricsURL != "" {
+		if !strings.HasPrefix(cfg.MetricsURL, "http://127.0.0.1:") && !strings.HasPrefix(cfg.MetricsURL, "http://[::1]:") {
+			return "", nil, errors.New("metrics_url must be a loopback address")
+		}
+		r.Metrics = &tsdb.Client{URL: cfg.MetricsURL}
 	}
 	// C31.05: секреты интеграций, включаемых из Web: OpenBao KV (integrations_path) или, без OpenBao, приватный каталог
 	switch {

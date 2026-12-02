@@ -787,5 +787,6 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 	r.sourceOverviewHandlers(h)
 	r.hostRegistryHandlers(h)
 	r.platformHandlers(h)
+	r.metricsHandlers(h)
 	return h
 }
