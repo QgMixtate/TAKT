@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
 import web_smoke
 from machine_smoke import main as harness, freeport
+import rustagent
 from dev import ROOT
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / '.local/demo'
 OUT.mkdir(parents=True, exist_ok=True)
@@ -13,7 +14,7 @@ SPEC = str(Path(__file__).resolve().parent / 'demo_network.json')
 
 def scenario(**s):
     work = Path(tempfile.mkdtemp())
-    portable = str(ROOT / '.dist/surveyscan-portable')
+    portable = rustagent.portable()  # C52: Rust-portable; пакеты синтетики пишет генератор internal/portableaudit (тестовый)
     # site/scope берём из БД (обвязка web_scenario их не передаёт)
     site, scope = s['sql']("SELECT site_id::text||' '||scope_id::text FROM scope.network_scopes LIMIT 1").split()
     o = subprocess.run([portable, 'init', '--state', str(work/'state'), '--tenant', s['tenant'], '--site', site, '--scope', scope], capture_output=True, text=True, check=True)

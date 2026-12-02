@@ -9,7 +9,7 @@ SurveyScan v2 — постоянная инвентаризация и реес�
 
 ## Карта `v2/`
 - `cmd/` — бинарники: surveyscan-server (центр, консоль migrate/bootstrap-admin/portable-*), surveyscan-collector,
-  surveyscan-agent (Linux systemd / Windows SCM; run12, run-ssh12, run-winrm12), surveyscan-portable, surveyscanctl, ssh-probe, winrm-probe.
+  surveyscanctl (в т.ч. portable-verify), ssh-probe, winrm-probe. Агент и portable — только Rust (`agent-rs/`, C52; Go-агент удалён 02.12).
 - `internal/app` — композиция: HTTP API, приём наблюдений (registry.go), карточка, факты 1.2, схема сети (topology_http.go), portable.
 - `internal/modules/{access,sources,assets,inventory,responsibility,scope,audit,imports}` — модули со своими схемами БД
   (`schema/NNNN_*.sql`, только дописывать); границы проверяет `internal/architecture`.

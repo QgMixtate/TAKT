@@ -15,7 +15,9 @@ from dev import ROOT  # noqa: E402
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 N = int(os.environ.get('SURVEYSCAN_LOAD_ASSETS', '2000'))
 DURATION, WARMUP = float(os.environ.get('SURVEYSCAN_LOAD_SECONDS', '300')), float(os.environ.get('SURVEYSCAN_LOAD_WARMUP', '60'))
-PORTABLE = str(ROOT / '.dist/surveyscan-portable')
+sys.path.insert(0, str(ROOT / 'scripts'))
+import rustagent  # noqa: E402
+PORTABLE = rustagent.portable()  # C52: Rust-portable
 
 
 def log(*a):

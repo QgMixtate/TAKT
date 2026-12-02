@@ -66,8 +66,12 @@ func (w *windowsClient12) intervals() (int, int, int) {
 // останавливает новые сборы, пока свежее согласование не пройдёт.
 func isNetworkFailure(err error) bool {
 	var ne net.Error
-	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded)
+	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrCenterUnavailable)
 }
+
+// ErrCenterUnavailable — collector ответил 503 (сам не достучался до центра): это недоступность, а не отказ протокола;
+// сбор продолжается по последнему принятому профилю (как в Rust-агенте).
+var ErrCenterUnavailable = errors.New("centre unavailable behind collector")
 
 // candidatesFromSections строит кандидаты идентичности из секции identity и MachineGuid.
 // Это только подсказки сопоставления: актив определяет центр, а не агент.

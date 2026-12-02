@@ -279,7 +279,7 @@ Match User scanprobe Address 10.170.108.2
    → затем служба агента.
 4. Неверный отпечаток — установка останавливается до отправки кода (защита от подмены адреса). Код неверный,
    просрочен, отозван или исчерпан — «код не принят». Повтор той же установки — «уже зарегистрирована»; если
-   оборвалось после регистрации, повторить `enroll --grant-file <state>/registration-grant.json`.
+   оборвалось после регистрации, повторить `surveyscan-agent enroll --config <agent.json> --grant-file <state>/registration-grant.json`.
 5. В списке кодов: «N из M» — установки (имена машин), «Отозвать» — новые установки по коду отклоняются, уже
    установленные работают. Создание и отзыв — в аудите (`source.registration_code_*`).
 
@@ -354,10 +354,11 @@ Match User scanprobe Address 10.170.108.2
 
 ## 19. Мониторинг: метрики хостов (C55.01) [CI: VictoriaMetrics в контейнере, integration; на стенде — не проверено]
 
-Метрики хранит **VictoriaMetrics single-node** (Apache 2.0) рядом с центром; пишет и читает только центр. Агент Linux
-(`run12`) раз в минуту замеряет ЦП, память, диски, сеть, время работы и раз в 5 мин отправляет окно (мин/сред/макс)
-подписанным пакетом тем же путём, что heartbeat (collector площадки → центр). Агенты Windows/Rust и узлы без агента —
-следующими шагами C55.
+Метрики хранит **VictoriaMetrics single-node** (Apache 2.0) рядом с центром; пишет и читает только центр. Агент (Rust,
+Linux и Windows) раз в минуту замеряет ЦП, память, диски, сеть, время работы и раз в 5 мин отправляет окно
+(мин/сред/макс) подписанным пакетом тем же путём, что heartbeat (collector площадки → центр). Разовая проверка на узле:
+`surveyscan-agent metrics --config <agent.json>` → `metrics_sent` (или `metrics_not_configured`, если у центра нет
+`metrics_url`). Узлы без агента — следующими шагами C55.
 1. Установка (Linux центра, пользователь `victoriametrics`, данные `/var/lib/victoria-metrics`): бинарник
    `victoria-metrics-prod` из выпуска VictoriaMetrics (проверить SHA-256 из `*_checksums.txt` выпуска), служба systemd:
    `ExecStart=/usr/local/bin/victoria-metrics-prod -storageDataPath=/var/lib/victoria-metrics -retentionPeriod=395d

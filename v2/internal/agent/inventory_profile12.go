@@ -57,6 +57,9 @@ func (c *Client) fetchInventoryProfile12(ctx context.Context, negotiated Invento
 		return empty, err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusServiceUnavailable {
+		return empty, ErrCenterUnavailable
+	}
 	if response.StatusCode != 200 || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.TLS.PeerCertificates) == 0 {
 		// Код и короткий код ошибки сервера (без тела запроса и секретов) — для диагностики; наружу идут только при SURVEYSCAN_AGENT_DEBUG=1.
 		snippet, _ := io.ReadAll(io.LimitReader(response.Body, 200))

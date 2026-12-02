@@ -15,6 +15,17 @@ fn main() -> ExitCode {
             Ok(())
         }
         // установщик (MSI, C52.04): повторная установка/обновление поверх зарегистрированного агента — не ошибка
+        // повтор enroll после обрыва регистрации (код уже использован; grant лежит в каталоге состояния)
+        Some("enroll") => match (arg(&args, "--config"), arg(&args, "--grant-file")) {
+            (Some(config), Some(grant)) => ssagent::enroll::read_config(std::path::Path::new(&config)).and_then(|cfg| {
+                let g: ssagent::enroll::Grant = ssagent::state::load_json(std::path::Path::new(&grant))?;
+                ssagent::enroll::enroll(&cfg, &g)?;
+                let _ = std::fs::remove_file(&grant);
+                println!("agent_enrolled");
+                Ok(())
+            }),
+            _ => Err("enroll --config ПУТЬ --grant-file ФАЙЛ".into()),
+        },
         Some("register") if args.iter().any(|a| a == "--if-unregistered") && arg(&args, "--config").is_some_and(|c| std::path::Path::new(&c).exists()) => {
             println!("already_registered");
             Ok(())

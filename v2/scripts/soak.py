@@ -26,6 +26,7 @@ import uuid
 
 from cryptography import x509
 from bao_fixture import fixture
+import rustagent
 from dev import ROOT, STATE, initialize
 from machine_smoke import main as harness, freeport
 
@@ -162,8 +163,9 @@ def main():
             private = Path(temp)
             binaries = private / 'bin'
             binaries.mkdir(mode=0o700)
-            for name in ('surveyscan-server', 'surveyscan-collector', 'surveyscan-agent'):
+            for name in ('surveyscan-server', 'surveyscan-collector'):
                 shutil.copy2(ROOT / '.dist' / name, binaries / name)
+            shutil.copy2(rustagent.binary(), binaries / 'surveyscan-agent')  # C52: агент — Rust
             status['binary_sha256'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in binaries.iterdir()}
             status['runner_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
             with fixture(private) as f:
@@ -216,25 +218,14 @@ def main():
                                 pass
                             assert time.monotonic() < deadline, 'collector failed to restart before enrollment'
                             time.sleep(.1)
-                        state = s['directory'] / 'soak-agent'
-                        config = save('soak-agent.json', json.dumps({'tenant_id': s['tenant'], 'site_id': s['site'], 'network_scope_id': s['scope'],
-                            'collector_url': 'https://127.0.0.1:' + str(to_collector.port), 'collector_source_id': s['collector_source'],
-                            'ca_certificate_file': s['ca_file'], 'state_directory': str(state), 'inventory_seconds': 60, 'heartbeat_seconds': 30,
-                            'jitter_percent': 0, 'spool_limit_bytes': 4194304}))
+                        # C52: Rust-агент, установка по коду через collector; дальше связь идёт через разрываемый прокси
+                        registered = rustagent.register(s, 'soak-agent', inventory_seconds=60, heartbeat_seconds=30, jitter_percent=0, spool_limit_bytes=4194304)
+                        state, config = registered['state'], registered['config']
+                        settings_now = json.loads(Path(config).read_text())
+                        settings_now['collector_url'] = 'https://127.0.0.1:' + str(to_collector.port)
+                        Path(config).write_text(json.dumps(settings_now))
                         agent = str(binaries / 'surveyscan-agent')
-                        def a(*args):
-                            result = subprocess.run([agent, *args, '--config', config], capture_output=True, timeout=30)
-                            assert result.returncode == 0, 'soak agent bootstrap failed'
-                            return result.stdout
-                        prep = json.loads(a('prepare'))
-                        headers = {'Origin': s['origin'], 'Cookie': s['cookie'], 'X-CSRF-Token': s['session']['csrf_token']}
-                        code, grant, _ = request(s['tls_port'], s['plain'], 'POST', '/api/v1/enrollments',
-                            {'tenant_id': s['tenant'], 'source_id': prep['source_id'], 'source_kind': 'agent', 'site_id': s['site'],
-                             'collector_id': s['collector_id'], 'ttl_seconds': 900, 'csr_sha256': prep['csr_sha256'], 'signing_public_key': prep['signing_public_key']}, headers)
-                        assert code == 201
-                        permission = save('soak-grant.json', json.dumps(grant))
-                        a('enroll', '--grant-file', permission)
-                        Path(permission).unlink()
+                        prep = {'source_id': registered['source']}
                         commands['agent'] = [agent, 'run', '--config', config]
                         launch('agent', commands['agent'])
                         deadline = time.monotonic() + 30
@@ -246,8 +237,9 @@ def main():
                         start = time.monotonic()
                         status.update(status='running', measured_started_at=now(), elapsed_seconds=0, initial_observations=initial,
                                       source_id=prep['source_id'], asset_uid=uid, server_certificate_not_after=certificate.not_valid_after_utc.isoformat(),
-                                      versions={name: json.loads(subprocess.check_output([str(binaries / name), 'version']))
-                                                for name in ('surveyscan-server', 'surveyscan-collector', 'surveyscan-agent')})
+                                      versions=dict({name: json.loads(subprocess.check_output([str(binaries / name), 'version']))
+                                                for name in ('surveyscan-server', 'surveyscan-collector')},
+                                                **{'surveyscan-agent': subprocess.check_output([str(binaries / 'surveyscan-agent'), 'version'], text=True).strip()}))
                         atomic(directory / 'status.json', status)
                         event('measured_window_started')
                         # Test runner uses real wall time; preflight is explicitly a different result kind.
@@ -364,7 +356,7 @@ def main():
 
                 settings = {'config': f['config'], 'ca_certificate': str(issuer/'ca.pem'), 'server_certificate': str(issuer/'server.pem'),
                             'server_private': str(issuer/'server.key'), 'center_id': str(uuid.uuid4()), 'center_public': f['profile']['keys']['center']['public_key']}
-                harness(agent_scenario=scenario, bao_settings=settings)
+                harness(agent_scenario=scenario, bao_settings=settings, inventory12=True, collector_inventory12=True)
     except BaseException as error:
         status.update(status='interrupted' if isinstance(error, (InterruptedError, KeyboardInterrupt)) else 'failed',
                       ended_at=now(), error_type=type(error).__name__)

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -128,7 +129,7 @@ func TestLoop12ProtocolRejectionStopsNewCollectionsAfterAnAcceptedProfile(t *tes
 }
 
 func TestIsNetworkFailureDistinguishesOutageFromRefusal(t *testing.T) {
-	if !isNetworkFailure(timeoutError{}) || !isNetworkFailure(context.DeadlineExceeded) {
+	if !isNetworkFailure(timeoutError{}) || !isNetworkFailure(context.DeadlineExceeded) || !isNetworkFailure(fmt.Errorf("x: %w", ErrCenterUnavailable)) {
 		t.Fatal("outage must be a network failure")
 	}
 	if isNetworkFailure(errors.New("inventory selection changed")) || isNetworkFailure(errProfileCache12) {

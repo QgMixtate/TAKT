@@ -47,6 +47,9 @@ func (c *Client) NegotiateInventory12(ctx context.Context, own wire.InventoryOff
 		return empty, err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusServiceUnavailable {
+		return empty, ErrCenterUnavailable
+	}
 	if response.StatusCode != 200 || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || len(response.TLS.PeerCertificates) == 0 {
 		return empty, errors.New("authenticated inventory capabilities unavailable")
 	}
