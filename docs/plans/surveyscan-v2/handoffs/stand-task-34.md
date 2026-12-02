@@ -11,7 +11,7 @@
 1440 px, `t34-<пункт>.png`.
 
 ## 1. Выкладка
-Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `563afbd`). Если №33 уже
+Последний `develop` с зелёными surveyscan-v2, surveyscan-web, surveyscan-boot (не раньше `6574cb9`). Если №33 уже
 выложил этот или более новый develop — выкладку не повторять. Иначе: копия БД (`pg_backup.py backup`) → выпуск
 **0.0.0-c34** (как в №29–33) → центр → collector → агенты Linux — пакет Rust из выпуска (`dpkg -i`/`rpm -Uvh`
 поверх, как в №33 п. 1а; Go-агента больше нет). Миграций — из STATUS (на 02.12 — **85**,
