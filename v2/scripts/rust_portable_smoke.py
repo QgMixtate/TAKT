@@ -61,10 +61,10 @@ def main():
         rows=int([l for l in ok.stdout.splitlines() if 'rows=' in l][0].split('rows=')[1]);assert rows>50,rows
         assert pw not in ok.stdout+ok.stderr and pw not in pkg.read_bytes().decode('latin-1') and pw not in ''.join(p.read_text() for p in state.glob('*.json'))
         checks.append(f'ssh collection with a password profile: {rows} rows; password absent from output, package and audit directory')
-        go=ROOT/'.dist/surveyscan-portable'
-        if not go.exists():go=d/'goportable';assert run(['go','build','-o',str(go),'./cmd/surveyscan-portable'],cwd=ROOT).returncode==0
-        v=run([str(go),'verify','--package',str(pkg),'--public-key',pub]);assert 'VERIFIED' in v.stdout and 'accepted=1' in v.stdout,(v.stdout,v.stderr)
-        checks.append('Go centre verifies the package: manifest signature, discovery.json with outcome collected, 1.2 observation')
+        ctl=ROOT/'.dist/surveyscanctl'
+        if not ctl.exists():ctl=d/'surveyscanctl';assert run(['go','build','-o',str(ctl),'./cmd/surveyscanctl'],cwd=ROOT).returncode==0
+        v=run([str(ctl),'portable-verify','--package',str(pkg),'--public-key',pub]);assert 'VERIFIED' in v.stdout and 'accepted=1' in v.stdout,(v.stdout,v.stderr)
+        checks.append('Go centre code (surveyscanctl portable-verify) verifies the package: manifest signature, discovery.json with outcome collected, 1.2 observation')
         checks.append(wizard_check(state,pw))
         subprocess.run(SUDO+['kill',(d/'sshd.pid').read_text().strip()]);sshd_p.wait(timeout=10)
         start_sshd(d/'hostkey2')

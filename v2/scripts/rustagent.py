@@ -18,6 +18,14 @@ def binary():
     return str(RUST / 'target/release/surveyscan-agent')
 
 
+def portable():
+    """Rust-portable (C52.03): SURVEYSCAN_RUST_PORTABLE или release-сборка."""
+    if os.environ.get('SURVEYSCAN_RUST_PORTABLE'):
+        return os.environ['SURVEYSCAN_RUST_PORTABLE']
+    subprocess.run(['cargo', 'build', '--release', '--locked', '--quiet', '--bin', 'surveyscan-portable'], cwd=RUST, check=True, timeout=1500)
+    return str(RUST / 'target/release/surveyscan-portable')
+
+
 def code(s, uses=1, platform='linux/amd64', comment='smoke'):
     headers = {'Origin': s['origin'], 'Cookie': s['cookie'], 'X-CSRF-Token': s['session']['csrf_token']}
     body = {'source_kind': 'agent', 'site_id': s['site'], 'collector_source_id': s['collector_source'], 'inventory_platform': platform,

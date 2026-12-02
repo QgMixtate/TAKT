@@ -314,7 +314,7 @@ fn main() -> ExitCode {
                     println!("ENCRYPTED: package for centre key {id} ({} bytes); signature and records are verified on import", d.len());
                     Ok(())
                 } else {
-                    Err("проверка незашифрованного пакета — в центре (импорт) или Go-portable verify".into())
+                    Err("проверка незашифрованного пакета — в центре (импорт) или surveyscanctl portable-verify".into())
                 }
             })
         }
