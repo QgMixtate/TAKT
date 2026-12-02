@@ -1,3 +1,4 @@
+import {InfraAxis} from './infra';
 import {createContext,useContext,useEffect,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type RSMColor,type RSMNodeState,type RSMOverview,type RSMReason,type RSMSystemDetail,type RSMSystemState} from './api';
 import {reasonText} from './rsm';
@@ -96,7 +97,7 @@ function HealthSide({sel,company,csrf,canWrite,nav}:{sel:Sel|null;company:RSMCol
 
 export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenAsset,onExpired}:{csrf:string;canWrite:boolean}&Nav){
  const nav:Nav={onOpenSystem,onOpenComponent,onOpenAsset,onExpired};
- const [mode,setMode]=useState<Mode>('direction'),[onlyBad,setOnlyBad]=useState(true),[q,setQ]=useState(''),[sel,setSel]=useState<Sel|null>(null);
+ const [axis,setAxis]=useState<'systems'|'infra'>('systems'),[mode,setMode]=useState<Mode>('direction'),[onlyBad,setOnlyBad]=useState(true),[q,setQ]=useState(''),[sel,setSel]=useState<Sel|null>(null);
  const [ov,ovErr]=useLoad<RSMOverview>(()=>api.rsmOverview(),[],onExpired);
  const [systems,setSystems]=useState<RSMSystemState[]|null>(null);
  useEffect(()=>{let live=true;(async()=>{const all:RSMSystemState[]=[];for(let off=0;off<10000;off+=500){const p=await api.rsmSystems({limit:500,offset:off});all.push(...p.items);if(p.next_offset==null)break}if(live)setSystems(all)})().catch(e=>{if(e instanceof ApiError&&e.status===401)onExpired()});return()=>{live=false}},[]);
@@ -123,7 +124,9 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const headline=st?(st.red?'хостов в аварии: '+fmt(st.red)+' · ':'')+(st.yellow?'хостов с предупреждением: '+fmt(st.yellow)+' · ':'')+(cnt.red?fmt(cnt.red)+' '+plural(cnt.red,'система красная','системы красные','систем красные')+' · ':'')+'расчёт '+new Date(st.computed_at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Состояние ещё не рассчитано';
  return <SelCtx.Provider value={{sel,pick:setSel}}><div className="health">
   <div className="health-top"><div className={'health-company hc-'+company}><span className={'hdot big h-'+company}/><div><h2>Компания: {company==='green'?'всё в норме':company==='grey'?'нет данных':'есть проблемы'}</h2><p>{headline}</p></div></div>
-   <div className="health-kpi"><div><b className="ok-text">{fmt(cnt.green)}</b><span>систем в норме</span></div><div><b className="amber-text">{fmt(cnt.yellow)}</b><span>систем с предупреждением</span></div><div><b className="problem-text">{fmt(cnt.red)}</b><span>систем в аварии</span></div></div></div>
+   <div className="health-kpi"><div><b className="ok-text">{fmt(cnt.green)}</b><span>систем в норме</span></div><div><b className="amber-text">{fmt(cnt.yellow)}</b><span>систем с предупреждением</span></div><div><b className="problem-text">{fmt(cnt.red)}</b><span>систем в аварии</span></div></div>
+   <div className="seg-tabs axis-tabs" role="group" aria-label="Ось"><button className={axis==='systems'?'active':''} aria-pressed={axis==='systems'} onClick={()=>setAxis('systems')}>Ось: Системы</button><button className={axis==='infra'?'active':''} aria-pressed={axis==='infra'} onClick={()=>setAxis('infra')}>Ось: Инфраструктура</button></div></div>
+  {axis==='infra'?<InfraAxis csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<>
   <div className="systems-toolbar health-tools"><span className="spacer"/>
    <select aria-label="Разрез дерева" value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="direction">Направление → система → компонент → хост → показатель</option><option value="site">Площадка → система → компонент → хост → показатель</option></select>
    <select aria-label="Показывать" value={onlyBad?'bad':'all'} onChange={e=>setOnlyBad(e.target.value==='bad')}><option value="bad">Показывать: только не зелёные</option><option value="all">Показывать: все</option></select>
@@ -133,6 +136,6 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
    {mode==='direction'?<>{dirRows}{noDir.length?<Row level="направление" depth={0} color={noDirTop.color} name="Без направления" sub={systems_(noDir.length)} reason="" onlyBad={onlyBad} trail={[]}>{noDir.map(x=>sysRow(x,1,noDirTop))}</Row>:null}</>:siteRows}
   </tbody></table>{systems&&!systems.length?<p className="muted pad">Систем пока нет — заведите первую в разделе «Системы».</p>:null}{systems&&systems.length&&ql&&!systems.some(match)?<p className="muted pad">Нет систем по фильтру «{q}».</p>:null}</div>
   <HealthSide sel={sel} company={company} csrf={csrf} canWrite={canWrite} nav={nav}/></div>
-  <p className="muted">Цвет поднимается снизу вверх: хост → компонент → среда → система → {mode==='site'?'площадка':'направление'} → компания. В разрезе по площадкам у системы показаны её хосты на этой площадке; среды и компоненты — целиком.</p>
+  <p className="muted">Цвет поднимается снизу вверх: хост → компонент → среда → система → {mode==='site'?'площадка':'направление'} → компания. В разрезе по площадкам у системы показаны её хосты на этой площадке; среды и компоненты — целиком.</p></>}
  </div></SelCtx.Provider>;
 }

@@ -471,3 +471,23 @@ tr.src-row{cursor:pointer}.src-panel{display:flex;flex-direction:column;gap:12px
 @media(max-width:1100px){.mon-side{grid-template-columns:1fr}}
 .filter-row input,.filter-row select{border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit;font-size:14px;color:var(--text);background:#fff}
 .threshold-form .button{align-self:flex-end}
+/* C55.03: ось «Инфраструктура» (макет 17) */
+.axis-tabs{align-self:flex-start;margin-left:auto}
+.infra-table tr.clickable{cursor:pointer}.infra-table tr.selected{background:#EAF3FA}
+.tree-toggle{display:inline-block;width:18px;border:0;background:none;color:var(--text-2);font-size:14px;padding:0;cursor:pointer;text-align:left}
+.infra-side-grid{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:12px;align-items:start}
+.infra-side-col{display:flex;flex-direction:column;gap:12px;min-width:0}.infra-side-col .panel{margin:0}
+@media(max-width:1300px){.infra-side-grid{grid-template-columns:1fr}}
+.rack{display:grid;grid-template-columns:24px 1fr;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff;font-size:12px}
+.rack-u{grid-column:1;color:var(--muted);text-align:right;padding-right:6px;line-height:18px;font-size:10px}
+.rack-slot{grid-column:2;border-bottom:1px solid var(--line-2)}
+.rack-item{grid-column:2;z-index:1;margin:1px 0;border-left:3px solid #B7C0CD;background:var(--panel);display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 6px;overflow:hidden;white-space:nowrap}
+.rack-item.ri-green{border-color:var(--ok);background:#E8F5EE}.rack-item.ri-yellow{border-color:var(--warn);background:#FCF1D8}.rack-item.ri-red{border-color:var(--magenta);background:var(--magenta-soft)}
+.rack-remove{border:0;background:none;color:var(--text-2);cursor:pointer;font-size:14px;padding:0 2px}
+.pick-list{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.health-grid.infra-grid{grid-template-columns:minmax(0,1fr) 540px}
+.infra-side>*{flex-shrink:0}
+@media(max-width:1300px){.health-grid.infra-grid{grid-template-columns:minmax(0,1fr) 380px}}
+@media(max-width:1100px){.health-grid.infra-grid{grid-template-columns:1fr}}
+.composition.infra-side{position:static;max-height:none;overflow:visible}

@@ -86,6 +86,25 @@ try{
  await page.getByRole('button',{name:'Сохранить правило'}).click();await expect(page.getByRole('status').filter({hasText:'Правило сохранено'})).toBeVisible();
  await page.screenshot({path:'../.local/c55-02-monitoring-admin.png',fullPage:true});
  checks.push('C55.02 alarms list and monitoring admin: threshold saved and reset, incident rule saved');
+ // C55.03: ось «Инфраструктура» — помещение, стойка, хост реестра в стойку, «если отключится», импорт CSV
+ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Здоровье/}).click();await page.getByRole('button',{name:'Ось: Инфраструктура'}).click();
+ await expect(page.getByText('Объектов инфраструктуры пока нет')).toBeVisible();
+ await page.getByRole('button',{name:'+ Помещение'}).click();await page.getByLabel('Название помещения').fill('Машзал 2');await page.getByRole('button',{name:'Создать помещение'}).click();
+ await expect(page.locator('.infra-table')).toContainText('Машзал 2');
+ await page.getByRole('button',{name:'+ Стойка'}).click();await page.getByLabel('Помещение').selectOption({label:'Машзал 2'});await page.getByLabel('Название стойки').fill('A04');await page.getByRole('button',{name:'Создать стойку'}).click();
+ await expect(page.locator('.side-panel h2')).toContainText('Стойка A04');await expect(page.locator('.side-panel')).toContainText('42U · занято 0U');
+ await page.getByLabel('Хост',{exact:true}).fill('pipeline');await page.locator('.pick-list button',{hasText:'pipeline-host'}).click();
+ await page.getByLabel('Юнит с').fill('12');await page.getByLabel('Юнит по').fill('13');await page.getByRole('button',{name:'Поставить',exact:true}).click();
+ await expect(page.locator('.rack-item',{hasText:'pipeline-host'})).toBeVisible();await expect(page.locator('.side-panel')).toContainText('занято 2U');
+ await expect(page.locator('.side-panel')).toContainText('1 физ.');await expect(page.locator('.side-panel')).toContainText('CRM Web');
+ await expect(page.locator('.infra-table')).toContainText('U12–13');
+ await page.screenshot({path:'../.local/c55-03-infra-axis.png',fullPage:true});
+ await page.getByRole('button',{name:'Импорт CSV'}).click();
+ const siteName=(await page.getByLabel('Площадка',{exact:true}).locator('option').nth(1).textContent())??'';
+ await page.getByLabel('CSV стоек').fill('site;room;rack;height_u;unit_from;unit_to;kind;name;model\n'+siteName+';Машзал 2;A04;42;1;4;ups;APC SRT 6kVA;APC\nНет такой;Машзал 2;B02;42;1;1;ups;x;\n');
+ await page.getByRole('button',{name:'Загрузить'}).click();await expect(page.getByRole('status').filter({hasText:'размещено: 1'})).toBeVisible();await expect(page.getByText('SITE_NOT_FOUND')).toBeVisible();
+ await expect(page.locator('.infra-table')).toContainText('APC SRT 6kVA');
+ checks.push('C55.03 infrastructure axis: room, rack, host placed by units, impact with systems, CSV import with per-line errors');
  // C51: «Обследования сети» — вкладки, подсеть из боковой панели, запуск, результат настоящего collector
  await page.getByRole('button',{name:/Обследования сети/}).click();await expect(page.getByRole('heading',{name:'Обследования сети.'})).toBeVisible();
  await page.getByRole('button',{name:'+ Новая подсеть'}).click();let drawer=page.getByRole('dialog',{name:'Новая подсеть'});
