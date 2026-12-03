@@ -364,6 +364,20 @@ func (r *Registry) applyDirectory(ctx context.Context, tenant string, snapshot r
 	if e != nil {
 		return counters, e
 	}
+	// №159: выбывшие из каталога сотрудники больше не входят учёткой AD (роль остаётся в истории; вернуть — администратор)
+	if r.Accounts != nil {
+		var gone []string
+		rows, e := tx.Query(ctx, "SELECT user_id::text FROM responsibility.subjects WHERE tenant_id=$1 AND origin='ldap' AND NOT active AND user_id IS NOT NULL", tenant)
+		if e != nil {
+			return counters, e
+		}
+		if gone, e = pgx.CollectRows(rows, pgx.RowTo[string]); e != nil {
+			return counters, e
+		}
+		if e = r.Accounts.DisableDirectoryLogins(ctx, tx, tenant, gone); e != nil {
+			return counters, e
+		}
+	}
 	id := accessport.Identity{TenantID: tenant, UserID: DirectoryActor}
 	for _, c := range changes {
 		if e = r.assignmentEvent(ctx, tx, id, c); e != nil {

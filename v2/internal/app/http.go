@@ -12,6 +12,9 @@ import (
 // NewHTTP связывает реализации auth с fail-closed gates будущих доменных handlers.
 func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (http.Handler, error) {
 	mux := http.NewServeMux()
+	if len(registry) > 0 && registry[0] != nil {
+		auth.Directory = registry[0].directoryMainLogin(auth) // №159: учётка AD — и с основного экрана входа
+	}
 	auth.Register(mux)
 	if len(registry) > 0 && registry[0] != nil {
 		mux.HandleFunc("POST /api/v1/auth/directory-sessions", registry[0].directoryLoginHandler(auth)) // портал: вход по AD

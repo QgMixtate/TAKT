@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/installers"
+	accessmod "github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	access "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/assets"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/audit"
@@ -38,6 +39,7 @@ type Registry struct {
 	InstallersError   string              // причина, по которой файлы установки недоступны (код для Web)
 	Pool              *pgxpool.Pool
 	Auth              access.Authorizer
+	Accounts          *accessmod.Service // №159: учётки входа сотрудников (администратор в «Оргструктуре»); nil — недоступно
 	Sources           sourceport.Reader
 	Assets            assets.Store
 	Inventory         inventory.Store
@@ -66,7 +68,11 @@ func NewRegistry(pool *pgxpool.Pool, auth access.Authorizer) (*Registry, error) 
 	if e != nil {
 		return nil, e
 	}
-	return &Registry{Pool: pool, Auth: auth, Sources: sources.Store{}, Events: messaging.Writer{}, Wire: v}, nil
+	r := &Registry{Pool: pool, Auth: auth, Sources: sources.Store{}, Events: messaging.Writer{}, Wire: v}
+	if s, ok := auth.(*accessmod.Service); ok {
+		r.Accounts = s
+	}
+	return r, nil
 }
 func lockRegistry(ctx context.Context, tx pgx.Tx, tenant string) error {
 	_, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "registry:"+tenant)

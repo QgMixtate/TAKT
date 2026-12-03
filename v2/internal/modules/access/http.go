@@ -18,6 +18,9 @@ type HTTP struct {
 	service *Service
 	origin  string
 	secure  bool
+	// Directory — вход учёткой AD с основного экрана (№159): пароль проверяет каталог, роль дал администратор ТАКТ.
+	// Вызывается, когда локальный вход не прошёл; nil — только локальные учётки.
+	Directory func(ctx context.Context, login, password string) (Session, string, error)
 }
 
 // Password verification has fixed Argon2 cost and is not context-interruptible.
@@ -33,7 +36,7 @@ func NewHTTP(s *Service, origin string, insecureLocal bool) (*HTTP, error) {
 	if u.Scheme == "http" && (!insecureLocal || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1")) {
 		return nil, errors.New("HTTP origin requires explicit local-only development mode")
 	}
-	return &HTTP{s, origin, u.Scheme == "https"}, nil
+	return &HTTP{service: s, origin: origin, secure: u.Scheme == "https"}, nil
 }
 func APIError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -51,6 +54,8 @@ func APIError(w http.ResponseWriter, status int, code string) {
 }
 func fail(w http.ResponseWriter, e error) {
 	switch {
+	case errors.Is(e, ErrWrongPassword):
+		APIError(w, 422, "CURRENT_PASSWORD_INVALID") // не 401: сессия жива, неверен только текущий пароль
 	case errors.Is(e, ErrAuth):
 		APIError(w, 401, "AUTHENTICATION_REQUIRED")
 	case errors.Is(e, ErrForbidden):
@@ -177,7 +182,8 @@ func (h *HTTP) DirectorySession(ctx context.Context, tenant, login string) (Sess
 
 func (h *HTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/sessions", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), loginRequestTimeout)
+		outer := r.Context()
+		ctx, cancel := context.WithTimeout(outer, loginRequestTimeout)
 		defer cancel()
 		r = r.WithContext(ctx)
 		if !h.originOK(r) {
@@ -192,6 +198,14 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 			return
 		}
 		session, raw, e := h.service.Login(r.Context(), req.Username, req.Password)
+		if errors.Is(e, ErrAuth) && h.Directory != nil && !strings.Contains(req.Username, "/") {
+			dctx, dcancel := context.WithTimeout(outer, 15*time.Second)
+			session, raw, e = h.Directory(dctx, req.Username, req.Password)
+			dcancel()
+			if e != nil && !errors.Is(e, ErrLimit) {
+				e = ErrAuth // без подробностей: не раскрывает, локальная учётка или AD и какая часть не прошла
+			}
+		}
 		if e != nil {
 			fail(w, e)
 			return
@@ -225,6 +239,34 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 		}
 		http.SetCookie(w, &http.Cookie{Name: "surveyscan_session", Path: "/", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 		respond(w, 204, nil)
+	})))
+	// №159: смена своего пароля (обязательна после разового); остальные сессии сотрудника отменяются
+	mux.Handle("POST /api/v1/auth/password", h.Wrap("auth:self", true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Current string `json:"current_password"`
+			New     string `json:"new_password"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		id, _ := Identity(r.Context())
+		ctx, cancel := context.WithTimeout(r.Context(), loginRequestTimeout)
+		defer cancel()
+		if e := h.service.ChangeOwnPassword(ctx, id, req.Current, req.New); e != nil {
+			fail(w, e)
+			return
+		}
+		session, e := h.service.Restore(ctx, func() string {
+			if c := r.CookiesNamed("surveyscan_session"); len(c) == 1 {
+				return c[0].Value
+			}
+			return ""
+		}())
+		if e != nil {
+			respond(w, 204, nil)
+			return
+		}
+		respond(w, 200, session)
 	})))
 	mux.Handle("POST /api/v1/auth/tokens", h.Wrap("auth:self", true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req TokenRequest

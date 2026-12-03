@@ -535,6 +535,7 @@ func (r *Registry) ownershipHandlers() map[string]struct {
 		}
 		registryJSON(w, out)
 	})}
+	r.loginHandlers(h)
 	return h
 }
 

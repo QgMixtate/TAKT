@@ -205,7 +205,8 @@ func (s *Service) Login(ctx context.Context, username, password string) (out Ses
 	var salt, stored []byte
 	var enabled bool
 	stage = "user_lookup"
-	e := s.pool.QueryRow(ctx, `SELECT u.user_id::text,u.tenant_id::text,u.role,u.revision::text,u.password_salt,u.password_hash,u.enabled AND t.status='active' FROM access.users u JOIN access.tenants t USING(tenant_id) WHERE username=$1 AND u.auth_source='local'`, username).Scan(&userID, &tenantID, &role, &revision, &salt, &stored, &enabled)
+	e := s.pool.QueryRow(ctx, `SELECT u.user_id::text,u.tenant_id::text,CASE WHEN u.password_change_required THEN 'password_change' ELSE u.role END,u.revision::text,u.password_salt,u.password_hash,
+u.enabled AND t.status='active' AND (u.password_expires_at IS NULL OR u.password_expires_at>clock_timestamp()) FROM access.users u JOIN access.tenants t USING(tenant_id) WHERE username=$1 AND u.auth_source='local'`, username).Scan(&userID, &tenantID, &role, &revision, &salt, &stored, &enabled)
 	missing := errors.Is(e, pgx.ErrNoRows)
 	if e != nil && !missing {
 		return Session{}, "", e
@@ -257,7 +258,8 @@ func (s *Service) DirectorySession(ctx context.Context, tenantID, login string) 
 	if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(734933406)"); e != nil {
 		return Session{}, "", e
 	}
-	var userID, tenant, role, source, revision string
+	var userID, tenant, source, revision string
+	role := "requester"
 	var enabled bool
 	e = tx.QueryRow(ctx, "SELECT user_id::text,tenant_id::text,role,auth_source,revision::text,enabled FROM access.users WHERE username=$1", username).Scan(&userID, &tenant, &role, &source, &revision, &enabled)
 	switch {
@@ -279,13 +281,13 @@ func (s *Service) DirectorySession(ctx context.Context, tenantID, login string) 
 		}
 	case e != nil:
 		return Session{}, "", e
-	case tenant != tenantID || source != "directory" || role != "requester" || !enabled:
-		return Session{}, "", ErrAuth
+	case tenant != tenantID || source != "directory" || !enabled:
+		return Session{}, "", ErrAuth // №159: роль у учётки AD даёт администратор ТАКТ (группы AD не влияют)
 	}
 	if e = tx.Commit(ctx); e != nil {
 		return Session{}, "", e
 	}
-	return s.newSession(ctx, userID, tenantID, "requester", revision, &stage)
+	return s.newSession(ctx, userID, tenantID, role, revision, &stage)
 }
 
 // newSession — сессия браузера для уже проверенного пользователя (общая часть входа по паролю и через каталог).
@@ -329,6 +331,9 @@ func (s *Service) newSession(ctx context.Context, userID, tenantID, role, revisi
 	if e != nil {
 		return Session{}, "", e
 	}
+	if _, e = tx.Exec(ctx, "UPDATE access.users SET last_login_at=clock_timestamp() WHERE user_id=$1", userID); e != nil {
+		return Session{}, "", e
+	}
 	*stage = "audit"
 	if e = s.event(ctx, tx, port.Identity{TenantID: tenantID, UserID: userID}, "session.created", id); e != nil {
 		return Session{}, "", e
@@ -340,7 +345,7 @@ func (s *Service) newSession(ctx context.Context, userID, tenantID, role, revisi
 	return Session{userID, tenantID, []string{role}, expires.UTC(), csrf}, raw, nil
 }
 
-const identitySQL = `SELECT c.tenant_id::text,c.user_id::text,c.credential_id::text,u.role,c.kind,c.scopes,c.csrf_hash FROM access.credentials c JOIN access.users u ON u.tenant_id=c.tenant_id AND u.user_id=c.user_id JOIN access.tenants t ON t.tenant_id=u.tenant_id WHERE c.revoked_at IS NULL AND c.expires_at>clock_timestamp() AND u.enabled AND t.status='active' AND c.user_revision=u.revision AND `
+const identitySQL = `SELECT c.tenant_id::text,c.user_id::text,c.credential_id::text,CASE WHEN u.password_change_required THEN 'password_change' ELSE u.role END,c.kind,c.scopes,c.csrf_hash FROM access.credentials c JOIN access.users u ON u.tenant_id=c.tenant_id AND u.user_id=c.user_id JOIN access.tenants t ON t.tenant_id=u.tenant_id WHERE c.revoked_at IS NULL AND c.expires_at>clock_timestamp() AND u.enabled AND t.status='active' AND c.user_revision=u.revision AND `
 
 type rowQuery interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -375,8 +380,12 @@ func (s *Service) Authenticate(ctx context.Context, raw, kind, csrf string, muta
 	return id, nil
 }
 func allowed(id port.Identity, action string) bool {
-	if (id.Kind != "session" && id.Kind != "cli") || (id.Role != "admin" && id.Role != "operator" && id.Role != "viewer" && id.Role != "requester") {
+	if (id.Kind != "session" && id.Kind != "cli") || (id.Role != "admin" && id.Role != "operator" && id.Role != "viewer" && id.Role != "requester" && id.Role != "password_change") {
 		return false
+	}
+	// №159: вход разовым паролем — до смены пароля доступно только своё (сессия, выход, смена пароля)
+	if id.Role == "password_change" {
+		return id.Kind == "session" && action == "auth:self"
 	}
 	// заявитель (сотрудник с портала, вход по AD) — только свои обращения и каталог услуг; остальное закрыто
 	if id.Role == "requester" {

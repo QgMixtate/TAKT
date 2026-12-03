@@ -74,6 +74,16 @@
      "minLength": 1,
      "maxLength": 256,
      "description": "Замечание пилота №8: логин в каталоге (sAMAccountName) у субъекта из AD; нет у локальных и команд без логина"
+    },
+    "login": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/SubjectLogin"
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -87,7 +97,8 @@
     "site_fallback",
     "members",
     "origin",
-    "synced_at"
+    "synced_at",
+    "login"
    ],
    "additionalProperties": false
   },
@@ -167,12 +178,41 @@
   "OrgOverview": {
    "type": "object",
    "properties": {
-    "tenant_id": {"type": "string", "format": "uuid"},
-    "members": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string", "format": "uuid"}}},
-    "assets": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
-    "systems": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+    "tenant_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "members": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    },
+    "assets": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "systems": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
    },
-   "required": ["tenant_id", "members", "assets", "systems"],
+   "required": [
+    "tenant_id",
+    "members",
+    "assets",
+    "systems"
+   ],
    "additionalProperties": false
   },
   "SubjectPage": {
@@ -377,6 +417,143 @@
     "scope",
     "items",
     "next_cursor"
+   ],
+   "additionalProperties": false
+  },
+  "SubjectLogin": {
+   "type": "object",
+   "properties": {
+    "role": {
+     "enum": [
+      "admin",
+      "operator",
+      "viewer",
+      "requester"
+     ]
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "auth_source": {
+     "enum": [
+      "local",
+      "directory"
+     ]
+    },
+    "last_login_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "password_change_required": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "role",
+    "enabled",
+    "auth_source",
+    "last_login_at",
+    "password_change_required"
+   ],
+   "additionalProperties": false
+  },
+  "LoginInfo": {
+   "type": "object",
+   "properties": {
+    "user_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "username": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "role": {
+     "enum": [
+      "admin",
+      "operator",
+      "viewer",
+      "requester"
+     ]
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "auth_source": {
+     "enum": [
+      "local",
+      "directory"
+     ]
+    },
+    "last_login_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "password_change_required": {
+     "type": "boolean"
+    },
+    "sessions": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]{0,19}$"
+    }
+   },
+   "required": [
+    "user_id",
+    "username",
+    "role",
+    "enabled",
+    "auth_source",
+    "last_login_at",
+    "password_change_required",
+    "sessions",
+    "revision"
+   ],
+   "additionalProperties": false
+  },
+  "SubjectLoginDetail": {
+   "type": "object",
+   "properties": {
+    "subject_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "login": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/LoginInfo"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "one_time_password": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 64
+    },
+    "sessions_ended": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "subject_id",
+    "login",
+    "one_time_password",
+    "sessions_ended"
    ],
    "additionalProperties": false
   }
