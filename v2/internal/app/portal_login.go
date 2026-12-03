@@ -50,7 +50,7 @@ func (r *Registry) directoryLoginHandler(auth *access.HTTP) http.HandlerFunc {
 			access.Fail(w, e)
 			return
 		}
-		session, raw, e := r.directoryLogin(ctx, auth, login, body.Password)
+		session, raw, e := r.directoryLogin(ctx, auth, login, body.Password, false)
 		if e != nil {
 			if errors.Is(e, access.ErrLimit) {
 				access.Fail(w, e)
@@ -63,7 +63,8 @@ func (r *Registry) directoryLoginHandler(auth *access.HTTP) http.HandlerFunc {
 	}
 }
 
-func (r *Registry) directoryLogin(ctx context.Context, auth *access.HTTP, login, password string) (access.Session, string, error) {
+// staff — вход с основного экрана (№159): только учётка AD с ролью от администратора; иначе — портал (заявитель).
+func (r *Registry) directoryLogin(ctx context.Context, auth *access.HTTP, login, password string, staff bool) (access.Session, string, error) {
 	tx, e := r.Pool.Begin(ctx)
 	if e != nil {
 		return access.Session{}, "", e
@@ -82,7 +83,13 @@ func (r *Registry) directoryLogin(ctx context.Context, auth *access.HTTP, login,
 	if e != nil || !strings.EqualFold(guid, c.ExternalID) {
 		return access.Session{}, "", access.ErrAuth
 	}
-	session, raw, e := auth.DirectorySession(ctx, c.Tenant, login)
+	var session access.Session
+	var raw string
+	if staff {
+		session, raw, e = auth.DirectoryStaffSession(ctx, c.Tenant, login)
+	} else {
+		session, raw, e = auth.DirectorySession(ctx, c.Tenant, login)
+	}
 	if e != nil {
 		return access.Session{}, "", e
 	}
@@ -94,7 +101,11 @@ func (r *Registry) directoryLogin(ctx context.Context, auth *access.HTTP, login,
 	if e = r.Owners.LinkPortalUser(ctx, tx, c.Tenant, c.Subject, session.UserID); e != nil {
 		return access.Session{}, "", e // запись уже связана с другой учёткой (оператор входит обычным способом)
 	}
-	if e = r.Audit.Record(ctx, tx, c.Tenant, session.UserID, "portal.login", "subject", c.Subject); e != nil {
+	action := "portal.login"
+	if staff {
+		action = "directory.login"
+	}
+	if e = r.Audit.Record(ctx, tx, c.Tenant, session.UserID, action, "subject", c.Subject); e != nil {
 		return access.Session{}, "", e
 	}
 	return session, raw, tx.Commit(ctx)

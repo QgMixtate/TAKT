@@ -119,7 +119,7 @@ func TestI159SubjectLocalLogin(t *testing.T) {
 	if n := f.sql(t, "SELECT (SELECT count(*) FROM audit.audit_events WHERE safe_metadata::text LIKE '%"+otp+"%')+(SELECT count(*) FROM access.security_events WHERE object_id::text LIKE '%"+otp+"%')"); n != "0" {
 		t.Fatal("one-time password in audit")
 	}
-	// вход разовым паролем: только смена пароля
+	// вход разовым паролем: сессии нет (C03 Session — только роли), сначала смена пароля
 	emp := newBrowser(t, server)
 	login := func(b browser, pw string, want int) access.Session {
 		t.Helper()
@@ -131,21 +131,42 @@ func TestI159SubjectLocalLogin(t *testing.T) {
 		_ = json.Unmarshal(body, &s)
 		return s
 	}
-	s := login(emp, otp, 201)
-	if len(s.Roles) != 1 || s.Roles[0] != "password_change" {
-		t.Fatalf("one-time password session must only allow a password change: %+v", s)
+	if code, body, _ := emp.request(t, "POST", "/api/v1/auth/sessions", fmt.Sprintf(`{"username":%q,"password":%q}`, user, otp), "", "https://ui.example", nil); code != 403 || !strings.Contains(string(body), "PASSWORD_CHANGE_REQUIRED") {
+		t.Fatalf("one-time password must require a change: %d %s", code, body)
 	}
-	call(emp, s.CSRFToken, "GET", "/api/v1/assets", "", 403)
-	call(emp, s.CSRFToken, "POST", "/api/v1/auth/password", `{"current_password":"wrong-wrong-wrong","new_password":"новый пароль сотрудника 2026"}`, 422)
-	call(emp, s.CSRFToken, "POST", "/api/v1/auth/password", fmt.Sprintf(`{"current_password":%q,"new_password":"short"}`, otp), 422)
-	var after access.Session
-	_ = json.Unmarshal(call(emp, s.CSRFToken, "POST", "/api/v1/auth/password", fmt.Sprintf(`{"current_password":%q,"new_password":"новый пароль сотрудника 2026"}`, otp), 200), &after)
-	if len(after.Roles) != 1 || after.Roles[0] != "viewer" {
-		t.Fatalf("after change: %+v", after)
+	change := func(current, next string, want int) access.Session {
+		t.Helper()
+		code, body, _ := emp.request(t, "POST", "/api/v1/auth/password-change", fmt.Sprintf(`{"username":%q,"current_password":%q,"new_password":%q}`, user, current, next), "", "https://ui.example", nil)
+		if code != want {
+			t.Fatalf("password change %d (want %d) %s", code, want, body)
+		}
+		var s access.Session
+		_ = json.Unmarshal(body, &s)
+		return s
 	}
-	call(emp, s.CSRFToken, "GET", "/api/v1/assets", "", 200) // та же сессия продолжает работу
-	login(newBrowser(t, server), otp, 401)                   // разовый больше не годится
+	change("wrong-wrong-wrong-1", "новый пароль сотрудника 2026", 401)
+	change(otp, "short", 422)
+	s := change(otp, "новый пароль сотрудника 2026", 201)
+	if len(s.Roles) != 1 || s.Roles[0] != "viewer" {
+		t.Fatalf("after change: %+v", s)
+	}
+	call(emp, s.CSRFToken, "GET", "/api/v1/assets", "", 200)
+	change(otp, "ещё один пароль сотрудника", 401) // разовый больше не годится
+	login(newBrowser(t, server), otp, 401)
 	login(newBrowser(t, server), "новый пароль сотрудника 2026", 201)
+	// смена своего пароля в сессии: неверный текущий — 422 (не 401: сессия жива)
+	call(emp, s.CSRFToken, "POST", "/api/v1/auth/password", `{"current_password":"wrong-wrong-wrong","new_password":"третий пароль сотрудника 2026"}`, 422)
+	call(emp, s.CSRFToken, "POST", "/api/v1/auth/password", `{"current_password":"новый пароль сотрудника 2026","new_password":"третий пароль сотрудника 2026"}`, 204)
+	call(emp, s.CSRFToken, "GET", "/api/v1/assets", "", 200)
+	login(newBrowser(t, server), "новый пароль сотрудника 2026", 401)
+	login(newBrowser(t, server), "третий пароль сотрудника 2026", 201)
+	// предел — 10 попыток входа учётки в минуту; дальше тест проверяет другое
+	resetRate := func() {
+		if _, err := f.pool.Exec(f.ctx, "DELETE FROM access.login_buckets"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resetRate()
 	// список «Оргструктуры»: роль и источник входа
 	var list struct {
 		Items []struct {
@@ -172,8 +193,9 @@ func TestI159SubjectLocalLogin(t *testing.T) {
 		t.Fatalf("patch: %+v", d.Login)
 	}
 	call(emp, s.CSRFToken, "GET", "/api/v1/assets", "", 401)
-	login(newBrowser(t, server), "новый пароль сотрудника 2026", 401)
+	login(newBrowser(t, server), "третий пароль сотрудника 2026", 401)
 	_ = json.Unmarshal(call(adm, admCSRF, "PATCH", "/api/v1/subjects/"+sid+"/login", fmt.Sprintf(`{"revision":%q,"role":"operator","enabled":true}`, d.Login.Revision), 200), &d)
+	resetRate()
 	// сброс: новый разовый, прежний пароль не годится
 	raw = call(adm, admCSRF, "POST", "/api/v1/subjects/"+sid+"/login/password-reset", `{}`, 200)
 	valid("SubjectLoginDetail", raw)
@@ -181,15 +203,10 @@ func TestI159SubjectLocalLogin(t *testing.T) {
 	if d.OneTimePassword == nil || *d.OneTimePassword == otp || !d.Login.ChangeRequired {
 		t.Fatalf("reset: %s", raw)
 	}
-	login(newBrowser(t, server), "новый пароль сотрудника 2026", 401)
-	e2 := newBrowser(t, server)
-	s2 := login(e2, *d.OneTimePassword, 201)
+	login(newBrowser(t, server), "третий пароль сотрудника 2026", 401)
+	login(newBrowser(t, server), *d.OneTimePassword, 403)
 	raw = call(adm, admCSRF, "POST", "/api/v1/subjects/"+sid+"/login/sessions-end", `{}`, 200)
-	_ = json.Unmarshal(raw, &d)
-	if d.SessionsEnded < 1 {
-		t.Fatalf("sessions end: %s", raw)
-	}
-	call(e2, s2.CSRFToken, "POST", "/api/v1/auth/password", `{"current_password":"x","new_password":"другой пароль сотрудника 2026"}`, 401)
+	valid("SubjectLoginDetail", raw)
 	// оператор не управляет входом
 	if err := f.users.Provision(f.ctx, false, tenant, "", "op159", password, "operator"); err != nil {
 		t.Fatal(err)
@@ -230,6 +247,7 @@ func TestI159SubjectDirectoryLogin(t *testing.T) {
 		_ = json.Unmarshal(body, &s)
 		return s
 	}
+	mainLogin("Takt-aksenova-1", 401) // роли ещё нет — с основного экрана не входит (заявителю — портал)
 	code, raw, _ := adm.request(t, "POST", "/api/v1/subjects/"+sid+"/login", `{"kind":"directory","role":"operator"}`, admCSRF, "https://ui.example", nil)
 	if code != 201 {
 		t.Fatalf("directory login: %d %s", code, raw)

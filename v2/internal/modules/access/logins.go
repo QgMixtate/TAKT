@@ -24,6 +24,8 @@ var (
 	ErrLastAdmin = errors.New("last enabled administrator")
 	// ErrExists — логин уже занят.
 	ErrExists = errors.New("username already exists")
+	// ErrPasswordChange — вход разовым паролем: сессия не выдаётся, сначала смена пароля.
+	ErrPasswordChange = errors.New("password change required")
 	// ErrWrongPassword — при смене своего пароля неверен текущий.
 	ErrWrongPassword = errors.New("current password invalid")
 	// ErrNotFound и ErrRevision — как в остальных модулях (HTTP 404 и 412).
@@ -281,4 +283,77 @@ func (s *Service) DisableDirectoryLogins(ctx context.Context, tx pgx.Tx, tenant 
 	}
 	_, e := tx.Exec(ctx, "UPDATE access.users SET enabled=false,revision=revision+1 WHERE tenant_id=$1 AND user_id=ANY($2::uuid[]) AND auth_source='directory' AND enabled", tenant, users)
 	return e
+}
+
+// ChangeInitialPassword — первый вход по разовому паролю (без сессии): разовый пароль и срок проверяются, задаётся
+// свой пароль, выдаётся обычная сессия с ролью учётки. Тот же предел попыток и общий отказ, что у входа.
+func (s *Service) ChangeInitialPassword(ctx context.Context, username, current, next string) (Session, string, error) {
+	username = normalize(username)
+	if !usernamePattern.MatchString(username) || len(current) < 1 || len(current) > 1024 {
+		return Session{}, "", ErrAuth
+	}
+	if !validPassword(next) || current == next {
+		return Session{}, "", ErrInvalid
+	}
+	if e := s.rate(ctx, username); e != nil {
+		return Session{}, "", e
+	}
+	tx, e := s.pool.Begin(ctx)
+	if e != nil {
+		return Session{}, "", e
+	}
+	defer tx.Rollback(ctx)
+	var userID, tenantID, role string
+	var salt, stored []byte
+	var ok bool
+	e = tx.QueryRow(ctx, `SELECT u.user_id::text,u.tenant_id::text,u.role,u.password_salt,u.password_hash,
+u.enabled AND t.status='active' AND u.password_change_required AND (u.password_expires_at IS NULL OR u.password_expires_at>clock_timestamp())
+FROM access.users u JOIN access.tenants t USING(tenant_id) WHERE u.username=$1 AND u.auth_source='local' FOR UPDATE OF u`, username).Scan(&userID, &tenantID, &role, &salt, &stored, &ok)
+	missing := errors.Is(e, pgx.ErrNoRows)
+	if e != nil && !missing {
+		return Session{}, "", e
+	}
+	if missing {
+		salt, stored = s.dummySalt, s.dummyHash
+	}
+	if subtle.ConstantTimeCompare(derive(current, salt), stored) != 1 || missing || !ok {
+		return Session{}, "", ErrAuth
+	}
+	fresh, e := newSalt()
+	if e != nil {
+		return Session{}, "", e
+	}
+	var revision string
+	if e = tx.QueryRow(ctx, `UPDATE access.users SET password_salt=$2,password_hash=$3,password_change_required=false,password_expires_at=NULL,revision=revision+1
+WHERE user_id=$1 RETURNING revision::text`, userID, fresh, derive(next, fresh)).Scan(&revision); e != nil {
+		return Session{}, "", e
+	}
+	if e = s.event(ctx, tx, port.Identity{TenantID: tenantID, UserID: userID}, "user.password_changed", userID); e != nil {
+		return Session{}, "", e
+	}
+	if e = tx.Commit(ctx); e != nil {
+		return Session{}, "", e
+	}
+	stage := "initial_password"
+	return s.newSession(ctx, userID, tenantID, role, revision, &stage)
+}
+
+// DirectoryStaffSession — вход учёткой AD с основного экрана: только пользователь, которому администратор дал роль
+// (администратор, оператор, просмотр); заявитель входит на портал обращений.
+func (s *Service) DirectoryStaffSession(ctx context.Context, tenantID, login string) (Session, string, error) {
+	username, ok := DirectoryUsername(login)
+	if !ok || !identifier.Valid(tenantID) {
+		return Session{}, "", ErrAuth
+	}
+	var userID, role, revision string
+	var enabled bool
+	e := s.pool.QueryRow(ctx, "SELECT user_id::text,role,revision::text,enabled FROM access.users WHERE username=$1 AND tenant_id=$2 AND auth_source='directory'", username, tenantID).Scan(&userID, &role, &revision, &enabled)
+	if errors.Is(e, pgx.ErrNoRows) || (e == nil && (!enabled || role == "requester")) {
+		return Session{}, "", ErrAuth
+	}
+	if e != nil {
+		return Session{}, "", e
+	}
+	stage := "directory_staff"
+	return s.newSession(ctx, userID, tenantID, role, revision, &stage)
 }

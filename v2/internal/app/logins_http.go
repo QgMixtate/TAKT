@@ -291,6 +291,6 @@ func (r *Registry) directoryMainLogin(auth *access.HTTP) func(ctx context.Contex
 		if e := auth.Throttle(ctx, username); e != nil {
 			return access.Session{}, "", e
 		}
-		return r.directoryLogin(ctx, auth, login, password)
+		return r.directoryLogin(ctx, auth, login, password, true)
 	}
 }

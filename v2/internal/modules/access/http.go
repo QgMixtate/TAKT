@@ -54,6 +54,8 @@ func APIError(w http.ResponseWriter, status int, code string) {
 }
 func fail(w http.ResponseWriter, e error) {
 	switch {
+	case errors.Is(e, ErrPasswordChange):
+		APIError(w, 403, "PASSWORD_CHANGE_REQUIRED") // разовый пароль верен — сначала POST /api/v1/auth/password-change
 	case errors.Is(e, ErrWrongPassword):
 		APIError(w, 422, "CURRENT_PASSWORD_INVALID") // не 401: сессия жива, неверен только текущий пароль
 	case errors.Is(e, ErrAuth):
@@ -176,6 +178,9 @@ func Fail(w http.ResponseWriter, e error) { fail(w, e) }
 func (h *HTTP) Throttle(ctx context.Context, username string) error {
 	return h.service.Throttle(ctx, username)
 }
+func (h *HTTP) DirectoryStaffSession(ctx context.Context, tenant, login string) (Session, string, error) {
+	return h.service.DirectoryStaffSession(ctx, tenant, login)
+}
 func (h *HTTP) DirectorySession(ctx context.Context, tenant, login string) (Session, string, error) {
 	return h.service.DirectorySession(ctx, tenant, login)
 }
@@ -198,7 +203,9 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 			return
 		}
 		session, raw, e := h.service.Login(r.Context(), req.Username, req.Password)
-		if errors.Is(e, ErrAuth) && h.Directory != nil && !strings.Contains(req.Username, "/") {
+		if errors.Is(e, ErrAuth) && strings.HasPrefix(normalize(req.Username), "ad.") {
+			e = ErrAuth // имя «ad.…» — служебное у учёток AD; входят по логину AD
+		} else if errors.Is(e, ErrAuth) && h.Directory != nil && !strings.Contains(req.Username, "/") {
 			dctx, dcancel := context.WithTimeout(outer, 15*time.Second)
 			session, raw, e = h.Directory(dctx, req.Username, req.Password)
 			dcancel()
@@ -240,6 +247,30 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 		http.SetCookie(w, &http.Cookie{Name: "surveyscan_session", Path: "/", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 		respond(w, 204, nil)
 	})))
+	// №159: первый вход по разовому паролю — без сессии: разовый пароль → свой → обычная сессия (C03 Session)
+	mux.HandleFunc("POST /api/v1/auth/password-change", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), loginRequestTimeout)
+		defer cancel()
+		if !h.originOK(r) {
+			fail(w, ErrForbidden)
+			return
+		}
+		var req struct {
+			Username string `json:"username"`
+			Current  string `json:"current_password"`
+			New      string `json:"new_password"`
+		}
+		if !decode(w, r.WithContext(ctx), &req) {
+			return
+		}
+		session, raw, e := h.service.ChangeInitialPassword(ctx, req.Username, req.Current, req.New)
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "surveyscan_session", Value: raw, Path: "/", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt, MaxAge: 28800})
+		respond(w, 201, session)
+	})
 	// №159: смена своего пароля (обязательна после разового); остальные сессии сотрудника отменяются
 	mux.Handle("POST /api/v1/auth/password", h.Wrap("auth:self", true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -256,17 +287,7 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 			fail(w, e)
 			return
 		}
-		session, e := h.service.Restore(ctx, func() string {
-			if c := r.CookiesNamed("surveyscan_session"); len(c) == 1 {
-				return c[0].Value
-			}
-			return ""
-		}())
-		if e != nil {
-			respond(w, 204, nil)
-			return
-		}
-		respond(w, 200, session)
+		respond(w, 204, nil)
 	})))
 	mux.Handle("POST /api/v1/auth/tokens", h.Wrap("auth:self", true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req TokenRequest
