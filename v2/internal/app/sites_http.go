@@ -2,14 +2,17 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/scope"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 )
 
 // C58.01 (ISSUES №156): площадки из Web — список (кто видит реестр), создать, переименовать, сменить резервную команду,
@@ -17,19 +20,42 @@ import (
 
 type SiteList struct {
 	Items []scope.Site `json:"items"`
+	Total int          `json:"total"`
 }
 
-func (r *Registry) Sites(ctx context.Context, id accessport.Identity) (SiteList, error) {
+func (r *Registry) Sites(ctx context.Context, id accessport.Identity, q scope.SiteQuery) (SiteList, error) {
 	out := SiteList{Items: []scope.Site{}}
 	tx, e := r.readTx(ctx, id)
 	if e != nil {
 		return out, e
 	}
 	defer tx.Rollback(ctx)
-	if out.Items, e = r.Scope.Sites(ctx, tx, id.TenantID); e != nil {
+	all, e := r.Scope.Sites(ctx, tx, id.TenantID)
+	if e != nil {
 		return out, e
 	}
+	out.Items, out.Total = scope.Filter(all, q)
 	return out, tx.Commit(ctx)
+}
+
+var siteBlockerText = map[string]string{"collectors": "коллекторы", "agents": "агенты", "assets": "активы", "networks": "подсети обнаружения",
+	"infra_objects": "помещения, стойки или устройства", "history": "история (выведенные источники или активы)", "last_site": "это единственная площадка"}
+
+// siteNotEmpty — 409 с понятной причиной: что держит площадку (details — коды для Web).
+func siteNotEmpty(w http.ResponseWriter, s scope.Site) {
+	parts, details := []string{}, []any{}
+	for _, b := range s.Blockers {
+		parts = append(parts, siteBlockerText[b])
+		details = append(details, b)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	rid := identifier.New()
+	w.Header().Set("X-Request-ID", rid)
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(map[string]any{"code": "SITE_NOT_EMPTY", "message": "Площадку «" + s.Name + "» нельзя удалить: " + strings.Join(parts, ", "),
+		"request_id": rid, "details": details})
 }
 
 func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWriteRoute, reply, created rsmReply) {
@@ -39,10 +65,20 @@ func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWr
 		return route
 	}
 	h["GET /api/v1/sites"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
-		if _, ok := queryOnly(w, req); !ok {
+		v, ok := queryOnly(w, req, "q", "has", "fallback", "sort", "order", "offset", "limit")
+		if !ok {
 			return
 		}
-		out, e := r.Sites(ctx, id)
+		offset, limit, ok := offsetLimit(w, v)
+		if !ok {
+			return
+		}
+		q := scope.SiteQuery{Q: v.Get("q"), Has: v.Get("has"), Fallback: v.Get("fallback"), Sort: v.Get("sort"), Desc: v.Get("order") == "desc", Offset: offset, Limit: limit}
+		if o := v.Get("order"); (o != "" && o != "asc" && o != "desc") || !scope.ValidSiteQuery(q) {
+			access.APIError(w, 400, "INVALID_QUERY")
+			return
+		}
+		out, e := r.Sites(ctx, id, q)
 		reply(w, req, out, e)
 	})
 	h["POST /api/v1/sites"] = admin(func() any { return &scope.SiteInput{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
@@ -64,13 +100,19 @@ func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWr
 		})
 		reply(w, req, out, e)
 	})
-	h["POST /api/v1/sites/{site_id}/delete"] = admin(func() any { return &struct{}{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, _ any) {
+	type deleteBody struct {
+		Revision string `json:"revision"`
+	}
+	h["POST /api/v1/sites/{site_id}/delete"] = admin(func() any { return &deleteBody{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
 		site := req.PathValue("site_id")
+		var cur scope.Site
 		e := r.monitoringWrite(ctx, id, "scope.site_deleted", "site", func(tx pgx.Tx) (string, error) {
-			return site, r.Scope.Delete(ctx, tx, id.TenantID, site)
+			var e error
+			cur, e = r.Scope.Delete(ctx, tx, id.TenantID, site, body.(*deleteBody).Revision)
+			return site, e
 		})
 		if errors.Is(e, scope.ErrNotEmpty) {
-			access.APIError(w, 409, "SITE_NOT_EMPTY")
+			siteNotEmpty(w, cur)
 			return
 		}
 		reply(w, req, map[string]bool{"done": true}, e)

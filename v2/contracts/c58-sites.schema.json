@@ -6,42 +6,190 @@
   "Site": {
    "type": "object",
    "properties": {
-    "site_id": {"type": "string", "format": "uuid"},
-    "name": {"type": "string", "minLength": 1, "maxLength": 512},
-    "fallback_subject_id": {"type": "string", "format": "uuid"},
-    "fallback_name": {"type": "string"},
-    "revision": {"type": "string", "pattern": "^[0-9]+$"},
-    "collectors": {"type": "integer", "minimum": 0},
-    "agents": {"type": "integer", "minimum": 0},
-    "assets": {"type": "integer", "minimum": 0},
-    "networks": {"type": "integer", "minimum": 0}
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512
+    },
+    "fallback_subject_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "fallback_name": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    },
+    "collectors": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "agents": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "assets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "networks": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "infra_objects": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "blockers": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "collectors",
+       "agents",
+       "assets",
+       "networks",
+       "infra_objects",
+       "history",
+       "last_site"
+      ]
+     },
+     "uniqueItems": true
+    }
    },
-   "required": ["site_id", "name", "fallback_subject_id", "fallback_name", "revision", "collectors", "agents", "assets", "networks"],
+   "required": [
+    "site_id",
+    "name",
+    "fallback_subject_id",
+    "fallback_name",
+    "revision",
+    "collectors",
+    "agents",
+    "assets",
+    "networks",
+    "infra_objects",
+    "blockers"
+   ],
    "additionalProperties": false
   },
   "SiteList": {
    "type": "object",
-   "properties": {"items": {"type": "array", "items": {"$ref": "#/$defs/Site"}}},
-   "required": ["items"],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Site"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
    "additionalProperties": false
   },
   "SiteInput": {
    "type": "object",
    "properties": {
-    "name": {"type": "string", "minLength": 1, "maxLength": 128},
-    "fallback_subject_id": {"type": "string", "format": "uuid"}
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "fallback_subject_id": {
+     "type": "string",
+     "format": "uuid"
+    }
    },
-   "required": ["name", "fallback_subject_id"],
+   "required": [
+    "name",
+    "fallback_subject_id"
+   ],
    "additionalProperties": false
   },
   "SitePatch": {
    "type": "object",
    "properties": {
-    "name": {"type": "string", "minLength": 1, "maxLength": 128},
-    "fallback_subject_id": {"type": "string", "format": "uuid"}
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "fallback_subject_id": {
+     "type": "string",
+     "format": "uuid"
+    }
    },
-   "minProperties": 1,
+   "minProperties": 2,
+   "additionalProperties": false,
+   "required": [
+    "revision"
+   ]
+  },
+  "SiteDelete": {
+   "type": "object",
+   "properties": {
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    }
+   },
+   "required": [
+    "revision"
+   ],
    "additionalProperties": false
+  },
+  "SiteNotEmpty": {
+   "type": "object",
+   "properties": {
+    "code": {
+     "const": "SITE_NOT_EMPTY"
+    },
+    "message": {
+     "type": "string"
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "details": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "collectors",
+       "agents",
+       "assets",
+       "networks",
+       "infra_objects",
+       "history",
+       "last_site"
+      ]
+     }
+    }
+   },
+   "required": [
+    "code",
+    "message",
+    "request_id",
+    "details"
+   ],
+   "additionalProperties": false
+  },
+  "SiteListQuery": {
+   "description": "GET /api/v1/sites: q (часть имени площадки или резервной команды), has (collectors|agents|assets|networks|infra_objects|empty|deletable), fallback (subject_id), sort (name|fallback|collectors|agents|assets|networks|infra_objects), order (asc|desc), offset (0..10000), limit (1..500, по умолчанию 100)",
+   "type": "object"
   }
  }
 }

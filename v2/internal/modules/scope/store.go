@@ -3,6 +3,7 @@ package scope
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -18,7 +19,7 @@ import (
 // (выдача grant берёт единственную область площадки). Удалить можно только пустую площадку (FK RESTRICT).
 type Store struct{}
 
-// ErrNotEmpty — на площадке есть collector, агенты, активы, подсети или объекты инфраструктуры.
+// ErrNotEmpty — площадку держат collector, агенты, активы, подсети, стойки, история или она последняя (см. Blockers).
 var ErrNotEmpty = errors.New("site is not empty")
 
 type Site struct {
@@ -31,6 +32,10 @@ type Site struct {
 	Agents     int    `json:"agents"`
 	Assets     int    `json:"assets"`
 	Networks   int    `json:"networks"`
+	Infra      int    `json:"infra_objects"`
+	// Blockers — почему площадку нельзя удалить (пусто — можно): collectors, agents, assets, networks, infra_objects,
+	// history (выведенные источники/активы, прежние подсети), last_site (единственная площадка организации).
+	Blockers []string `json:"blockers"`
 }
 
 type SiteInput struct {
@@ -39,6 +44,7 @@ type SiteInput struct {
 }
 
 type SitePatch struct {
+	Revision   string  `json:"revision"`
 	Name       *string `json:"name,omitempty"`
 	FallbackID *string `json:"fallback_subject_id,omitempty"`
 }
@@ -55,7 +61,13 @@ func siteRows(ctx context.Context, tx pgx.Tx, tenant, site string) ([]Site, erro
 (SELECT count(*) FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id AND x.source_kind='collector' AND x.state IN ('pending','active')),
 (SELECT count(*) FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id AND x.source_kind='agent' AND x.state IN ('pending','active')),
 (SELECT count(*) FROM assets.assets a WHERE a.tenant_id=s.tenant_id AND a.site_id=s.site_id AND a.merged_into IS NULL AND a.retired_at IS NULL),
-(SELECT count(*) FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.site_id=s.site_id AND n.active)
+(SELECT count(*) FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.site_id=s.site_id AND n.active),
+(SELECT count(*) FROM infra.objects o WHERE o.tenant_id=s.tenant_id AND o.site_id=s.site_id AND o.retired_at IS NULL),
+EXISTS(SELECT 1 FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id)
+ OR EXISTS(SELECT 1 FROM assets.assets a WHERE a.tenant_id=s.tenant_id AND a.site_id=s.site_id)
+ OR EXISTS(SELECT 1 FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.site_id=s.site_id)
+ OR EXISTS(SELECT 1 FROM infra.objects o WHERE o.tenant_id=s.tenant_id AND o.site_id=s.site_id),
+(SELECT count(*) FROM scope.sites z WHERE z.tenant_id=s.tenant_id)
 FROM scope.sites s LEFT JOIN responsibility.subjects t ON t.tenant_id=s.tenant_id AND t.subject_id=s.fallback_subject_id
 WHERE s.tenant_id=$1 AND ($2='' OR s.site_id::text=$2) ORDER BY lower(s.name),s.site_id`, tenant, site)
 	if e != nil {
@@ -65,8 +77,25 @@ WHERE s.tenant_id=$1 AND ($2='' OR s.site_id::text=$2) ORDER BY lower(s.name),s.
 	out := []Site{}
 	for rows.Next() {
 		var x Site
-		if e = rows.Scan(&x.ID, &x.Name, &x.FallbackID, &x.Fallback, &x.Revision, &x.Collectors, &x.Agents, &x.Assets, &x.Networks); e != nil {
+		var history bool
+		var total int
+		if e = rows.Scan(&x.ID, &x.Name, &x.FallbackID, &x.Fallback, &x.Revision, &x.Collectors, &x.Agents, &x.Assets, &x.Networks, &x.Infra, &history, &total); e != nil {
 			return nil, e
+		}
+		x.Blockers = []string{}
+		for _, b := range []struct {
+			n    int
+			code string
+		}{{x.Collectors, "collectors"}, {x.Agents, "agents"}, {x.Assets, "assets"}, {x.Networks, "networks"}, {x.Infra, "infra_objects"}} {
+			if b.n > 0 {
+				x.Blockers = append(x.Blockers, b.code)
+			}
+		}
+		if history && len(x.Blockers) == 0 {
+			x.Blockers = append(x.Blockers, "history")
+		}
+		if total <= 1 {
+			x.Blockers = append(x.Blockers, "last_site")
 		}
 		out = append(out, x)
 	}
@@ -142,6 +171,9 @@ func (st Store) Update(ctx context.Context, tx pgx.Tx, tenant, id string, in Sit
 	if in.Name == nil && in.FallbackID == nil {
 		return cur, domain.Invalid
 	}
+	if in.Revision != cur.Revision {
+		return cur, domain.Revision
+	}
 	name, fallback := cur.Name, cur.FallbackID
 	if in.Name != nil {
 		var ok bool
@@ -169,23 +201,21 @@ func (st Store) Update(ctx context.Context, tx pgx.Tx, tenant, id string, in Sit
 	return st.Site(ctx, tx, tenant, id)
 }
 
-// Delete — удалить пустую площадку вместе с её сетевыми областями. Последнюю площадку организации не удаляем.
-func (st Store) Delete(ctx context.Context, tx pgx.Tx, tenant, id string) error {
+// Delete — удалить пустую площадку (Blockers пусто) вместе с её сетевыми областями; revision — как в ответе списка.
+func (st Store) Delete(ctx context.Context, tx pgx.Tx, tenant, id, revision string) (Site, error) {
 	cur, e := st.Site(ctx, tx, tenant, id)
 	if e != nil {
-		return e
+		return cur, e
 	}
-	var total int
-	if e = tx.QueryRow(ctx, `SELECT count(*) FROM scope.sites WHERE tenant_id=$1`, tenant).Scan(&total); e != nil {
-		return e
+	if revision != cur.Revision {
+		return cur, domain.Revision
 	}
-	if total <= 1 || cur.Collectors+cur.Agents+cur.Assets+cur.Networks > 0 {
-		return ErrNotEmpty
+	if len(cur.Blockers) > 0 {
+		return cur, ErrNotEmpty
 	}
-	// Остальные ссылки (выведенные источники и активы, привязки, объекты инфраструктуры) — FK RESTRICT; откат точки
-	// сохранения оставляет транзакцию пригодной.
+	// Прочие ссылки (если появятся в других модулях) — FK RESTRICT; откат точки сохранения оставляет транзакцию пригодной.
 	if _, e = tx.Exec(ctx, `SAVEPOINT site_delete`); e != nil {
-		return e
+		return cur, e
 	}
 	_, e = tx.Exec(ctx, `DELETE FROM scope.network_scopes WHERE tenant_id=$1 AND site_id=$2`, tenant, id)
 	if e == nil {
@@ -194,9 +224,100 @@ func (st Store) Delete(ctx context.Context, tx pgx.Tx, tenant, id string) error 
 	var pg *pgconn.PgError
 	if errors.As(e, &pg) && pg.Code == "23503" {
 		if _, re := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT site_delete`); re != nil {
-			return re
+			return cur, re
 		}
-		return ErrNotEmpty
+		cur.Blockers = append(cur.Blockers, "history")
+		return cur, ErrNotEmpty
 	}
-	return e
+	return cur, e
+}
+
+// SiteQuery — фильтры и сортировка списка площадок (решение пользователя 04.12: фильтрация во всех списках).
+type SiteQuery struct {
+	Q        string // часть имени площадки или резервной команды, без учёта регистра
+	Has      string // collectors|agents|assets|networks|infra_objects|empty|deletable
+	Fallback string // резервная команда (subject_id)
+	Sort     string // name|collectors|agents|assets|networks|infra_objects|fallback
+	Desc     bool
+	Offset   int
+	Limit    int
+}
+
+var siteSorts = map[string]func(Site) int{
+	"collectors": func(s Site) int { return s.Collectors }, "agents": func(s Site) int { return s.Agents },
+	"assets": func(s Site) int { return s.Assets }, "networks": func(s Site) int { return s.Networks },
+	"infra_objects": func(s Site) int { return s.Infra },
+}
+
+// ValidSiteQuery — известные значения фильтров и сортировки.
+func ValidSiteQuery(q SiteQuery) bool {
+	_, numeric := siteSorts[q.Sort]
+	switch q.Has {
+	case "", "collectors", "agents", "assets", "networks", "infra_objects", "empty", "deletable":
+	default:
+		return false
+	}
+	return (q.Sort == "" || q.Sort == "name" || q.Sort == "fallback" || numeric) && (q.Fallback == "" || identifier.Valid(q.Fallback)) &&
+		q.Offset >= 0 && q.Limit >= 1 && q.Limit <= 500
+}
+
+// Filter — площадок немного (десятки), поэтому фильтр и сортировка — в памяти над полным списком; total — до страницы.
+func Filter(all []Site, q SiteQuery) (page []Site, total int) {
+	needle := strings.ToLower(strings.TrimSpace(q.Q))
+	out := []Site{}
+	for _, s := range all {
+		if needle != "" && !strings.Contains(strings.ToLower(s.Name), needle) && !strings.Contains(strings.ToLower(s.Fallback), needle) {
+			continue
+		}
+		if q.Fallback != "" && s.FallbackID != q.Fallback {
+			continue
+		}
+		ok := true
+		switch q.Has {
+		case "collectors":
+			ok = s.Collectors > 0
+		case "agents":
+			ok = s.Agents > 0
+		case "assets":
+			ok = s.Assets > 0
+		case "networks":
+			ok = s.Networks > 0
+		case "infra_objects":
+			ok = s.Infra > 0
+		case "empty":
+			ok = s.Collectors+s.Agents+s.Assets+s.Networks+s.Infra == 0
+		case "deletable":
+			ok = len(s.Blockers) == 0
+		}
+		if ok {
+			out = append(out, s)
+		}
+	}
+	key := func(s Site) string { return strings.ToLower(s.Name) }
+	if q.Sort == "fallback" {
+		key = func(s Site) string { return strings.ToLower(s.Fallback) + "\x00" + strings.ToLower(s.Name) }
+	}
+	num := siteSorts[q.Sort]
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if q.Desc {
+			a, b = b, a
+		}
+		if num != nil && num(a) != num(b) {
+			return num(a) < num(b)
+		}
+		if key(a) != key(b) {
+			return key(a) < key(b)
+		}
+		return a.ID < b.ID
+	})
+	total = len(out)
+	if q.Offset >= total {
+		return []Site{}, total
+	}
+	end := q.Offset + q.Limit
+	if end > total {
+		end = total
+	}
+	return out[q.Offset:end], total
 }

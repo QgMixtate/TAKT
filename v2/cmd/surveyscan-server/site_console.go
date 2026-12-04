@@ -52,7 +52,10 @@ func siteConsole(ctx context.Context, pool *pgxpool.Pool, command string, args [
 		}
 	case "site-rename":
 		var s scope.Site
-		if s, e = st.Update(ctx, tx, *tenant, *site, scope.SitePatch{Name: name}); e == nil {
+		if s, e = st.Site(ctx, tx, *tenant, *site); e == nil {
+			s, e = st.Update(ctx, tx, *tenant, *site, scope.SitePatch{Revision: s.Revision, Name: name})
+		}
+		if e == nil {
 			e, out = audit.Store{}.Record(ctx, tx, *tenant, "console", "scope.site_updated", "site", s.ID), s
 		}
 	}

@@ -314,3 +314,58 @@ func TestWarehouseCommands(t *testing.T) {
 		t.Fatal("broken operation file must be an argument error", code)
 	}
 }
+
+// C58.01: площадки — список с фильтрами (таблица), создание, переименование с ревизией, удаление; отказ 409 — код 6.
+func TestSiteCommands(t *testing.T) {
+	site, team := identifier.New(), identifier.New()
+	var bodies []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		row := `{"site_id":"` + site + `","name":"Казань","fallback_subject_id":"` + team + `","fallback_name":"ИТ","revision":"2","collectors":1,"agents":0,"assets":3,"networks":0,"infra_objects":0,"blockers":["collectors","assets"]}`
+		var b map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&b)
+		}
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/v1/sites" && r.URL.Query().Get("has") == "collectors" && r.URL.Query().Get("sort") == "assets" && r.URL.Query().Get("limit") == "50":
+			_, _ = w.Write([]byte(`{"items":[` + row + `],"total":1}`))
+		case r.Method == "POST" && r.URL.Path == "/api/v1/sites" && r.Header.Get("X-CSRF-Token") == "csrf":
+			bodies = append(bodies, b)
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(row))
+		case r.Method == "PATCH" && r.URL.Path == "/api/v1/sites/"+site:
+			bodies = append(bodies, b)
+			_, _ = w.Write([]byte(row))
+		case r.Method == "POST" && r.URL.Path == "/api/v1/sites/"+site+"/delete":
+			bodies = append(bodies, b)
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"code":"SITE_NOT_EMPTY","message":"x","request_id":"r","details":["collectors"]}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "context.json")
+	if e := writeNew(path, profile{Version: 1, Server: server.URL, DevHTTP: true, Tenant: identifier.New(), User: identifier.New(), Cookie: "surveyscan_session=s", CSRF: "csrf", Expires: time.Now().Add(time.Hour)}); e != nil {
+		t.Fatal(e)
+	}
+	code, out, _ := invoke(context.Background(), "site", "list", "--context-file", path, "--has", "collectors", "--sort", "assets", "--output", "table")
+	if code != 0 || !strings.Contains(out, "Казань") || !strings.Contains(out, "BLOCKERS") {
+		t.Fatal("site list", code, out)
+	}
+	if code, _, _ = invoke(context.Background(), "site", "create", "--context-file", path, "--name", "Казань", "--fallback", team); code != 0 || bodies[0]["name"] != "Казань" || bodies[0]["fallback_subject_id"] != team {
+		t.Fatal("site create", code, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "site", "rename", "--context-file", path, "--id", site, "--revision", "2", "--name", "Казань-1"); code != 0 || bodies[1]["revision"] != "2" || bodies[1]["name"] != "Казань-1" {
+		t.Fatal("site rename", code, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "site", "rename", "--context-file", path, "--id", site, "--name", "x"); code != 2 {
+		t.Fatal("rename without revision must be an argument error", code)
+	}
+	if code, _, _ = invoke(context.Background(), "site", "delete", "--context-file", path, "--id", site, "--revision", "2"); code != 6 || bodies[2]["revision"] != "2" {
+		t.Fatal("refused delete", code, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "site", "create", "--context-file", path, "--name", "Y", "--fallback", "bad"); code != 2 {
+		t.Fatal("invalid fallback id must be an argument error", code)
+	}
+}

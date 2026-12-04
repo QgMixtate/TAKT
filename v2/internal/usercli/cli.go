@@ -259,14 +259,14 @@ func read(path string) (profile, error) {
 }
 func execute(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
+		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json", "site list --context-file PRIVATE [--q TEXT --has collectors|agents|assets|networks|infra_objects|empty|deletable --sort name|fallback|collectors|agents|assets|networks|infra_objects --order asc|desc --limit 1..500]", "site create --context-file PRIVATE --name NAME --fallback TEAM_SUBJECT_UUID", "site rename --context-file PRIVATE --id SITE_UUID --revision REV --name NAME [--fallback TEAM_SUBJECT_UUID]", "site delete --context-file PRIVATE --id SITE_UUID --revision REV"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
 	}
 	if len(args) == 0 {
 		return fail(2, "COMMAND_REQUIRED")
 	}
 	operation := args[0]
 	args = args[1:]
-	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" {
+	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" || operation == "site" {
 		if len(args) == 0 {
 			return fail(2, "SUBCOMMAND_REQUIRED")
 		}
@@ -294,6 +294,12 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 	holder := f.String("holder", "", "")
 	operationFile := f.String("operation-file", "", "")
 	format := f.String("output", "json", "")
+	name := f.String("name", "", "")
+	fallback := f.String("fallback", "", "")
+	q := f.String("q", "", "")
+	has := f.String("has", "", "")
+	sortBy := f.String("sort", "", "")
+	order := f.String("order", "", "")
 	if f.Parse(args) != nil || f.NArg() != 0 || (*contextFile == "" && operation != "local-status") {
 		return fail(2, "INVALID_ARGUMENTS")
 	}
@@ -494,6 +500,63 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 			return fail(2, "UNKNOWN_COMMAND")
 		}
 		raw, _, e := call(ctx, c, p, method, strings.TrimSuffix(path, "?"), body)
+		if e != nil {
+			return e
+		}
+		if e = render(out, raw, operation, *format); e != nil {
+			return fail(5, "OUTPUT_UNAVAILABLE")
+		}
+		return nil
+	}
+	if strings.HasPrefix(operation, "site ") {
+		// C58.01 (№156): площадки из командной строки — тот же API, что Web «Площадки» (изменения — администратор).
+		method, path := "GET", ""
+		var body any
+		if operation != "site list" && operation != "site create" && !identifier.Valid(*id) {
+			return fail(2, "INVALID_RESOURCE_ID")
+		}
+		if *fallback != "" && !identifier.Valid(*fallback) {
+			return fail(2, "INVALID_RESOURCE_ID")
+		}
+		switch operation {
+		case "site list":
+			v := url.Values{}
+			for k, x := range map[string]string{"q": *q, "has": *has, "sort": *sortBy, "order": *order} {
+				if x != "" {
+					v.Set(k, x)
+				}
+			}
+			if *limit < 1 || *limit > 500 {
+				return fail(2, "INVALID_PAGINATION")
+			}
+			v.Set("limit", fmt.Sprint(*limit))
+			path = "/api/v1/sites?" + v.Encode()
+		case "site create":
+			if *name == "" || *fallback == "" {
+				return fail(2, "INVALID_ARGUMENTS")
+			}
+			method, path, body = "POST", "/api/v1/sites", map[string]string{"name": *name, "fallback_subject_id": *fallback}
+		case "site rename":
+			if *revision == "" || (*name == "" && *fallback == "") {
+				return fail(2, "INVALID_ARGUMENTS")
+			}
+			patch := map[string]string{"revision": *revision}
+			if *name != "" {
+				patch["name"] = *name
+			}
+			if *fallback != "" {
+				patch["fallback_subject_id"] = *fallback
+			}
+			method, path, body = "PATCH", "/api/v1/sites/"+*id, patch
+		case "site delete":
+			if *revision == "" {
+				return fail(2, "INVALID_ARGUMENTS")
+			}
+			method, path, body = "POST", "/api/v1/sites/"+*id+"/delete", map[string]string{"revision": *revision}
+		default:
+			return fail(2, "UNKNOWN_COMMAND")
+		}
+		raw, _, e := call(ctx, c, p, method, path, body)
 		if e != nil {
 			return e
 		}

@@ -410,20 +410,33 @@ Linux и Windows) раз в минуту замеряет ЦП, память, д
    `user.login_*`, `user.password_*`).
 4. Не сделано (позже, по решению пользователя): отправка разового пароля по почте.
 
-## 21. Площадки (C58.01, ISSUES №156) [CI: integration; Web — по макету чата 3b; на стенде — не проверено]
-Площадки больше не заводятся SQL. API: `GET /api/v1/sites` (все, кто видит реестр), `POST /api/v1/sites`
-(`{"name","fallback_subject_id"}`), `PATCH /api/v1/sites/{id}` (имя и/или резервная команда),
-`POST /api/v1/sites/{id}/delete` — только администратор (`sources:admin`), каждое изменение — в журнале аудита
-(`scope.site_*`). Имя уникально без учёта регистра; резервная команда — действующая команда «Оргструктуры»; новая
-площадка сразу получает сетевую область `default` — collector и агенты площадки регистрируются без SQL. Удалить можно
-только пустую площадку и не последнюю (иначе 409 `SITE_NOT_EMPTY`): collector, агенты (в т. ч. выведенные), активы,
-подсети, стойки держат площадку.
-Резерв на хосте центра (аудит от имени `console`):
+## 21. Площадки (C58.01, ISSUES №156) [CI: integration, unit CLI; Web — по макету чата 3b; на стенде — не проверено]
+Площадки больше не заводятся SQL. API:
+- `GET /api/v1/sites` — все, кто видит реестр; фильтры `q` (имя площадки или резервной команды), `has`
+  (`collectors|agents|assets|networks|infra_objects|empty|deletable`), `fallback` (команда), сортировка `sort`
+  (`name|fallback|collectors|agents|assets|networks|infra_objects`) и `order=asc|desc`, страницы `offset`/`limit` (до 500);
+  ответ `{items, total}`, у площадки — счётчики и `blockers` (что мешает удалить).
+- `POST /api/v1/sites` (`{"name","fallback_subject_id"}`), `PATCH /api/v1/sites/{id}` (`{"revision", "name"?,
+  "fallback_subject_id"?}`, чужая ревизия — 412), `POST /api/v1/sites/{id}/delete` (`{"revision"}`) — только
+  администратор (`sources:admin`), каждое изменение — в журнале аудита (`scope.site_*`).
+Имя уникально без учёта регистра; резервная команда — действующая команда «Оргструктуры»; новая площадка сразу
+получает сетевую область `default` — collector и агенты площадки регистрируются без SQL. Удалить можно только пустую
+площадку и не последнюю: иначе 409 `SITE_NOT_EMPTY` с сообщением «Площадку «…» нельзя удалить: коллекторы, активы…»
+и кодами причин в `details` (коллекторы, агенты, активы, подсети, стойки, история выведенных источников, последняя).
+С рабочего места (`surveyscanctl`, вход — как для остальных команд):
+```
+surveyscanctl site list   --context-file CTX [--has collectors --sort assets --order desc] [--output table]
+surveyscanctl site create --context-file CTX --name "Филиал" --fallback TEAM_SUBJECT_ID
+surveyscanctl site rename --context-file CTX --id SITE_ID --revision REV --name "Новое имя" [--fallback TEAM]
+surveyscanctl site delete --context-file CTX --id SITE_ID --revision REV
+```
+Резерв на хосте центра (без входа, аудит от имени `console`):
 ```
 surveyscan-server site-list   --tenant T
 surveyscan-server site-create --tenant T --name "Филиал" --fallback SUBJECT_ID
 surveyscan-server site-rename --tenant T --site SITE_ID --name "Новое имя"
 ```
+Сегменты площадки (подсети коллекторов) — C58.02: коллектор сообщает их сам, администратор включает/правит в Web.
 
 ## Что ещё не проверено независимо (C33.04)
 Установка «с нуля» по этому документу оператором, не писавшим его; восстановление на стенде пользователя;

@@ -49,6 +49,17 @@ func render(w io.Writer, raw []byte, operation, format string) error {
 				write(row["asset_uid"], row["observed_hostname"], row["freshness"])
 			}
 		}
+	case strings.HasPrefix(operation, "site "):
+		write("SITE_ID", "NAME", "FALLBACK", "COLLECTORS", "AGENTS", "ASSETS", "NETWORKS", "REVISION", "BLOCKERS")
+		items, _ := object["items"].([]any)
+		if operation != "site list" {
+			items = []any{object}
+		}
+		for _, item := range items {
+			if row, ok := item.(map[string]any); ok {
+				write(row["site_id"], row["name"], row["fallback_name"], row["collectors"], row["agents"], row["assets"], row["networks"], row["revision"], row["blockers"])
+			}
+		}
 	case strings.HasPrefix(operation, "sources "):
 		write("SOURCE_ID", "KIND", "STATE", "LAST_CONTACT", "LAST_INVENTORY")
 		items, _ := object["items"].([]any)

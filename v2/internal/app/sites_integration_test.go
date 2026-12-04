@@ -92,23 +92,48 @@ func TestC58SitesAdmin(t *testing.T) {
 	admin("POST", "/api/v1/sites", `{"name":"Склад","fallback_subject_id":"`+team+`","extra":1}`, 400, "")
 
 	var renamed scope.Site
-	_ = json.Unmarshal(admin("PATCH", "/api/v1/sites/"+kazan.ID, `{"name":"Казань"}`, 200, "Site"), &renamed)
+	_ = json.Unmarshal(admin("PATCH", "/api/v1/sites/"+kazan.ID, `{"revision":"1","name":"Казань"}`, 200, "Site"), &renamed)
 	if renamed.Name != "Казань" || renamed.Revision != "2" {
 		t.Fatalf("renamed %+v", renamed)
 	}
-	op("PATCH", "/api/v1/sites/"+kazan.ID, `{"name":"Казань-2"}`, 403, "")
-	admin("PATCH", "/api/v1/sites/"+kazan.ID, `{}`, 422, "")
-	admin("PATCH", "/api/v1/sites/"+identifier.New(), `{"name":"Нет"}`, 404, "")
+	admin("PATCH", "/api/v1/sites/"+kazan.ID, `{"revision":"1","name":"Казань-2"}`, 412, "")
+	op("PATCH", "/api/v1/sites/"+kazan.ID, `{"revision":"2","name":"Казань-2"}`, 403, "")
+	admin("PATCH", "/api/v1/sites/"+kazan.ID, `{"revision":"2"}`, 422, "")
+	admin("PATCH", "/api/v1/sites/"+identifier.New(), `{"revision":"1","name":"Нет"}`, 404, "")
 	_ = json.Unmarshal(view("GET", "/api/v1/sites", "", 200, "SiteList"), &list)
-	if len(list.Items) != 2 || list.Items[1].ID != kazan.ID || list.Items[1].Name != "Казань" {
+	if len(list.Items) != 2 || list.Total != 2 || list.Items[1].ID != kazan.ID || list.Items[1].Name != "Казань" {
 		t.Fatalf("sites after rename %+v", list)
+	}
+	// фильтры, сортировка, страницы
+	_ = json.Unmarshal(view("GET", "/api/v1/sites?q=%D0%BA%D0%B0%D0%B7&has=deletable", "", 200, "SiteList"), &list)
+	if list.Total != 1 || list.Items[0].ID != kazan.ID || len(list.Items[0].Blockers) != 0 {
+		t.Fatalf("filter q+deletable %+v", list)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/sites?sort=name&order=desc&limit=1", "", 200, "SiteList"), &list)
+	if list.Total != 2 || len(list.Items) != 1 || list.Items[0].ID != kazan.ID {
+		t.Fatalf("sort desc + limit %+v", list)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/sites?has=empty&fallback="+team+"&offset=5", "", 200, "SiteList"), &list)
+	if list.Total == 0 || len(list.Items) != 0 {
+		t.Fatalf("offset past end %+v", list)
+	}
+	for _, bad := range []string{"has=nope", "sort=nope", "order=up", "limit=0", "fallback=x", "unknown=1"} {
+		view("GET", "/api/v1/sites?"+bad, "", 400, "")
 	}
 
 	// непустая площадка (источник и активы) не удаляется; пустая — удаляется вместе с сетевой областью
-	admin("POST", "/api/v1/sites/"+siteID+"/delete", `{}`, 409, "")
-	op("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{}`, 403, "")
-	admin("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{}`, 200, "")
-	admin("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{}`, 404, "")
+	var refused struct {
+		Message string   `json:"message"`
+		Details []string `json:"details"`
+	}
+	_ = json.Unmarshal(admin("POST", "/api/v1/sites/"+siteID+"/delete", `{"revision":"1"}`, 409, "SiteNotEmpty"), &refused)
+	if len(refused.Details) == 0 || !strings.Contains(refused.Message, "нельзя удалить") {
+		t.Fatalf("not-empty explanation %+v", refused)
+	}
+	op("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{"revision":"2"}`, 403, "")
+	admin("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{"revision":"1"}`, 412, "")
+	admin("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{"revision":"2"}`, 200, "")
+	admin("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{"revision":"2"}`, 404, "")
 	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM scope.network_scopes WHERE tenant_id=$1 AND site_id=$2", tenant, kazan.ID).Scan(&scopes); e != nil || scopes != 0 {
 		t.Fatalf("network scope left after delete: %d %v", scopes, e)
 	}
@@ -123,5 +148,8 @@ func TestC58SitesAdmin(t *testing.T) {
 	if _, e := f.pool.Exec(ctx, "INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'agent',$3,'revoked',$4)", tenant, identifier.New(), minsk.ID, identifier.New()); e != nil {
 		t.Fatal(e)
 	}
-	admin("POST", "/api/v1/sites/"+minsk.ID+"/delete", `{}`, 409, "")
+	_ = json.Unmarshal(admin("POST", "/api/v1/sites/"+minsk.ID+"/delete", `{"revision":"1"}`, 409, "SiteNotEmpty"), &refused)
+	if len(refused.Details) != 1 || refused.Details[0] != "history" {
+		t.Fatalf("retired source blocks deletion as history: %+v", refused)
+	}
 }
