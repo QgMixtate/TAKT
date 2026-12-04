@@ -64,6 +64,11 @@ FIX = [  # (регулярное выражение, замена) — общи�
  (r'<div class="muted">Для сотрудника из AD.*?</div>', ''),
  (r'Действует 24 ч и только для первого входа:.*?не логируется\\.', 'Действует 24 ч, только для первого входа.'),
  (r'>Учётка<', '>Учётная запись<'),
+ (r"<td class=\"wrap\"><span style='color:var\(--magenta\)'>(?:красный: )?(.*?)</span></td>", r'<td><span class="dot ba"></span><span style="color:var(--magenta)">авария</span> <span class="t2">· \1</span></td>'),
+ (r"<td class=\"wrap\"><span style='color:#B7860F'>жёлтый: (.*?)</span></td>", r'<td><span class="dot wa"></span><span style="color:#9A7110">предупреждение</span> <span class="t2">· \1</span></td>'),
+ (r'esx02 в обслуживании, запас по памяти 18 %', 'esx02 в обслуживании'),
+ (r'<td class="wrap">норма</td>', '<td><span class="dot ok"></span>норма</td>'),
+ (r'<th style="width:360px">Почему такой цвет</th>', '<th style="width:380px">Состояние</th>'),
  (r'Сотрудник без входа \(например, Белов Игорь\)', 'Белов Игорь — без входа'),
 ]
 
@@ -215,30 +220,34 @@ rows12 = [(0, "ba", "площадка", "Москва · ЦОД-1", "210 330 х�
           (0, "wa", "площадка", "Санкт-Петербург", "201 772 хоста · 96 систем", "90 · 6", "жёлтый: Резервное копирование, Печать", ""),
           (0, "ba", "площадка", "Москва · ЦОД-2", "188 004 хоста · 88 систем", "85 · 2 · 1", "красный: Kubernetes — 3 узла недоступны", ""),
           (0, "ok", "площадки", "ещё 36 в норме", "Новосибирск, Казань, филиалы", "", "", "")]
+SHORT12 = {"Москва · ЦОД-1": "1С:ERP, Биллинг", "1С:ERP": "Сервер приложений 1С", "прод": "Сервер приложений 1С", "Сервер приложений 1С": "2 хоста",
+           "msk1-app-0412": "CPU 97 %", "CPU, загрузка": "25 мин выше порога", "Диск C:, заполнено": "близко к порогу", "msk1-app-0413": "CPU 95 %",
+           "msk1-app-0417": "версия 1С не по эталону", "Биллинг": "отставание реплики СУБД", "Колл-центр": "41 рабочее место без сбора",
+           "Санкт-Петербург": "Резервное копирование, Печать", "Москва · ЦОД-2": "Kubernetes: 3 узла недоступны"}
+def state(col, name):
+    w = {"ba": "авария", "wa": "предупреждение", "ok": "норма"}[col]
+    c = {"ba": "var(--magenta)", "wa": "#9A7110", "ok": "var(--text-2)"}[col]
+    d = SHORT12.get(name, "")
+    return f'<span class="dot {col}"></span><span style="color:{c}">{w}</span>' + (f' <span class="t2">· {d}</span>' if d and col != "ok" else "")
 t12 = ""
 for lv, col, kind, name, sub, kids, why, cls in rows12:
     wc = {"ba": "var(--magenta)", "wa": "#9A7110", "ok": "var(--muted)"}[col]
     pm = "−" if lv < 5 and cls != "" or lv < 4 and rows12.index((lv, col, kind, name, sub, kids, why, cls)) < 4 else "+"
     pm = "" if kind == "метрика" else pm
     bg = ' style="background:#FCE8F2"' if cls == "hot" else ''
-    t12 += f'<tr class="{"sel" if cls == "sel" else ""}"{bg}><td style="padding-left:{12 + lv * 18}px"><span class="muted" style="display:inline-block;width:14px">{pm}</span><span class="dot {col}"></span><span class="muted" style="font-size:11.5px;display:inline-block;width:74px">{kind}</span><b style="font-weight:{600 if lv < 4 else 500}">{name}</b> <span class="t2">{sub}</span></td><td class="t2">{kids}</td><td style="color:{wc}">{why}</td></tr>'
+    t12 += f'<tr class="{"sel" if cls == "sel" else ""}"{bg}><td style="padding-left:{12 + lv * 18}px"><span class="muted" style="display:inline-block;width:14px">{pm}</span><span class="dot {col}"></span><span class="muted" style="font-size:11.5px;display:inline-block;width:74px">{kind}</span><b style="font-weight:{600 if lv < 4 else 500}">{name}</b> <span class="t2">{sub.split(" · порог")[0]}</span></td><td>{state(col, name)}</td></tr>'
 chart12 = '<svg viewBox="0 0 360 110" style="width:100%;display:block"><line x1="0" x2="360" y1="30" y2="30" stroke="#D6157A" stroke-dasharray="4 3"/><text x="2" y="25" font-size="10" fill="#D6157A">порог 90 %</text><polyline fill="none" stroke="#141B26" stroke-width="1.5" points="0,70 30,66 50,72 80,60 110,64 140,52 170,46 200,30 230,22 260,20 290,22 320,19 360,20"/></svg>'
 page("12-sostoyanie.html", "Состояние", top('Реестр / <b>Состояние</b>') + f'''<div class="body"><div class="content">
  <div class="ph"><span class="dot wa" style="width:14px;height:14px"></span><h1>Компания: внимание</h1><span class="t2" style="font-size:13px">2 площадки · 1 критичная система</span>
   <span style="margin-left:auto" class="seg"><span class="on">Ось: Системы</span><span>Инфраструктура</span></span></div>
  <div class="toolbar"><span class="seg"><span class="on">Только не зелёные</span><span>Все</span></span><span class="inp" style="width:260px">Система, хост, метрика</span><span class="chip d">+ Фильтр</span><span style="margin-left:auto" class="t2"><b style="color:var(--ok)">451</b> в норме · <b style="color:#9A7110">31</b> предупреждение · <b style="color:var(--magenta)">4</b> авария</span></div>
- <div class="card" style="overflow:hidden"><table><thead><tr><th>Объект</th><th>Дочерние по цвету</th><th>Почему такой цвет</th></tr></thead><tbody>{t12}</tbody></table></div>
+ <div class="card" style="overflow:hidden"><table><thead><tr><th>Объект</th><th style="width:330px">Состояние</th></tr></thead><tbody>{t12}</tbody></table></div>
 </div>
 <div class="side-r">
  <div style="display:flex;align-items:center"><b style="font-size:14px">CPU · msk1-app-0412</b><a style="margin-left:auto;font-size:12.5px">правило</a></div>
  <div><b style="font-family:Manrope;font-size:26px;color:var(--magenta)">97 %</b> <span class="t2">выше порога 90 % уже 25 мин</span></div>
  {chart12}
- <div class="t2" style="font-size:12px">Источник: агент, раз в 60 с · правило «CPU &gt; 90 % дольше 15 мин → красный»</div>
- <div class="card"><h3>Как цвет поднимается вверх</h3><table style="font-size:12.5px">
-  <tr><td style="text-align:left"><span class="dot ba"></span>CPU 97 % → хост красный</td><td></td></tr>
-  <tr><td style="text-align:left"><span class="dot ba"></span>2 из 24 хостов → компонент красный</td><td class="t2">правило ≥ 2</td></tr>
-  <tr><td style="text-align:left"><span class="dot ba"></span>компонент прод → 1С:ERP красная</td><td class="t2">критичная</td></tr>
-  <tr><td style="text-align:left"><span class="dot wa"></span>2 площадки из 40 → компания жёлтая</td><td></td></tr></table></div>
+ <div class="t2" style="font-size:12px">Порог 90 % дольше 15 мин · источник — агент</div>
  <div class="toolbar"><span class="btn s p">Создать инцидент</span><span class="btn s">Открыть хост</span><span class="btn s">Заглушить на 1 ч</span></div>
 </div></div>''')
 
