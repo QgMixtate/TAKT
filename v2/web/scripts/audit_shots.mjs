@@ -43,6 +43,7 @@ try{
  await safe('04-health',async()=>{await go('Здоровье');await page.getByRole('combobox',{name:'Показывать'}).selectOption('all');await page.locator('.health-table tr.h-row').nth(1).click()});
  await safe('05-components',async()=>{await go('Компоненты')});
  await safe('06-hosts',async()=>{await go('Хосты')});
+ await safe('06b-hosts-tree-system',async()=>{await page.getByRole('combobox',{name:'Дерево группировки'}).selectOption('system');await page.locator('.hosts-tree .tree-item .caret').first().click();await page.waitForTimeout(500)});
  await safe('07-host-card',async()=>{await page.locator('.asset-link',{hasText:'demo-app01'}).first().click();await page.waitForTimeout(1500)});
  await page.keyboard.press('Escape');
  await safe('08-topology',async()=>{await go('Схема сети');await page.locator('.network .tree-item').first().click();await page.waitForTimeout(1500)});
@@ -55,6 +56,7 @@ try{
  await safe('15-servicedesk',async()=>{await page.getByRole('button',{name:'Закрыть'}).first().click().catch(()=>{});await tab('Каталог услуг')});
  await safe('16-warehouse',async()=>{await go('Склад');const p=page.getByRole('button',{name:'Предпросмотр акта'});if(await p.count())await p.first().click()});
  await safe('17-org',async()=>{await go('Оргструктура')});
+ await safe('17b-org-directory',async()=>{await page.getByRole('tab',{name:'Каталог AD/LDAP'}).click()});
  await safe('18-hooks',async()=>{await go('Уведомления')});
  await safe('19-search',async()=>{await page.getByLabel('Общий поиск').fill('demo');await page.getByLabel('Общий поиск').press('Enter');await page.waitForTimeout(2000)});
  await safe('20-unassigned',async()=>{await go('Системы');await page.getByRole('button',{name:/хостов вне систем/}).click()});

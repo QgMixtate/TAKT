@@ -31,7 +31,6 @@ import '@fontsource/manrope/latin-700.css';
 import '@fontsource/manrope/cyrillic-700.css';
 import {LabelsView} from './labels';
 import {AlarmsView,MonitoringAdminView} from './alarms';
-import './style.css';
 import './theme.css';
 
 const statuses:Record<string,string>={ok:'Полные данные',partial:'Частичные данные',unavailable:'Сбор недоступен',unsupported:'Не поддерживается',not_requested:'Не запрошено',unknown:'Нет сведений',fresh:'Актуальные',stale:'Устаревшие',pending:'Ожидает регистрации',active:'Зарегистрирован',recently_seen:'Недавний контакт',revoked:'Регистрация отозвана',disabled:'Отключён'};

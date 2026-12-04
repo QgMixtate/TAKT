@@ -498,6 +498,39 @@ func TestC54RSMHTTP(t *testing.T) {
 	for _, by := range []string{"site", "owner", "system", "os"} {
 		get("/api/v1/hosts/tree?by="+by, "HostTree")
 	}
+	// 3c: дерево «система → среда → компонент»; узел среды и компонента фильтрует реестр по действующим привязкам
+	type treeNode struct {
+		Key      string     `json:"key"`
+		Label    string     `json:"label"`
+		Count    int        `json:"count"`
+		Children []treeNode `json:"children"`
+	}
+	var st struct {
+		Nodes []treeNode `json:"nodes"`
+	}
+	_ = json.Unmarshal(get("/api/v1/hosts/tree?by=system", "HostTree"), &st)
+	levels := 0
+	for _, s := range st.Nodes {
+		for _, env := range s.Children {
+			levels++
+			if env.Count == 0 || len(env.Children) == 0 {
+				t.Fatalf("environment node without hosts or components: %+v", env)
+			}
+			_ = json.Unmarshal(get("/api/v1/hosts?component="+env.Key, "HostRegistryPage"), &hp)
+			if hp.Total != env.Count {
+				t.Fatalf("environment %s: tree %d, registry %d", env.Label, env.Count, hp.Total)
+			}
+			for _, c := range env.Children {
+				_ = json.Unmarshal(get("/api/v1/hosts?component="+c.Key, "HostRegistryPage"), &hp)
+				if hp.Total != c.Count || c.Count == 0 {
+					t.Fatalf("component %s: tree %d, registry %d", c.Label, c.Count, hp.Total)
+				}
+			}
+		}
+	}
+	if levels == 0 {
+		t.Fatalf("system tree has no environment level: %+v", st.Nodes)
+	}
 	for _, bad := range []string{"/api/v1/hosts?limit=7", "/api/v1/hosts?sort=evil", "/api/v1/hosts?freshness=x", "/api/v1/hosts/tree?by=x", "/api/v1/hosts?owner=1"} {
 		if code, _, _ := b.request(t, "GET", bad, "", "", "", nil); code != 422 {
 			t.Fatalf("%s: want 422, got %d", bad, code)

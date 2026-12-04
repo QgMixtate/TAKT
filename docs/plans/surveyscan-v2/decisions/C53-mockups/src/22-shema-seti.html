@@ -1,0 +1,72 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Макет 22 — Схема сети</title>
+<style>
+:root{--navy:#0F1A2B;--navy-2:#16233A;--navy-3:#1F2E48;--magenta:#D6157A;--magenta-soft:#FBE7F1;--blue:#1E7BB0;--blue-soft:#EAF3F9;--panel:#F3F5F9;--line:#E3E7EE;--line-2:#EEF1F5;--text:#141B26;--text-2:#4A5566;--muted:#8792A2;--ok:#1E9E62;--warn:#D9A21B;--sans:Inter,system-ui,'Segoe UI',sans-serif;--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;font:13px var(--sans);color:var(--text);background:var(--panel);width:1440px;height:900px;display:grid;grid-template-columns:208px 1fr;overflow:hidden}
+.side{background:var(--navy);color:#D5DCE8;padding:16px 10px}.brand{display:flex;gap:10px;align-items:center;color:#fff;font:700 18px var(--sans);padding:0 6px}.mark{width:28px;height:28px;border:2px solid var(--magenta);border-radius:8px;display:grid;place-items:center;font-size:15px;position:relative}.mark i{position:absolute;right:4px;top:4px;width:5px;height:5px;border-radius:50%;background:var(--magenta)}.brand small{font-weight:400;font-size:13px;opacity:.6}
+.cap{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#7E8BA3;margin:18px 10px 6px;font-weight:600}.nav div{padding:6px 8px;border-radius:6px;display:flex;justify-content:space-between}.nav .on{background:var(--navy-3);color:#fff;font-weight:600;box-shadow:inset 3px 0 var(--magenta)}.nav span{color:#7E8BA3}
+.main{display:flex;flex-direction:column;min-width:0}.top{height:48px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 24px;gap:16px;color:var(--text-2)}.top b{color:var(--text)}.search{margin-left:auto;width:420px;height:34px;border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;padding:0 10px;color:var(--muted)}.av{width:32px;height:32px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:600}
+.bar>*{white-space:nowrap}.bar{display:flex;align-items:center;gap:8px;padding:10px 24px;background:#fff;border-bottom:1px solid var(--line)}.seg{display:flex;background:var(--panel);border-radius:8px;padding:3px}.seg div{padding:5px 12px;border-radius:6px;color:var(--text-2)}.seg .on{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px #0F1A2B1F}
+.chip{padding:5px 10px;border-radius:6px;background:var(--blue-soft);color:var(--blue)}.chip.m{background:var(--magenta-soft);color:var(--magenta)}.chip.add{background:#fff;border:1px dashed #B8C1CE;color:var(--text-2)}.btn{padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:#fff}.find{width:170px;height:32px;border:1px solid var(--line);border-radius:6px;padding:7px 10px;color:var(--muted)}
+.body{display:grid;grid-template-columns:232px 1fr 270px;gap:12px;padding:12px 16px;min-height:0;flex:1}
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}.ph{padding:10px 14px;border-bottom:1px solid var(--line-2);font-weight:600;display:flex;justify-content:space-between}.ph a{color:var(--blue);font-weight:400;font-size:12px}
+.tree div{display:flex;justify-content:space-between;padding:6px 12px;font-size:13px}.tree .s{font-weight:600}.tree .c{padding-left:30px}.tree .c b{font:500 12px var(--mono)}.tree .c small{color:var(--muted);font-size:11px}.tree span{color:var(--muted)}.tree .on{background:var(--blue-soft)}.tree .warn b{color:var(--magenta)}.tree .unk{color:#A06E00}
+.canvas{position:relative;flex:1;background:#fff radial-gradient(var(--line) 1px,transparent 1px) 0 0/20px 20px;height:640px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:7px 12px;border-top:1px solid var(--line-2);font-size:12px;color:var(--text-2)}.legend i{display:inline-block;vertical-align:middle;margin-right:5px}
+.cap2{position:absolute;left:12px;bottom:12px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12px;color:var(--text-2)}.zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}.zoom div{width:30px;height:30px;border:1px solid var(--line);border-radius:6px;background:#fff;display:grid;place-items:center}
+dl{display:grid;grid-template-columns:110px 1fr;gap:7px 8px;margin:0;padding:12px 14px}dt{color:var(--muted)}dd{margin:0}.an{padding:4px 14px 12px}.an div{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--line-2)}.an div:last-child{border:0}.dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none}
+svg text{font-family:var(--sans);font-size:12px;fill:var(--text)}
+</style></head><body>
+<aside class="side"><div class="brand"><div class="mark">т<i></i></div>такт <small>каталог</small></div>
+<div class="nav"><div class="cap">Реестр</div><div>Системы<span>486</span></div><div>Состояние</div><div>Компоненты<span>3 912</span></div><div>Хосты<span>1,02 млн</span></div><div class="on">Схема сети</div><div>Разбор конфликтов<span>214</span></div>
+<div class="cap">Сбор</div><div>Источники</div><div>Обнаружение</div><div>Portable-аудит</div><div class="cap">Работа</div><div>Мои задачи<span>17</span></div><div>Обращения<span>96</span></div><div>Склад</div><div class="cap">Администрирование</div><div>Оргструктура</div><div>Уведомления</div></div></aside>
+<main class="main"><div class="top">Реестр <span style="color:#C3CAD5">/</span> <b>Схема сети</b><div class="search">⌕&nbsp; Поиск: система, компонент, хост, IP, ПО</div><div class="av">АИ</div></div>
+<div class="bar"><div class="seg"><div>Площадки</div><div class="on">L3</div><div>L2</div></div><span class="chip">Площадка: ЦОД-1 ×</span><span class="chip m">Только с проблемами ×</span><span class="chip add">+ Фильтр</span><span style="flex:1"></span><span class="find">Найти: хост, подсеть, IP</span><span class="btn">Экспорт SVG</span><span class="btn">✎ Правка</span></div>
+<div class="body">
+<section class="panel"><div class="ph">Площадки и подсети</div><div class="tree">
+<div class="s">▾ Все площадки<span>1 284</span></div>
+<div class="s on">▾ ЦОД-1<span>218</span></div>
+<div class="c"><b>10.10.0.0/24</b><small>серверы</small><span>46</span></div><div class="c warn"><b>10.10.1.0/24</b><small>ВМ</small><span>124</span></div><div class="c"><b>10.10.9.0/28</b><small>управление</small><span>8</span></div><div class="c warn"><b>192.0.2.0/24</b><small>резерв</small><span>40</span></div>
+<div class="s">▸ ЦОД-2<span>188</span></div><div class="s">▸ Офис Тверская<span>742</span></div><div class="s">▸ Санкт-Петербург<span>129</span></div><div class="s unk">▸ Площадка не определена<span>7</span></div>
+</div></section>
+<section class="panel" style="display:flex;flex-direction:column"><div class="canvas"><svg id="map" width="100%" height="560" viewBox="0 0 920 560" preserveAspectRatio="xMidYMin meet"></svg><div class="cap2">ЦОД-1 · обновлено 04.12 19:40 · 218 хостов · 4 подсети</div><div class="zoom"><div>+</div><div>−</div><div>⤢</div></div></div>
+<div class="legend"><span><i style="width:16px;height:10px;border-radius:5px;border:1.5px solid var(--blue);background:var(--blue-soft)"></i>Подсеть</span><span><i style="width:16px;height:10px;border-radius:3px;background:var(--navy)"></i>Маршрутизатор, МЭ, коммутатор</span><span><i style="width:16px;height:10px;border-radius:3px;border:1px solid #B8C1CE"></i>Хост</span><span><i style="width:16px;height:10px;border-radius:3px;border:1px dashed var(--blue);background:var(--panel)"></i>Группа (щелчок — раскрыть)</span><span><i style="width:16px;height:10px;border-radius:3px;border:1.5px dashed var(--magenta);background:var(--magenta-soft)"></i>Неизвестный шлюз</span><span><i style="width:18px;border-top:2px solid var(--navy)"></i>Магистраль</span><span><i style="width:18px;border-top:2px dashed var(--blue)"></i>Канал между площадками</span><span><i style="width:18px;border-top:1.5px solid #C9D2E0"></i>Адрес на интерфейсе</span></div></section>
+<aside style="display:flex;flex-direction:column;gap:12px"><section class="panel"><div class="ph">ЦОД-1 <a>открыть хосты →</a></div><dl><dt>Подсетей</dt><dd>4</dd><dt>Хостов</dt><dd>218 · 9 систем</dd><dt>Граница</dt><dd>msk1-fw01 → msk1-core-sw01</dd><dt>Каналы</dt><dd>ЦОД-2 (WAN 10G), Офис Тверская (VPN)</dd><dt>Коллектор</dt><dd>msk1-col01 · на связи</dd><dt>Данные</dt><dd>94% актуальны</dd></dl></section>
+<section class="panel"><div class="ph">Аномалии · 3 <a>разбор →</a></div><div class="an"><div><i class="dot" style="background:var(--magenta)"></i>Неизвестный шлюз 192.0.2.1 — маршрут у 14 хостов, сам шлюз не в реестре</div><div><i class="dot" style="background:var(--magenta)"></i>10.10.1.0/24: 3 ВМ без сбора &gt; 7 дн</div><div><i class="dot" style="background:var(--warn)"></i>Один IP у двух активов: 10.10.0.21</div></div></section></aside>
+</div></main>
+<script>
+const S=document.getElementById('map'),NS='http://www.w3.org/2000/svg';
+const el=(n,a,p=S)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+const W=(t,mono)=>Math.round(t.length*(mono?7.3:6.7)+(mono?28:40));
+const ICON={srv:'M-5 -5h10v3h-10zM-5 0h10v3h-10z',vm:'M-5 -4h10v7h-10z',hv:'M-5 -5h4v4h-4zM1 -5h4v4h-4zM-5 1h4v4h-4zM1 1h4v4h-4z',sw:'M-6 -3h12v6h-12zM-4 0h2M0 0h2',fw:'M-5 -4h10v8h-10zM-5 0h10M0 -4v4',bmc:'M-5 -4h10v8h-10zM-2 -1h4v2h-4z',ups:'M-3 -5h6v10h-6zM-1 -7h2',site:'M-5 4v-6l5-3 5 3v6z'};
+function chip(x,y,t,o={}){const w=W(t,o.mono),h=26,g=el('g',{transform:`translate(${x},${y})`});
+ const fill=o.dark?'#0F1A2B':o.gw?'#FBE7F1':o.group?'#F3F5F9':o.subnet?'#EAF3F9':'#fff',stroke=o.dark?'#0F1A2B':o.gw?'#D6157A':o.subnet||o.group?'#1E7BB0':o.sel?'#D6157A':'#B8C1CE';
+ el('rect',{x:-w/2,y:-h/2,width:w,height:h,rx:o.subnet||o.dark&&o.round?13:6,fill,stroke,'stroke-width':o.sel?2:1.1,'stroke-dasharray':o.gw?'4 3':o.group?'3 2':''},g);
+ let tx=-w/2+12;if(o.icon){el('path',{d:ICON[o.icon],transform:`translate(${-w/2+14},0)`,fill:'none',stroke:o.dark?'#fff':o.icon==='fw'?'#D6157A':'#1E7BB0','stroke-width':1.3},g);tx=-w/2+26}
+ const tt=el('text',{x:o.subnet?0:tx,y:4,'text-anchor':o.subnet?'middle':'start',style:`fill:${o.dark?'#fff':o.gw?'#D6157A':o.subnet?'#155E8A':'#141B26'};font-weight:${o.subnet||o.dark||o.group?600:500};${o.mono||o.subnet?'font-family:ui-monospace,Menlo,monospace':''}`},g);tt.textContent=t;
+ if(o.dot)el('circle',{cx:w/2-9,cy:0,r:3.5,fill:o.dot},g);
+ if(o.note){const n=el('text',{x:w/2+8,y:4,style:`font-size:11px;fill:${o.noteColor||'#8792A2'}`},g);n.textContent=o.note}
+ return {x,y,w}}
+const line=(d,c='#C9D2E0',sw=1.2,dash='')=>el('path',{d,fill:'none',stroke:c,'stroke-width':sw,'stroke-dasharray':dash,'stroke-linejoin':'round'});
+// магистраль: МЭ → ядро → шина подсетей
+const fw=chip(420,40,'msk1-fw01',{dark:1,icon:'fw'}),core=chip(420,104,'msk1-core-sw01 · Cisco 9500',{dark:1,icon:'sw'});
+line('M420 53V91','#0F1A2B',2);
+const nets=[[110,'10.10.0.0/24 · серверы'],[330,'10.10.1.0/24 · ВМ'],[545,'10.10.9.0/28 · упр.'],[745,'192.0.2.0/24']];
+line(`M420 117V150M${nets[0][0]} 150H${nets[3][0]}`,'#0F1A2B',2);
+// каналы к другим площадкам
+line('M498 40H690','#1E7BB0',1.6,'6 4');chip(760,40,'Офис Тверская · VPN',{icon:'site'});
+line('M523 104H690','#1E7BB0',1.6,'6 4');chip(760,104,'ЦОД-2 · WAN 10G',{icon:'site'});
+const sn=nets.map(([x,t])=>{line(`M${x} 150V186`,'#0F1A2B',2);return chip(x,200,t,{subnet:1})});
+// шины подсетей
+function bus(s,items){const trunk=s.x-s.w/2+14;let y=258;line(`M${s.x-s.w/2+14} 213V${258+(items.length-1)*38}`,'#C9D2E0',1.2);
+ for(const it of items){const left=trunk+16;const c=chip(0,0,it[0],it[1]||{});const w=W(it[0],(it[1]||{}).mono);S.lastChild.setAttribute('transform',`translate(${left+w/2},${y})`);line(`M${trunk} ${y}H${left}`);y+=38}}
+bus(sn[0],[['msk1-dc01',{icon:'srv'}],['msk1-dc02',{icon:'srv'}],['msk1-sql-21',{icon:'srv',dot:'#D9A21B'}],['msk1-sql-22',{icon:'srv',dot:'#D9A21B'}],['msk1-app-0412',{icon:'srv',dot:'#D6157A',sel:1}],['Серверы · 41  ▸',{icon:'srv',group:1}]]);
+bus(sn[1],[['Гипервизоры · 4  ▸',{icon:'hv',group:1}],['ВМ · 120  ▸',{icon:'vm',group:1,dot:'#D6157A'}],['СХД · 2',{icon:'srv',group:1}]]);
+bus(sn[2],[['msk1-ilo-01',{icon:'bmc'}],['msk1-ilo-02',{icon:'bmc'}],['msk1-ilo-03',{icon:'bmc'}],['msk1-ups-01',{icon:'ups'}],['msk1-pdu-01',{icon:'ups'}]]);
+bus(sn[3],[['Серверы · 38  ▸',{icon:'srv',group:1}],['backup01',{icon:'srv'}]]);
+// неизвестный шлюз подсети 192.0.2.0/24
+line('M745 187V170H840V150','#D6157A',1.4,'5 4');chip(840,138,'192.0.2.1 ?',{gw:1,mono:1});
+const n=el('text',{x:800,y:120,style:'font-size:11px;fill:#D6157A'});n.textContent='неизвестный шлюз';
+// подписи
+const t1=el('text',{x:16,y:24,style:'font-size:15px;font-weight:700;fill:#4A5566'});t1.textContent='ЦОД-1';
+const t2=el('text',{x:16,y:42,style:'font-size:11px;fill:#8792A2'});t2.textContent='Москва, Варшавское ш. · коллектор msk1-col01';
+</script></body></html>

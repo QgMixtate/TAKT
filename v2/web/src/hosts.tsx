@@ -12,7 +12,7 @@ type Col='ip'|'os'|'class'|'site'|'freshness'|'data'|'sources'|'owner'|'system'|
 const colNames:Record<Col,string>={ip:'IP-адрес',os:'ОС',class:'Тип',site:'Площадка',freshness:'Свежесть',data:'Данные',sources:'Источники',owner:'Ответственный',system:'Система',last:'Сбор'};
 const defaultCols:Col[]=['ip','os','freshness','data','sources','owner','system','last'];
 const sortOf:Partial<Record<Col|'name',string>>={name:'name',ip:'ip',os:'os',freshness:'freshness',owner:'owner',system:'system',last:'last'};
-const treeNames:Record<TreeBy,string>={site:'Площадка → сегмент',owner:'Команда → ответственный',system:'Система → компонент',os:'ОС → версия'};
+const treeNames:Record<TreeBy,string>={site:'Площадка → сегмент',owner:'Команда → ответственный',system:'Система → среда → компонент',os:'ОС → версия'};
 const familyNames:Record<string,string>={windows:'Windows',linux:'Linux',macos:'macOS',network:'Сетевые ОС',other:'Другие',unknown:'ОС не определена'};
 const classNames:Record<string,string>={server:'сервер',workstation:'рабочая станция',virtual_machine:'виртуальная машина',network_device:'сетевое устройство',printer:'принтер',unknown:'не определён'};
 const freshNames:Record<string,[string,string]>={fresh:['актуально','state-ok'],stale:['устарело','state-unavailable'],unknown:['нет сведений','state-unknown'],partial:['неполные','state-partial']};
@@ -47,11 +47,11 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),6000);return()=>clearTimeout(t)},[note]);
  const c=page?.counters;
  function set(key:keyof Filter,value:string|undefined,label?:string){setFilter(f=>({...f,[key]:value||undefined}));if(label)setLabels(l=>({...l,[key]:label}));setOffset(0)}
- function pickTree(k1:string,l1:string,k2?:string,l2?:string){
+ function pickTree(k1:string,l1:string,k2?:string,l2?:string,k3?:string,l3?:string){
   const f:Filter={q:filter.q};const L:Record<string,string>={};
   if(by==='site'){f.site=k1;L.site=l1||'без площадки';if(k2!==undefined){f.segment=k2;L.segment=l2||'без сегмента'}}
   if(by==='owner'){if(k1)f.team=k1;L.team=l1||'без команды';if(k2){f.owner=k2;L.owner=l2||'—'}}
-  if(by==='system'){f.system=k1;L.system=k1==='none'?'вне систем':l1;if(k2)f.component=k2,L.component=l2??k2}
+  if(by==='system'){f.system=k1;L.system=k1==='none'?'вне систем':l1;if(k2)f.component=k2,L.component=(l2??k2)+' (среда)';if(k3)f.component=k3,L.component=(l3??k3)+' · '+(l2??'')}
   if(by==='os'){f.os_family=k1;L.os_family=familyNames[k1]??k1;if(k2)f.os=k2,L.os=l2||'—'}
   setFilter(f);setLabels(L);setOffset(0);
  }
@@ -89,7 +89,9 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
      {(tree?.nodes??[]).map(n1=>{const l1=by==='os'?(familyNames[n1.label]??n1.label):by==='system'&&n1.key==='none'?'Вне систем':n1.label||(by==='owner'?'Без команды':'—');
       const tq=treeQ.trim().toLowerCase(),selfHit=!tq||l1.toLowerCase().includes(tq),kids=tq&&!selfHit?n1.children.filter(n2=>(n2.label||'').toLowerCase().includes(tq)):n1.children;if(tq&&!selfHit&&!kids.length)return null;const opened=open[n1.key]||(!!tq&&!selfHit);const active=(by==='site'&&filter.site===n1.key)||(by==='owner'&&filter.team===n1.key)||(by==='system'&&filter.system===n1.key)||(by==='os'&&filter.os_family===n1.key);return <div key={n1.key}>
       <button className={'tree-item'+(active&&!filter.segment&&!filter.owner&&!filter.component&&!filter.os?' active':'')} onClick={()=>pickTree(n1.key,l1)}><span className="caret" role="button" aria-label={open[n1.key]?'Свернуть':'Развернуть'} onClick={e=>{e.stopPropagation();setOpen(o=>({...o,[n1.key]:!o[n1.key]}))}}>{opened?'▾':'▸'}</span><span>{l1}</span><span className="muted">{fmt(n1.count)}</span></button>
-      {opened?kids.map(n2=>{const l2=n2.label||(by==='site'?'без сегмента':by==='owner'?'—':by==='system'?(n1.key==='none'?'—':'без компонента'):'—');return <button key={n2.key} className={'tree-item child'+(active&&((by==='site'&&filter.segment===n2.key)||(by==='owner'&&filter.owner===n2.key)||(by==='system'&&filter.component===n2.key)||(by==='os'&&filter.os===n2.key))?' active':'')} onClick={()=>pickTree(n1.key,l1,n2.key,l2)}><span>{l2}</span><span className="muted">{fmt(n2.count)}</span></button>}):null}
+      {opened?kids.map(n2=>{const l2=n2.label||(by==='site'?'без сегмента':by==='owner'?'—':by==='system'?(n1.key==='none'?'—':'без компонента'):'—');const btn=<button key={n2.key} className={'tree-item child'+(active&&((by==='site'&&filter.segment===n2.key)||(by==='owner'&&filter.owner===n2.key)||(by==='system'&&filter.component===n2.key)||(by==='os'&&filter.os===n2.key))?' active':'')} onClick={()=>pickTree(n1.key,l1,n2.key,l2)}>{n2.children.length?<span className="caret" role="button" aria-label={open['e'+n2.key]?'Свернуть':'Развернуть'} onClick={e=>{e.stopPropagation();setOpen(o=>({...o,['e'+n2.key]:!(o['e'+n2.key]??true)}))}}>{(open['e'+n2.key]??true)?'▾':'▸'}</span>:null}<span>{l2}</span><span className="muted">{fmt(n2.count)}</span></button>;
+       // 3c: третий уровень — компоненты среды (система → среда → компонент; хосты — в таблице справа)
+       if(!n2.children.length)return btn;return <div key={n2.key} className="tree-branch">{btn}{(open['e'+n2.key]??true)?n2.children.map(n3=><button key={n3.key} className={'tree-item child2'+(active&&filter.component===n3.key?' active':'')} onClick={()=>pickTree(n1.key,l1,n2.key,l2,n3.key,n3.label)}><span>{n3.label}</span><span className="muted">{fmt(n3.count)}</span></button>):null}</div>}):null}
      </div>})}</div>
    </aside>
    <section className="hosts-main">

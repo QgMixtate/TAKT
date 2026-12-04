@@ -1,11 +1,11 @@
 import {useEffect,useState} from 'react';
 import {Panel,Pill,Split,StateDot} from './ui';
+import type {Subject} from './api';
 import {api,ApiError,errorMessage,type CSVImportResult,type DirectorySettingsView,type DirectoryTestResult,type DirectoryWebSettings,type DirectorySyncStatus,type SyncRun,type WebhookDelivery,type WebhookEventType,type WebhookList} from './api';
 
 // C31.02 — интеграции в Web: синхронизация оргструктуры из Active Directory (только чтение) и CSV ручных полей активов.
 const time=(v:string)=>new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
 const expired=(e:unknown,onExpired:()=>void)=>{if(e instanceof ApiError&&e.status===401)onExpired()};
-const runSummary=(r:SyncRun)=>{const c=r.counters;return r.status==='failed'?'Ошибка: '+(r.error??'неизвестно'):[`людей ${c.people_seen??0}`,`команд ${c.teams_seen??0}`,`новых ${c.created??0}`,`изменено ${c.updated??0}`,`выбыло ${c.deactivated??0}`,`передано ролей ${c.assignments_reassigned??0}`].join(', ')};
 
 
 const presets:Record<string,Partial<DirectoryWebSettings>>={
@@ -44,21 +44,37 @@ export function DirectorySettingsForm({csrf,onExpired,onSaved,onClose}:{csrf:str
  </form>;
 }
 
-export function DirectorySyncPanel({csrf,onExpired,onSynced}:{csrf:string;onExpired:()=>void;onSynced:()=>void}){
- const [status,setStatus]=useState<DirectorySyncStatus|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null),[editing,setEditing]=useState(false);
- const load=()=>{api.directorySync().then(setStatus).catch(e=>{setError(e);expired(e,onExpired)})};
- useEffect(load,[]);
- async function run(mode:'full'|'auto'){setBusy(true);setError(null);try{await api.runDirectorySync(csrf,mode);onSynced()}catch(e){setError(e);expired(e,onExpired)}finally{setBusy(false);load()}}
- if(!status)return error?<div className="error" role="alert">{errorMessage(error)}</div>:null;
- const last=status.runs[0];
- if(editing)return <DirectorySettingsForm csrf={csrf} onExpired={onExpired} onSaved={()=>{load();onSynced()}} onClose={()=>setEditing(false)}/>;
- return <div className="notice sync-panel" role="status">
-  {status.configured?<><strong>Синхронизация с Active Directory</strong> — {status.source}, каждые {status.interval_minutes} мин, полная — раз в {status.full_sync_hours} ч{status.teams_enabled?', с командами из групп':''}. Людей и команды с отметкой «AD» ведёт каталог: здесь их не переименовывают и не отключают.
-   <div>{last?<>Последний прогон {time(last.started_at)} ({last.mode==='full'?'полный':'изменения'}): <span className={last.status==='failed'?'error-text':''}>{runSummary(last)}</span>{last.counters.problems?.length?<details><summary>Замечания: {last.counters.problems.length}</summary><ul>{last.counters.problems.map((p,i)=><li key={i}>{p}</li>)}</ul></details>:null}</>:'Прогонов ещё не было.'}</div>
-   <div className="org-form"><button className="button small" disabled={busy} onClick={()=>void run('auto')}>{busy?'Синхронизация…':'Синхронизировать сейчас'}</button><button className="button small secondary" disabled={busy} onClick={()=>void run('full')}>Полная синхронизация</button><button className="text-link" onClick={()=>setEditing(true)}>Настройки</button></div></>
-  :<>Синхронизация с Active Directory не настроена: люди и команды ведутся здесь вручную. <button className="button small" onClick={()=>setEditing(true)}>Настроить подключение к AD</button></>}
+
+// ISSUES №145 — вкладка «Каталог AD/LDAP» в «Оргструктуре»: подключение, расписание, последняя синхронизация,
+// ошибки и замечания, кто пришёл и кто выбыл (по прогонам; поимённо — выбывшие люди каталога).
+export function DirectoryTab({csrf,onExpired,onSynced}:{csrf:string;onExpired:()=>void;onSynced:()=>void}){
+ const [status,setStatus]=useState<DirectorySyncStatus|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null),[editing,setEditing]=useState(false),[left,setLeft]=useState<Subject[]>([]),[n,setN]=useState(0);
+ useEffect(()=>{api.directorySync().then(setStatus).catch(e=>{setError(e);expired(e,onExpired)});api.subjects('person',true).then(p=>setLeft(p.items.filter(s=>s.origin==='ldap'&&!s.active))).catch(e=>expired(e,onExpired))},[n]);
+ async function run(mode:'full'|'auto'){setBusy(true);setError(null);try{await api.runDirectorySync(csrf,mode);onSynced()}catch(e){setError(e);expired(e,onExpired)}finally{setBusy(false);setN(x=>x+1)}}
+ if(!status)return error?<div className="error" role="alert">{errorMessage(error)}</div>:<p className="muted" role="status">Загрузка…</p>;
+ if(editing)return <Panel title="Подключение к каталогу"><DirectorySettingsForm csrf={csrf} onExpired={onExpired} onSaved={()=>{setN(x=>x+1);onSynced()}} onClose={()=>setEditing(false)}/></Panel>;
+ if(!status.configured)return <Panel title="Каталог AD/LDAP"><div className="empty"><h3>Каталог не подключён</h3><p>Люди и команды ведутся в «Оргструктуре» вручную. После подключения сотрудники, команды из групп и выбытие будут приходить из Active Directory или OpenLDAP (только чтение).</p><button className="button primary-sm" onClick={()=>setEditing(true)}>Подключить каталог</button></div>{error?<div className="error" role="alert">{errorMessage(error)}</div>:null}</Panel>;
+ const last=status.runs[0],lastOk=status.runs.find(r=>r.status==='succeeded'),problems=last?.counters.problems??[];
+ const came=(r:SyncRun)=>(r.counters.created??0)+(r.counters.reactivated??0);
+ const side=<>
+  <Panel title="Выбыли из каталога" flush>{left.length?<table className="panel-table"><tbody>{left.slice(0,50).map(s=><tr key={s.subject_id}><td>{s.name}<small className="muted mono"> {s.directory_login??''}</small></td><td className="muted">{s.synced_at?time(s.synced_at):''}</td></tr>)}</tbody></table>:<p className="muted pad">Выбывших нет.</p>}
+   {left.length>50?<p className="muted pad">и ещё {left.length-50}</p>:null}</Panel>
+  <p className="muted">Выбывший из каталога не входит в ТАКТ; его роли по активам и системам передаются команде (резерв площадки). Людей и команды с отметкой «AD» здесь не переименовывают и не отключают.</p>
+ </>;
+ return <Split side={side}>
+  <div className="dir-strip">
+   <div><span>Подключение</span><b>{status.source??'—'}</b><small>{status.teams_enabled?'команды — из групп':'без команд из групп'}</small></div>
+   <div><span>Расписание</span><b>каждые {status.interval_minutes} мин</b><small>полная — раз в {status.full_sync_hours} ч</small></div>
+   <div><span>Последняя синхронизация</span><b className={last?.status==='failed'?'problem-text':''}>{last?time(last.started_at):'не было'}</b><small>{last?(last.status==='failed'?'ошибка':'успешно')+' · '+(last.mode==='full'?'полная':'изменения'):''}{last&&lastOk&&last!==lastOk?' · последняя успешная '+time(lastOk.started_at):''}</small></div>
+   <div><span>Ошибки и замечания</span><b className={last?.status==='failed'||problems.length?'problem-text':''}>{last?.status==='failed'?'ошибка':problems.length?problems.length+' замеч.':'нет'}</b><small>в последнем прогоне</small></div>
+  </div>
+  <div className="form-row dir-actions"><button className="button primary-sm" disabled={busy} onClick={()=>void run('auto')}>{busy?'Синхронизация…':'Синхронизировать сейчас'}</button><button className="button small" disabled={busy} onClick={()=>void run('full')}>Полная синхронизация</button><button className="button small" onClick={()=>setEditing(true)}>Настройки подключения</button></div>
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
- </div>;
+  {last?.status==='failed'||problems.length?<Panel title="Ошибки и замечания последнего прогона">{last?.status==='failed'?<p className="problem-text">{last.error??'Ошибка без описания'}</p>:null}{problems.length?<ul className="plain-list">{problems.map((x,i)=><li key={i}>{x}</li>)}</ul>:null}</Panel>:null}
+  <Panel title={'Синхронизации · '+status.runs.length} flush>{status.runs.length?<div className="table-scroll"><table className="panel-table"><thead><tr><th>Когда</th><th>Режим</th><th>Итог</th><th className="num">Людей</th><th className="num">Команд</th><th className="num">Пришли</th><th className="num">Изменено</th><th className="num">Выбыли</th><th className="num">Передано ролей</th></tr></thead><tbody>
+   {status.runs.map(r=><tr key={r.run_id}><td>{time(r.started_at)}</td><td>{r.mode==='full'?'полная':'изменения'}</td><td>{r.status==='failed'?<Pill tone="red">ошибка</Pill>:<Pill tone="green">успешно</Pill>}{r.counters.problems?.length?<small className="amber-text"> {r.counters.problems.length} замеч.</small>:null}</td><td className="num">{r.counters.people_seen??0}</td><td className="num">{r.counters.teams_seen??0}</td><td className="num">{came(r)}</td><td className="num">{r.counters.updated??0}</td><td className="num">{r.counters.deactivated??0}</td><td className="num">{r.counters.assignments_reassigned??0}</td></tr>)}
+  </tbody></table></div>:<p className="muted pad">Синхронизаций ещё не было.</p>}</Panel>
+ </Split>;
 }
 
 const statusNames:Record<string,string>={applied:'будет применено',unchanged:'без изменений',stale_revision:'карточку уже изменили',not_found:'актив не найден',invalid:'ошибка в поле'};
@@ -100,7 +116,6 @@ export function WebhooksView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
    <label>Адрес (HTTPS)<input aria-label="Адрес получателя" placeholder="https://itsm.example/hook" value={url} onChange={e=>setUrl(e.target.value)}/></label>
    <fieldset className="checks"><legend>События</legend>{list.event_types.map(t=><label key={t} className="inline-check"><input type="checkbox" checked={types.includes(t)} onChange={e=>setTypes(e.target.checked?[...types,t]:types.filter(x=>x!==t))}/> {eventNames[t]??t}</label>)}</fieldset>
    <div className="form-row"><button className="button primary-sm" disabled={busy||!url.trim()||!types.length}>Подписать</button><span className="muted">Секрет подписи покажется один раз</span></div></form>:null}
-  <hr className="sep"/><h2>Синхронизация с AD</h2><DirectorySyncPanel csrf={csrf} onExpired={onExpired} onSynced={()=>undefined}/>
  </>;
  return <Split wide side={side}>
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}

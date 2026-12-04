@@ -154,7 +154,7 @@ FROM cmdb.host_registry h WHERE h.tenant_id=$1
 AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0)
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
-AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11)
+AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
 AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($17='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$17))
 ORDER BY
  CASE WHEN NOT $14 AND $13='name' THEN h.name_key END ASC, CASE WHEN $14 AND $13='name' THEN h.name_key END DESC,
@@ -188,7 +188,7 @@ ORDER BY
 AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0)
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
-AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11)
+AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
 AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($13='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$13))`, append(f.args(tenant), f.Label)...).Scan(&total); e != nil {
 			return nil, 0, e
 		}
@@ -205,7 +205,7 @@ func (Store) HostRegistryUIDs(ctx context.Context, tx pgx.Tx, tenant string, f H
 AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0)
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
-AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11)
+AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
 AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($14='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$14)) ORDER BY h.name_key,h.asset_uid LIMIT $13`, append(f.args(tenant), limit, f.Label)...)
 	if e != nil {
 		return nil, e
@@ -250,7 +250,86 @@ type HostTreeNode struct {
 	Children []HostTreeNode `json:"children"`
 }
 
-// HostRegistryTree — дерево: site (площадка → сегмент), owner (команда → ответственный), system (система → компонент),
+// systemTree — иерархия «система → среда → компонент» (макеты C53 6–8; хосты — строки реестра по выбранному узлу).
+// Число у системы — хосты с этой основной системой (как фильтр system), у среды и компонента — хосты с действующей
+// привязкой (хост может входить в несколько компонентов). Ключ среды и компонента — их идентификатор: фильтр
+// component принимает имя компонента, идентификатор компонента или идентификатор среды. «Вне систем» — ключ none.
+func systemTree(ctx context.Context, tx pgx.Tx, tenant string) ([]HostTreeNode, error) {
+	rows, e := tx.Query(ctx, `WITH sys AS (SELECT h.system_uid,max(h.system_name) AS name,count(*) AS n FROM cmdb.host_registry h WHERE h.tenant_id=$1 AND h.system_uid IS NOT NULL GROUP BY 1),
+bound AS (SELECT e.service_uid,e.environment_id,e.name AS env,e.kind,c.component_id,c.name AS comp,count(DISTINCT b.asset_uid) AS n
+ FROM cmdb.environments e JOIN cmdb.components c ON c.tenant_id=e.tenant_id AND c.environment_id=e.environment_id AND c.retired_at IS NULL
+ JOIN cmdb.bindings b ON b.tenant_id=c.tenant_id AND b.component_id=c.component_id AND b.valid_to IS NULL AND b.status='active'
+ JOIN cmdb.host_registry h ON h.tenant_id=b.tenant_id AND h.asset_uid=b.asset_uid
+ WHERE e.tenant_id=$1 AND e.retired_at IS NULL GROUP BY 1,2,3,4,5,6)
+SELECT s.system_uid::text,s.name,s.n,COALESCE(b.environment_id::text,''),COALESCE(b.env,''),COALESCE(b.component_id::text,''),COALESCE(b.comp,''),COALESCE(b.n,0)
+FROM sys s LEFT JOIN bound b ON b.service_uid=s.system_uid
+ORDER BY lower(s.name),s.system_uid,CASE b.kind WHEN 'prod' THEN 0 WHEN 'dr' THEN 1 WHEN 'stage' THEN 2 WHEN 'test' THEN 3 WHEN 'dev' THEN 4 ELSE 5 END,lower(b.env),b.environment_id,lower(b.comp),b.component_id`, tenant)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []HostTreeNode{}
+	for rows.Next() {
+		var sk, sl, ek, el, ck, cl string
+		var sn, cn int
+		if e = rows.Scan(&sk, &sl, &sn, &ek, &el, &ck, &cl, &cn); e != nil {
+			return nil, e
+		}
+		if len(out) == 0 || out[len(out)-1].Key != sk {
+			out = append(out, HostTreeNode{Key: sk, Label: sl, Count: sn, Children: []HostTreeNode{}})
+		}
+		s := &out[len(out)-1]
+		if ek == "" {
+			continue
+		}
+		if len(s.Children) == 0 || s.Children[len(s.Children)-1].Key != ek {
+			s.Children = append(s.Children, HostTreeNode{Key: ek, Label: el, Children: []HostTreeNode{}})
+		}
+		env := &s.Children[len(s.Children)-1]
+		env.Children = append(env.Children, HostTreeNode{Key: ck, Label: cl, Count: cn, Children: []HostTreeNode{}})
+	}
+	if e = rows.Err(); e != nil {
+		return nil, e
+	}
+	rows.Close()
+	// у среды — хосты без повторов по её компонентам
+	envRows, e := tx.Query(ctx, `SELECT c.environment_id::text,count(DISTINCT b.asset_uid) FROM cmdb.bindings b
+JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id AND c.retired_at IS NULL
+JOIN cmdb.host_registry h ON h.tenant_id=b.tenant_id AND h.asset_uid=b.asset_uid
+WHERE b.tenant_id=$1 AND b.valid_to IS NULL AND b.status='active' GROUP BY 1`, tenant)
+	if e != nil {
+		return nil, e
+	}
+	envCount := map[string]int{}
+	for envRows.Next() {
+		var k string
+		var n int
+		if e = envRows.Scan(&k, &n); e != nil {
+			envRows.Close()
+			return nil, e
+		}
+		envCount[k] = n
+	}
+	envRows.Close()
+	if e = envRows.Err(); e != nil {
+		return nil, e
+	}
+	for i := range out {
+		for j := range out[i].Children {
+			out[i].Children[j].Count = envCount[out[i].Children[j].Key]
+		}
+	}
+	var none int
+	if e = tx.QueryRow(ctx, `SELECT count(*) FROM cmdb.host_registry WHERE tenant_id=$1 AND system_uid IS NULL`, tenant).Scan(&none); e != nil {
+		return nil, e
+	}
+	if none > 0 {
+		out = append(out, HostTreeNode{Key: "none", Label: "", Count: none, Children: []HostTreeNode{}})
+	}
+	return out, nil
+}
+
+// HostRegistryTree — дерево: site (площадка → сегмент), owner (команда → ответственный), system (система → среда → компонент),
 // os (семейство → версия). Ключи узлов — значения фильтров (site_id/segment, team/owner_id, system_uid/component, family/os).
 func (Store) HostRegistryTree(ctx context.Context, tx pgx.Tx, tenant, by string) ([]HostTreeNode, error) {
 	var rows pgx.Rows
@@ -261,7 +340,7 @@ func (Store) HostRegistryTree(ctx context.Context, tx pgx.Tx, tenant, by string)
 	case "owner":
 		rows, e = tx.Query(ctx, `SELECT team_name,team_name,COALESCE(accountable_id::text,''),accountable_name,count(*) FROM cmdb.host_registry WHERE tenant_id=$1 GROUP BY 1,2,3,4 ORDER BY 2,4`, tenant)
 	case "system":
-		rows, e = tx.Query(ctx, `SELECT COALESCE(system_uid::text,'none'),system_name,component_name,component_name,count(*) FROM cmdb.host_registry WHERE tenant_id=$1 GROUP BY 1,2,3,4 ORDER BY 2,3`, tenant)
+		return systemTree(ctx, tx, tenant)
 	case "os":
 		rows, e = tx.Query(ctx, `SELECT os_family,os_family,os,os,count(*) FROM cmdb.host_registry WHERE tenant_id=$1 GROUP BY 1,2,3,4 ORDER BY 2,3`, tenant)
 	default:

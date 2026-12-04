@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
-import {DirectorySyncPanel} from './integrations';
-import {Panel,Pill,Split,StateDot} from './ui';
+import {DirectoryTab} from './integrations';
+import {PageTabs,Panel,Pill,Split,StateDot} from './ui';
 import {api,ApiError,errorMessage,type LoginRole,type SubjectLoginDetail,type AssetAssignments,type OrgOverview,type RoleName,type Subject,type WorklistItem,type WorklistPage,type Ticket} from './api';
 
 // C27 — ответственность в Web: роли актива и история передач, рабочие списки и массовое назначение, оргструктура.
@@ -114,9 +114,10 @@ function LoginPanel({person,csrf,onExpired,onChanged}:{person:Subject;csrf:strin
  </Panel>;
 }
 
+const orgTabs:['people'|'directory',string][]=[['people','Сотрудники и команды'],['directory','Каталог AD/LDAP']];
 export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  // C53.07 (макет «Оргструктура»): команды слева, состав и нагрузка в центре, карточка сотрудника справа.
- const [inactive,setInactive]=useState(false);
+ const [inactive,setInactive]=useState(false),[tab,setTab]=useState<'people'|'directory'>('people');
  const [subjects,reload]=useSubjects(onExpired,inactive);
  const [org,setOrg]=useState<OrgOverview|null>(null),[n,setN]=useState(0);
  useEffect(()=>{api.orgOverview().then(setOrg).catch(e=>expired(e,onExpired))},[n]);
@@ -155,7 +156,8 @@ export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
    <div className="form-row"><button className="button primary-sm" disabled={busy||!name.trim()||!contact.trim()}>Добавить</button></div></form>
   <p className="muted">Выберите сотрудника в списке — здесь появится его карточка: нагрузка, команды, выбытие.</p>
  </>;
- return <Split side={side}>
+ if(tab==='directory')return <><PageTabs label="Оргструктура" tabs={orgTabs} value={tab} onChange={setTab}/><DirectoryTab csrf={csrf} onExpired={onExpired} onSynced={refresh}/></>;
+ return <><PageTabs label="Оргструктура" tabs={orgTabs} value={tab} onChange={setTab}/><Split side={side}>
   <div className="org-cols">
    <Panel title="Подразделения и команды" flush><div className="tree">{item('all','Все сотрудники',people.length)}{item('login','С входом в ТАКТ',people.filter(p=>p.login!==null).length)}{item('teams','Все команды',teams.length)}{teams.filter(t=>t.active).map(t=>item(t.subject_id,t.name+(t.site_fallback?' — резерв площадки':''),(members[t.subject_id]??[]).length,1))}{item('none','Без команды',people.filter(p=>!inTeam.has(p.subject_id)).length)}</div>
     <label className="inline-check pad"><input type="checkbox" checked={inactive} onChange={e=>setInactive(e.target.checked)}/> показывать выбывших</label></Panel>
@@ -166,8 +168,7 @@ export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
     <div className="panel table-scroll"><table className="panel-table"><thead><tr><th>{group==='teams'?'Команда':'Сотрудник'}</th><th>Вход в ТАКТ</th><th className="num">Активов</th><th className="num">Систем</th><th>Состояние</th></tr></thead><tbody>
      {list.map(s=><tr key={s.subject_id} className={s.subject_id===sel?'selected':''}><td><button className="link plain" onClick={()=>setSel(s.subject_id)}>{s.name}</button>{s.origin==='ldap'?<small className="muted"> AD</small>:null}</td><td>{s.login?<span className={s.login.enabled?'':'muted'}>{loginRoleNames[s.login.role]}{s.login.enabled?'':' · вход запрещён'}{s.login.password_change_required?' · ждёт смены пароля':''}</span>:<span className="muted">{s.kind==='person'?'нет входа':'—'}</span>}<small className="muted mono"> {s.directory_login??s.username??''}</small></td><td className="num">{cnt(org?.assets,s.subject_id)}</td><td className="num">{cnt(org?.systems,s.subject_id)}</td><td>{s.active?(s.site_fallback?<StateDot tone="blue">резерв площадки</StateDot>:<StateDot tone="green">действует</StateDot>):<StateDot tone="grey">выбыл</StateDot>}</td></tr>)}
     </tbody></table>{!list.length?<p className="muted pad">Никого нет.</p>:null}</div>
-    <Panel title="Синхронизация с AD"><DirectorySyncPanel csrf={csrf} onExpired={onExpired} onSynced={refresh}/></Panel>
    </div>
   </div>
- </Split>;
+ </Split></>;
 }
