@@ -102,8 +102,8 @@ inner22 = top('Сбор данных / <b>Обнаружение</b>') + '''
  <table style="font-size:12.5px"><tbody>
   <tr class="grp"><td>▾ ЦОД-1 · Москва</td><td style="font-weight:400" class="t2">2 коллектора</td></tr>
   <tr><td><span class="dot ok"></span><b style="font-weight:600">col-msk1-01</b> <span class="muted">· 10.10.0.5</span></td><td class="t2">02:00 · 4 мин</td></tr>
-  <tr><td style="padding-left:24px">app-prod <span class="muted">10.10.4.0/24</span></td><td class="t2">212 · <span style="color:var(--magenta)">38 нов.</span></td></tr>
-  <tr><td style="padding-left:24px">db-prod <span class="muted">10.10.6.0/24</span></td><td class="t2">64 · <span style="color:var(--magenta)">3 нов.</span></td></tr>
+  <tr><td style="padding-left:24px">app-prod <span class="muted">10.10.4.0/24</span></td><td class="t2">212 · <span style="color:var(--magenta)">38 новых</span></td></tr>
+  <tr><td style="padding-left:24px">db-prod <span class="muted">10.10.6.0/24</span></td><td class="t2">64 · <span style="color:var(--magenta)">3 новых</span></td></tr>
   <tr><td style="padding-left:24px">mgmt <span class="muted">10.10.1.0/24</span></td><td class="t2">41</td></tr>
   <tr><td><span class="dot ok"></span><b style="font-weight:600">col-msk1-02</b> <span class="muted">· 10.10.9.5</span></td><td class="t2">02:00 · 2 мин</td></tr>
   <tr><td style="padding-left:24px">office <span class="muted">10.10.8.0/22</span></td><td class="t2">688</td></tr>
@@ -151,7 +151,7 @@ inner23 = top('Сбор данных / Площадки / <b>ЦОД-1 · Мос�
 <div class="hdr"><div class="path">Площадка · компания «Демо»</div>
  <h1>ЦОД-1 · Москва <span class="tag g">состояние: норма</span><span class="acts"><span class="btn">Переименовать</span><span class="btn">Установить коллектор…</span><span class="btn p">Обнаружить на площадке</span></span></h1>
  <div class="facts"><div><small>Адрес</small>Москва, ул. Электродная, 2</div><div><small>Ответственная группа</small>ИТ-инфраструктура</div><div><small>Коллекторы</small>2 · оба в сети</div><div><small>Сегменты</small>9 · 1 ждёт решения</div><div><small>Помещения / стойки</small>2 / 14</div><div><small>Хостов · систем</small>4 812 · 61</div></div>
- <div class="tabs"><span class="on">Сбор и сегменты</span><span>Помещения и стойки · 14</span><span>Системы · 61</span><span>История</span></div></div>
+ <div class="tabs"><span class="on">Коллекторы и сегменты</span><span>Помещения и стойки · 14</span><span>Системы · 61</span><span>История</span></div></div>
 <div class="body"><div class="content">
  <div class="card" style="overflow:hidden"><h3>Коллекторы → сегменты''' + mini(['Коллектор ▾', 'Учётные данные ▾', 'с новыми', 'Поиск: сеть, имя']) + '''</h3>
  <table><thead><tr><th>Коллектор / сегмент''' + SRT + '''</th><th>Сеть''' + SRT + '''</th><th>Устройств''' + SRT + '''</th><th>Не в учёте''' + SRT_ON + '''</th><th>Учётные данные</th><th>Обнаружение</th></tr></thead><tbody>
@@ -191,12 +191,12 @@ inner24 = top('Реестр / Системы / <b>1С:ERP</b>') + '''
  <div class="tabs"><span class="on">Обзор</span><span>Состав · 96</span><span>Изменения</span><span>Обращения · 3</span></div></div>
 <div class="body"><div class="content">
  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
-  <div class="tile"><small>Состояние</small><b style="color:#B7860F">Внимание</b><div class="t2" style="font-size:12px">5 хостов устарели · 2 без АВ</div></div>
+  <div class="tile"><small>Состояние</small><b style="color:#B7860F">Внимание</b><div class="t2" style="font-size:12px">5 хостов устарели · 2 без антивируса</div></div>
   <div class="tile"><small>Хостов</small><b>96</b><div class="t2" style="font-size:12px">91 ВМ · 5 физических</div></div>
-  <div class="tile"><small>Данные актуальны</small><b>88 %</b><div class="t2" style="font-size:12px">84 из 96</div></div>
+  <div class="tile"><small>Актуальность</small><b>88 %</b><div class="t2" style="font-size:12px">84 из 96</div></div>
   <div class="tile"><small>Тревоги · обращения</small><b>1 · 3</b><div class="t2" style="font-size:12px">инцидент INC-2231 открыт</div></div></div>
  <div class="card" style="overflow:hidden"><h3>Состав''' + mini(['Среда ▾', 'Состояние ▾', 'Площадка ▾', 'Метки ▾', 'только проблемы']) + '''</h3>
- <table><thead><tr><th>Компонент''' + SRT + '''</th><th style="text-align:right">Прод''' + SRT_ON + '''</th><th style="text-align:right">Тест</th><th style="text-align:right">Разр.</th><th>Состояние</th></tr></thead><tbody>
+ <table><thead><tr><th>Компонент''' + SRT + '''</th><th style="text-align:right">Прод''' + SRT_ON + '''</th><th style="text-align:right">Тест</th><th style="text-align:right">Разработка</th><th>Состояние</th></tr></thead><tbody>
   <tr><td><a>Сервер приложений 1С</a></td><td class="mono" style="text-align:right">24</td><td class="mono" style="text-align:right">8</td><td class="mono" style="text-align:right">2</td><td><span class="dot ba"></span>5 устарели</td></tr>
   <tr><td><a>СУБД (MS SQL, кластер)</a></td><td class="mono" style="text-align:right">4</td><td class="mono" style="text-align:right">2</td><td class="mono" style="text-align:right">1</td><td><span class="dot wa"></span>2 без антивируса</td></tr>
   <tr><td><a>Терминальные серверы</a></td><td class="mono" style="text-align:right">36</td><td class="mono" style="text-align:right">8</td><td class="mono" style="text-align:right">2</td><td><span class="dot ok"></span>норма</td></tr>
@@ -204,7 +204,7 @@ inner24 = top('Реестр / Системы / <b>1С:ERP</b>') + '''
  <div class="card"><h3>Требует внимания · 3''' + mini(['Причина ▾', 'Компонент ▾', 'Среда ▾']) + '''</h3><div class="ulist">
   <div><span class="dot ba"></span><a>msk1-app-0412</a>, <a>-0413</a>, <a>-0417</a> — данные устарели 2–4 дн <span class="muted">· Сервер приложений · прод</span></div>
   <div><span class="dot wa"></span><a>msk1-sql-21</a>, <a>-22</a> — нет антивируса <span class="muted">· СУБД · прод</span></div>
-  <div><span class="dot wa"></span>2 из 3 серверов приложений прода на одном гипервизоре esx01 <span class="muted">· риск размещения</span></div></div></div>
+  <div><span class="dot wa"></span>2 из 3 серверов приложений в среде прод на одном гипервизоре esx01 <span class="muted">· риск размещения</span></div></div></div>
 </div>
 <div class="side-r" style="width:380px">
  <div class="card"><h3>Зависимости</h3><table style="font-size:12.5px">
@@ -226,12 +226,12 @@ inner25 = top('Реестр / Системы / 1С:ERP / <b>msk1-app-0412</b>') 
 <div class="hdr"><div class="path">Хост</div>
  <h1>msk1-app-0412 <span class="tag m">данные устарели 4 дн</span><span class="tag g">в сети</span><span class="acts"><span class="btn">Создать обращение</span><span class="btn">Открыть на схеме</span><span class="btn">⋯</span><span class="btn p">Собрать сейчас</span></span></h1>
  <div class="facts" style="grid-template-columns:repeat(4,1fr)"><div><small>ОС</small>Windows Server 2022 21H2</div><div><small>IP</small>10.10.4.12 · corp.local</div><div><small>Ресурсы</small>ВМ VMware · 8 vCPU · 32 ГБ</div><div><small>Ответственная группа</small>Группа приложений</div></div>
- <div class="tabs"><span class="on">Обзор</span><span>ПО · 214</span><span>Пользователи</span><span>Сеть</span><span>Все разделы · 12</span><span>Мониторинг</span><span>История</span></div></div>
+ <div class="tabs"><span class="on">Обзор</span><span>ПО · 214</span><span>Пользователи</span><span>Сеть</span><span>Разделы профиля · 12</span><span>Мониторинг</span><span>История</span></div></div>
 <div class="body"><div class="content">
- <div class="card"><h3>Где он</h3><div style="padding:11px 14px;display:flex;flex-direction:column;gap:9px">
-  <div class="chain"><span class="muted" style="width:86px">Система</span><a>1С:ERP</a><i>›</i>прод<i>›</i><a>Сервер приложений 1С</a></div>
-  <div class="chain"><span class="muted" style="width:86px">Размещение</span><a>ЦОД-1</a><i>›</i>сегмент app-prod<i>›</i>ВМ на <a>esx01</a><i>›</i>стойка <a>A04</a></div>
-  <div class="chain"><span class="muted" style="width:86px">Сбор</span>агент TaktAgent <span style="color:var(--magenta)">нет связи 4 дн</span><i>·</i>обнаружение col-msk1-01 — сегодня 02:00</div></div></div>
+ <div class="card"><h3>Размещение</h3><div style="padding:11px 14px;display:flex;flex-direction:column;gap:9px">
+  <div class="chain"><span class="muted" style="width:140px">Система</span><a>1С:ERP</a><i>›</i>прод<i>›</i><a>Сервер приложений 1С</a></div>
+  <div class="chain"><span class="muted" style="width:140px">Площадка</span><a>ЦОД-1</a><i>›</i>сегмент app-prod<i>›</i>гипервизор <a>esx01</a><i>›</i>стойка <a>A04</a></div>
+  <div class="chain"><span class="muted" style="width:140px">Источники данных</span>агент <span style="color:var(--magenta)">нет связи 4 дн</span><i>·</i>коллектор col-msk1-01 — сегодня 02:00</div></div></div>
  <div class="card" style="display:flex;align-items:center;gap:10px;padding:9px 14px"><span class="dot ba"></span><span>Агент не на связи с 15.11, коллектор видит хост — вероятно, остановлена служба</span><span style="margin-left:auto" class="btn s p">Проверить по WinRM</span><span class="btn s">Переустановить агент</span></div>
  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
   <div class="card" style="overflow:hidden"><h3>ПО · 214<span class="r"><a>все →</a></span></h3><table style="font-size:12.5px"><tr><td>1С:Предприятие 8.3</td><td class="t2 mono" style="text-align:right">8.3.24.1342</td></tr><tr><td>Kaspersky Endpoint Security</td><td class="t2 mono" style="text-align:right">12.5.0.507</td></tr><tr><td>Microsoft SQL Server Native Client</td><td class="t2 mono" style="text-align:right">11.4.7462</td></tr><tr><td>7-Zip</td><td class="t2 mono" style="text-align:right">23.01</td></tr><tr><td>Microsoft Edge</td><td class="t2 mono" style="text-align:right">131.0.2903</td></tr><tr><td>Zabbix Agent 2</td><td class="t2 mono" style="text-align:right">6.4.12</td></tr></table></div>
@@ -239,7 +239,7 @@ inner25 = top('Реестр / Системы / 1С:ERP / <b>msk1-app-0412</b>') 
    <tr><td>Администраторы</td><td class="t2" style="white-space:normal">Administrator, CORP\\it-admins, <span style="color:var(--magenta)">svc-1c (новый)</span></td></tr>
    <tr><td>Удалённый рабочий стол</td><td class="t2">CORP\\1c-users</td></tr>
    <tr><td>Пользователи</td><td class="t2">CORP\\Domain Users</td></tr>
-   <tr><td>Локальные учётки</td><td class="t2">Administrator, svc-1c, Guest (откл.)</td></tr>
+   <tr><td>Локальные учётные записи</td><td class="t2">Administrator, svc-1c, Guest (отключена)</td></tr>
    <tr><td>Последний вход</td><td class="t2">CORP\\i.petrov · 03.12 09:14</td></tr></table></div></div>
  <div class="card" style="overflow:hidden"><h3>Сеть</h3><table style="font-size:12.5px"><thead><tr><th>Интерфейс</th><th>IP</th><th>MAC</th><th>Шлюз / DNS</th><th>Открытые порты</th></tr></thead>
   <tr><td>Ethernet0</td><td class="mono">10.10.4.12/24</td><td class="mono">00:50:56:8a:21:0c</td><td class="mono">10.10.4.1 · 10.10.1.10</td><td class="mono">135 445 1540 1541 3389 5985</td></tr></table></div>
@@ -250,7 +250,7 @@ inner25 = top('Реестр / Системы / 1С:ERP / <b>msk1-app-0412</b>') 
  <div class="card"><h3>Обращения · 1</h3><table style="font-size:12.5px"><tr><td style="text-align:left"><a>INC-2231</a> агент не на связи</td><td class="t2">в работе</td></tr></table></div>
  <div class="note"><b>Было 10 вкладок, стало 4.</b> «Данные» — 12 разделов, ПО, сеть, пользователи одним списком с фильтром; источники — в блоке «Где он»; обращения и история — в «Истории».</div>
 </div></div>'''
-calls25 = (co(214, 192, 0, 1, "<b>Где он</b> — одна цепочка: система, площадка, стойка, кто собирает."),
+calls25 = (co(214, 192, 0, 1, "<b>Размещение</b>: система, площадка, стойка, источники данных."),
            co(214, 150, 0, 2, "4 вкладки вместо 10: Обзор · Данные · Мониторинг · История."))
 page("25-karta-hosta-prostaya.html", "Хосты", inner25, calls25)
 
