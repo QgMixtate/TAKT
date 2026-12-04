@@ -17,7 +17,7 @@
 | 14-karta-gipervizora.png | Карточка хоста-гипервизора | C57 14 |
 | 15-karta-vm-i-sistemy.png | Карточка ВМ и состав системы | C57 15 |
 | 16-monitoring-hosta.png | Карточка хоста, вкладка «Мониторинг» | C55 16 |
-| 17-zdorove-infrastruktura.png | Состояние, ось «Инфраструктура», стойка по юнитам | C55 17 |
+| 17-sostoyanie-infrastruktura.png | Состояние, ось «Инфраструктура», стойка по юнитам | C55 17 |
 | 18-trevogi.png | Тревоги | C55 18 |
 | 19-admin-monitoring.png | Администрирование → Мониторинг | C55 19 |
 | 20-vhod-v-takt-ad.png, 21-vhod-v-takt-lokalnaya.png | Оргструктура: вход в ТАКТ (AD, локальная учётная запись) | №159 20–21 |
