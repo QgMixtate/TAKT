@@ -1,0 +1,42 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+.cb{display:inline-block;width:13px;height:13px;border:1.5px solid #AEB7C4;border-radius:3px;vertical-align:-2px;background:#fff}
+.cb.on{background:var(--blue);border-color:var(--blue);box-shadow:inset 0 0 0 2px #fff}
+.actbar{display:flex;align-items:center;gap:8px;background:#E6F1F8;border:1px solid #CFE2EF;border-radius:6px;padding:6px 10px;font-size:12.5px}
+.inp{border:1px solid var(--line);border-radius:6px;padding:7px 10px;background:#fff;color:var(--muted)}
+.lbl{font-size:11.5px;color:var(--muted);margin-bottom:3px}
+.pop{position:absolute;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(15,26,43,.16);padding:12px 14px;display:flex;flex-direction:column;gap:9px;z-index:4}
+.ico{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;background:var(--line-2);color:var(--text-2);font-size:10.5px;font-weight:600;margin-right:6px;vertical-align:-1px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.tile small{display:block;color:var(--muted);font-size:11.5px;margin-bottom:3px}.tile b{font-family:Manrope;font-size:19px}
+.chain{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}.chain i{font-style:normal;color:var(--muted)}
+.tip{position:absolute;background:var(--navy);color:#fff;border-radius:6px;padding:6px 9px;font-size:12px;z-index:4;box-shadow:0 4px 12px rgba(0,0,0,.2);display:flex;gap:5px;align-items:center}
+.tip .tag{font-size:11px;padding:1px 7px}
+.ulist{display:flex;flex-direction:column;gap:7px;padding:10px 14px;font-size:12.5px}
+</style></head><body><aside class="side"><div class="brand"><i>т</i>такт <small>каталог</small></div><div class="grp">РЕЕСТР</div><div class="nav">Состояние<b></b></div><div class="nav">Системы<b>486</b></div><div class="nav">Компоненты<b>3 912</b></div><div class="nav on">Хосты<b>1,02 млн</b></div><div class="nav">Схема сети<b></b></div><div class="nav">Сверка<b>214</b></div><div class="grp">СБОР ДАННЫХ</div><div class="nav">Площадки<b>6</b></div><div class="nav">Обнаружение<b>312</b></div><div class="nav">Источники<b></b></div><div class="nav">Автономный аудит<b></b></div><div class="grp">РАБОТА</div><div class="nav">Тревоги<b>7</b></div><div class="nav">Мои задачи<b>17</b></div><div class="nav">Обращения<b>96</b></div><div class="nav">Склад<b></b></div><div class="grp">АДМИНИСТРИРОВАНИЕ</div><div class="nav">Оргструктура<b></b></div><div class="nav">Мониторинг<b></b></div><div class="nav">Метки<b></b></div><div class="nav">Интеграции<b></b></div><div class="foot">Сбор идёт · 6 площадок</div></aside><div class="main"><div class="top"><div class="crumb">Реестр / Системы / 1С:ERP / <b>msk1-app-0412</b></div><div class="search">Поиск: система, компонент, хост, IP, ПО <kbd>Ctrl K</kbd></div><div class="ava">АИ</div></div>
+<div class="hdr"><div class="path">Хост</div>
+ <h1>msk1-app-0412 <span class="tag m">данные устарели 4 дн</span><span class="tag g">в сети</span><span class="acts"><span class="btn">Создать обращение</span><span class="btn">Открыть на схеме</span><span class="btn">⋯</span><span class="btn p">Собрать сейчас</span></span></h1>
+ <div class="facts" style="grid-template-columns:repeat(4,1fr)"><div><small>ОС</small>Windows Server 2022 21H2</div><div><small>IP</small>10.10.4.12 · corp.local</div><div><small>Ресурсы</small>ВМ VMware · 8 vCPU · 32 ГБ</div><div><small>Ответственная группа</small>Группа приложений</div></div>
+ <div class="tabs"><span class="on">Обзор</span><span>ПО · 214</span><span>Пользователи</span><span>Сеть</span><span>Разделы профиля · 12</span><span>Мониторинг</span><span>История</span></div></div>
+<div class="body"><div class="content">
+ <div class="card"><h3>Размещение</h3><div style="padding:11px 14px;display:flex;flex-direction:column;gap:9px">
+  <div class="chain"><span class="muted" style="width:140px">Система</span><a>1С:ERP</a><i>›</i>прод<i>›</i><a>Сервер приложений 1С</a></div>
+  <div class="chain"><span class="muted" style="width:140px">Площадка</span><a>ЦОД-1</a><i>›</i>сегмент app-prod<i>›</i>гипервизор <a>esx01</a><i>›</i>стойка <a>A04</a></div>
+  <div class="chain"><span class="muted" style="width:140px">Источники данных</span>агент <span style="color:var(--magenta)">нет связи 4 дн</span><i>·</i>коллектор col-msk1-01 — сегодня 02:00</div></div></div>
+ <div class="card" style="display:flex;align-items:center;gap:10px;padding:9px 14px"><span class="dot ba"></span><span>Агент не на связи с 15.11, коллектор видит хост — вероятно, остановлена служба</span><span style="margin-left:auto" class="btn s p">Проверить по WinRM</span><span class="btn s">Переустановить агент</span></div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+  <div class="card" style="overflow:hidden"><h3>ПО · 214<span class="r"><a>все →</a></span></h3><table style="font-size:12.5px"><tr><td>1С:Предприятие 8.3</td><td class="t2 mono" style="text-align:right">8.3.24.1342</td></tr><tr><td>Kaspersky Endpoint Security</td><td class="t2 mono" style="text-align:right">12.5.0.507</td></tr><tr><td>Microsoft SQL Server Native Client</td><td class="t2 mono" style="text-align:right">11.4.7462</td></tr><tr><td>7-Zip</td><td class="t2 mono" style="text-align:right">23.01</td></tr><tr><td>Microsoft Edge</td><td class="t2 mono" style="text-align:right">131.0.2903</td></tr><tr><td>Zabbix Agent 2</td><td class="t2 mono" style="text-align:right">6.4.12</td></tr></table></div>
+  <div class="card" style="overflow:hidden"><h3>Пользователи и группы<span class="r"><a>все →</a></span></h3><table style="font-size:12.5px">
+   <tr><td>Администраторы</td><td class="t2" style="white-space:normal">Administrator, CORP\it-admins, <span style="color:var(--magenta)">svc-1c (новый)</span></td></tr>
+   <tr><td>Удалённый рабочий стол</td><td class="t2">CORP\1c-users</td></tr>
+   <tr><td>Пользователи</td><td class="t2">CORP\Domain Users</td></tr>
+   <tr><td>Локальные учётные записи</td><td class="t2">Administrator, svc-1c, Guest (отключена)</td></tr>
+   <tr><td>Последний вход</td><td class="t2">CORP\i.petrov · 03.12 09:14</td></tr></table></div></div>
+ <div class="card" style="overflow:hidden"><h3>Сеть</h3><table style="font-size:12.5px"><thead><tr><th>Интерфейс</th><th>IP</th><th>MAC</th><th>Шлюз / DNS</th><th>Открытые порты</th></tr></thead>
+  <tr><td>Ethernet0</td><td class="mono">10.10.4.12/24</td><td class="mono">00:50:56:8a:21:0c</td><td class="mono">10.10.4.1 · 10.10.1.10</td><td class="mono">135 445 1540 1541 3389 5985</td></tr></table></div>
+</div>
+<div class="side-r" style="width:380px">
+ <div class="card"><h3>Последние изменения<span class="r" style="display:flex;gap:6px;align-items:center"><span class="chip" style="padding:2px 8px;font-size:11.5px">Вид ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Источник ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Период ▾</span></span></h3><table style="font-size:12.5px">
+  <tr><td class="t2" style="text-align:left">12.11</td><td>Установлено ПО 1С:Предприятие 8.3.24</td></tr><tr><td class="t2" style="text-align:left">10.11</td><td>Новый локальный администратор svc-1c</td></tr><tr><td class="t2" style="text-align:left">02.11</td><td>Перенесён в «Сервер приложений 1С»</td></tr></table></div>
+ <div class="card"><h3>Обращения · 1</h3><table style="font-size:12.5px"><tr><td style="text-align:left"><a>INC-2231</a> агент не на связи</td><td class="t2">в работе</td></tr></table></div>
+ 
+</div></div></div></body></html>

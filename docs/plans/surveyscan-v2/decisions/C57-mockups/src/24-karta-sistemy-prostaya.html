@@ -1,0 +1,46 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+.cb{display:inline-block;width:13px;height:13px;border:1.5px solid #AEB7C4;border-radius:3px;vertical-align:-2px;background:#fff}
+.cb.on{background:var(--blue);border-color:var(--blue);box-shadow:inset 0 0 0 2px #fff}
+.actbar{display:flex;align-items:center;gap:8px;background:#E6F1F8;border:1px solid #CFE2EF;border-radius:6px;padding:6px 10px;font-size:12.5px}
+.inp{border:1px solid var(--line);border-radius:6px;padding:7px 10px;background:#fff;color:var(--muted)}
+.lbl{font-size:11.5px;color:var(--muted);margin-bottom:3px}
+.pop{position:absolute;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(15,26,43,.16);padding:12px 14px;display:flex;flex-direction:column;gap:9px;z-index:4}
+.ico{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;background:var(--line-2);color:var(--text-2);font-size:10.5px;font-weight:600;margin-right:6px;vertical-align:-1px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.tile small{display:block;color:var(--muted);font-size:11.5px;margin-bottom:3px}.tile b{font-family:Manrope;font-size:19px}
+.chain{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}.chain i{font-style:normal;color:var(--muted)}
+.tip{position:absolute;background:var(--navy);color:#fff;border-radius:6px;padding:6px 9px;font-size:12px;z-index:4;box-shadow:0 4px 12px rgba(0,0,0,.2);display:flex;gap:5px;align-items:center}
+.tip .tag{font-size:11px;padding:1px 7px}
+.ulist{display:flex;flex-direction:column;gap:7px;padding:10px 14px;font-size:12.5px}
+</style></head><body><aside class="side"><div class="brand"><i>т</i>такт <small>каталог</small></div><div class="grp">РЕЕСТР</div><div class="nav">Состояние<b></b></div><div class="nav on">Системы<b>486</b></div><div class="nav">Компоненты<b>3 912</b></div><div class="nav">Хосты<b>1,02 млн</b></div><div class="nav">Схема сети<b></b></div><div class="nav">Сверка<b>214</b></div><div class="grp">СБОР ДАННЫХ</div><div class="nav">Площадки<b>6</b></div><div class="nav">Обнаружение<b>312</b></div><div class="nav">Источники<b></b></div><div class="nav">Автономный аудит<b></b></div><div class="grp">РАБОТА</div><div class="nav">Тревоги<b>7</b></div><div class="nav">Мои задачи<b>17</b></div><div class="nav">Обращения<b>96</b></div><div class="nav">Склад<b></b></div><div class="grp">АДМИНИСТРИРОВАНИЕ</div><div class="nav">Оргструктура<b></b></div><div class="nav">Мониторинг<b></b></div><div class="nav">Метки<b></b></div><div class="nav">Интеграции<b></b></div><div class="foot">Сбор идёт · 6 площадок</div></aside><div class="main"><div class="top"><div class="crumb">Реестр / Системы / <b>1С:ERP</b></div><div class="search">Поиск: система, компонент, хост, IP, ПО <kbd>Ctrl K</kbd></div><div class="ava">АИ</div></div>
+<div class="hdr"><div class="path">Система · направление «Финансы»</div>
+ <h1>1С:ERP <span class="tag m">критичность высокая</span><span class="tag y">состояние: внимание</span><span class="tag">метки · 3</span><span class="acts"><span class="btn">Создать обращение</span><span class="btn">⋯</span><span class="btn p">Собрать по системе</span></span></h1>
+ <div class="facts" style="grid-template-columns:repeat(4,1fr)"><div><small>Владелец</small>Финансовый департамент — И. Петрова</div><div><small>Ответственная группа</small>Группа приложений</div><div><small>Площадки</small>ЦОД-1, ЦОД-2</div><div><small>Окно обслуживания</small>вс 02:00–06:00</div></div>
+ <div class="tabs"><span class="on">Обзор</span><span>Состав · 96</span><span>Изменения</span><span>Обращения · 3</span></div></div>
+<div class="body"><div class="content">
+ <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+  <div class="tile"><small>Состояние</small><b style="color:#B7860F">Внимание</b><div class="t2" style="font-size:12px">5 хостов устарели · 2 без антивируса</div></div>
+  <div class="tile"><small>Хостов</small><b>96</b><div class="t2" style="font-size:12px">91 ВМ · 5 физических</div></div>
+  <div class="tile"><small>Актуальность</small><b>88 %</b><div class="t2" style="font-size:12px">84 из 96</div></div>
+  <div class="tile"><small>Тревоги · обращения</small><b>1 · 3</b><div class="t2" style="font-size:12px">инцидент INC-2231 открыт</div></div></div>
+ <div class="card" style="overflow:hidden"><h3>Состав<span class="r" style="display:flex;gap:6px;align-items:center"><span class="chip" style="padding:2px 8px;font-size:11.5px">Среда ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Состояние ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Площадка ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Метки ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">только проблемы</span></span></h3>
+ <table><thead><tr><th>Компонент <span style="color:#B8C0CC;font-size:10px">⇅</span></th><th style="text-align:right">Прод <span style="color:var(--magenta);font-size:10px">▼</span></th><th style="text-align:right">Тест</th><th style="text-align:right">Разработка</th><th>Состояние</th></tr></thead><tbody>
+  <tr><td><a>Сервер приложений 1С</a></td><td class="mono" style="text-align:right">24</td><td class="mono" style="text-align:right">8</td><td class="mono" style="text-align:right">2</td><td><span class="dot ba"></span>5 устарели</td></tr>
+  <tr><td><a>СУБД (MS SQL, кластер)</a></td><td class="mono" style="text-align:right">4</td><td class="mono" style="text-align:right">2</td><td class="mono" style="text-align:right">1</td><td><span class="dot wa"></span>2 без антивируса</td></tr>
+  <tr><td><a>Терминальные серверы</a></td><td class="mono" style="text-align:right">36</td><td class="mono" style="text-align:right">8</td><td class="mono" style="text-align:right">2</td><td><span class="dot ok"></span>норма</td></tr>
+  <tr><td class="muted" colspan="5">ещё 3 компонента — все в норме</td></tr></tbody></table></div>
+ <div class="card"><h3>Требует внимания · 3<span class="r" style="display:flex;gap:6px;align-items:center"><span class="chip" style="padding:2px 8px;font-size:11.5px">Причина ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Компонент ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Среда ▾</span></span></h3><div class="ulist">
+  <div><span class="dot ba"></span><a>msk1-app-0412</a>, <a>-0413</a>, <a>-0417</a> — данные устарели 2–4 дн <span class="muted">· Сервер приложений · прод</span></div>
+  <div><span class="dot wa"></span><a>msk1-sql-21</a>, <a>-22</a> — нет антивируса <span class="muted">· СУБД · прод</span></div>
+  <div><span class="dot wa"></span>2 из 3 серверов приложений в среде прод на одном гипервизоре esx01 <span class="muted">· риск размещения</span></div></div></div>
+</div>
+<div class="side-r" style="width:380px">
+ <div class="card"><h3>Зависимости</h3><table style="font-size:12.5px">
+  <tr><td class="t2" style="text-align:left">Зависит от</td><td><a>Active Directory</a> <span class="dot ok"></span> · <a>Почта</a> <span class="dot ok"></span> · <a>Резервное копирование</a> <span class="dot ba"></span></td></tr>
+  <tr><td class="t2" style="text-align:left">От неё зависят</td><td><a>Казначейство</a> · <a>Документооборот</a></td></tr></table></div>
+ <div class="card"><h3>Последние изменения<span class="r"><a>все →</a></span></h3><table style="font-size:12.5px">
+  <tr><td class="t2" style="text-align:left">18.11</td><td>Установлено ПО Kaspersky Endpoint 12.6 · 0420</td></tr>
+  <tr><td class="t2" style="text-align:left">18.11</td><td>Новый хост в компоненте · 0424</td></tr>
+  <tr><td class="t2" style="text-align:left">17.11</td><td>Обновление ОС KB5044284 · 22 хоста</td></tr></table></div>
+ 
+</div></div><div class="tip" style="left:640px;top:112px">Метки: <span class="tag b">КИИ</span><span class="tag">ПДн</span><span class="tag">финансы</span></div></div></body></html>
