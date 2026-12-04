@@ -40,6 +40,22 @@ EXTRA = '''<style>
 .ulist{display:flex;flex-direction:column;gap:7px;padding:10px 14px;font-size:12.5px}
 </style>'''
 
+SRT = ' <span style="color:#B8C0CC;font-size:10px">⇅</span>'
+SRT_ON = ' <span style="color:var(--magenta);font-size:10px">▼</span>'
+
+def fbar(view, chips, search, extra="", save=True):
+    """Общий шаблон «панель фильтров»: представление · чипы · + Фильтр · поиск · сохранить."""
+    h = f'<div style="display:flex;flex-direction:column;gap:7px"><div class="toolbar"><span class="sel-in">Представление: {view} ▾</span>'
+    h += f'<span class="inp" style="flex:1">{search}</span>{extra}'
+    if save:
+        h += '<span class="btn s">Сохранить</span>'
+    h += '</div><div class="toolbar">' + "".join(f'<span class="chip">{c} ×</span>' for c in chips)
+    return h + '<span class="chip d">+ Фильтр</span><span class="muted" style="font-size:12px;margin-left:4px">Сбросить</span></div></div>'
+
+def mini(chips):
+    """Компактная панель фильтров в шапке блока карточки."""
+    return '<span class="r" style="display:flex;gap:6px;align-items:center">' + "".join(f'<span class="chip{" d" if c.startswith("+") else ""}" style="padding:2px 8px;font-size:11.5px">{c}</span>' for c in chips) + '</span>'
+
 def page(name, active, inner, calls=()):
     calls = legend(calls) if calls else ""
     (D / name).write_text(f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">{EXTRA}</head><body>{side(active)}<div class="main">{inner}</div>{calls}</body></html>')
@@ -72,9 +88,9 @@ inner22 = top('Сбор данных / <b>Обнаружение</b>') + '''
   <div style="flex:1"><div class="lbl">Учётные данные</div><div class="inp" style="color:var(--text)">из сегмента: 2 ▾</div></div>
   <div style="padding-bottom:8px;white-space:nowrap"><span class="cb on"></span> собрать подробно</div>
   <span class="btn p">Сканировать сейчас</span></div>
- <div class="toolbar"><span class="sel-in">Не в учёте ▾</span><span class="chip">Площадка: ЦОД-1 ×</span><span class="chip">Тип: сервер ×</span><span class="chip d">+ Фильтр</span><span class="inp" style="margin-left:auto;width:260px">Фильтр: адрес, имя, ОС</span><span class="sel-in">Группировать: сегмент ▾</span></div>
+ ''' + fbar('Не в учёте', ['Площадка: ЦОД-1', 'Тип: сервер', 'Впервые: 7 дн'], 'Поиск: адрес, имя, ОС, порт', '<span class="sel-in">Группировать: сегмент ▾</span>') + '''
  <div class="actbar"><span class="cb on"></span><b>Выбрано 4</b><span class="muted">· все 312 по фильтру</span><span style="margin-left:12px" class="btn s p">Взять в учёт</span><span class="btn s" style="border-color:var(--blue);color:var(--blue)">Привязать к системе…</span><span class="btn s">Собрать подробно</span><span class="btn s">Установить агент…</span><span class="btn s">Не учитывать</span></div>
- <div class="card" style="overflow:hidden"><table><thead><tr><th style="width:30px"></th><th>Адрес</th><th>Имя</th><th>ОС / устройство</th><th>Открытые порты</th><th>Сегмент</th><th>Впервые</th><th>Учёт</th></tr></thead><tbody>''' + dt + '''</tbody></table>
+ <div class="card" style="overflow:hidden"><table><thead><tr><th style="width:30px"></th><th>Адрес''' + SRT + '''</th><th>Имя''' + SRT + '''</th><th>ОС / устройство''' + SRT + '''</th><th>Открытые порты</th><th>Сегмент''' + SRT + '''</th><th>Впервые''' + SRT_ON + '''</th><th>Учёт''' + SRT + '''</th></tr></thead><tbody>''' + dt + '''</tbody></table>
  <div class="t2" style="padding:8px 12px;font-size:12px">Показаны 10 из 312 · 100 на странице ▾ · <a>дальше →</a></div></div>
 </div>
 <div class="side-r">
@@ -96,7 +112,7 @@ inner22 = top('Сбор данных / <b>Обнаружение</b>') + '''
  <div class="note"><b>Откуда сегменты.</b> Коллектор сам сообщает свои сети (интерфейсы, маршруты, соседи ARP); центр заводит их сегментами площадки. Отсечено автоматически: docker0 172.17.0.0/16, loopback, сети шире /22. Сети за маршрутизатором — только после «Включить».</div>
  <div class="card"><h3>Учётные данные сегмента app-prod</h3><table style="font-size:12.5px"><tr><td>SSH · svc-scan-lin</td><td class="t2">Linux</td></tr><tr><td>WinRM · CORP\\svc-scan</td><td class="t2">Windows</td></tr><tr><td colspan="2" class="t2" style="text-align:left">Этот коллектор, эти сети, эти права · <a>Изменить</a></td></tr></table></div>
 </div></div>
-<div class="pop" style="left:560px;top:300px;width:340px">
+<div class="pop" style="left:580px;top:332px;width:340px">
  <b style="font-size:13.5px">Привязать 4 устройства</b>
  <div><div class="lbl">Система</div><div class="inp" style="color:var(--text)">1С:ERP ▾</div></div>
  <div style="display:flex;gap:8px"><div style="flex:1"><div class="lbl">Среда</div><div class="inp" style="color:var(--text)">прод ▾</div></div><div style="flex:1.6"><div class="lbl">Компонент</div><div class="inp" style="color:var(--text)">Сервер приложений 1С ▾</div></div></div>
@@ -104,7 +120,7 @@ inner22 = top('Сбор данных / <b>Обнаружение</b>') + '''
  <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn s">Отмена</span><span class="btn s p">Привязать</span></div></div>'''
 calls22 = (co(214, 140, 0, 1, "Одна форма: <b>адрес, диапазон или подсеть</b>; коллектор выбирается по сегменту сам; вне сегментов — нельзя (C58, реш. 3)."),
            co(1436, 64, 0, 2, "<b>Обнаружить всё</b> — каждый коллектор сканирует свои сегменты; расписание рядом."),
-           co(218, 268, 0, 3, "Групповые действия — на выбранные или <b>все по фильтру</b>; «Привязать» сразу берёт в учёт."),
+           co(218, 302, 0, 3, "Групповые действия — на выбранные или <b>все по фильтру</b>; «Привязать» сразу берёт в учёт."),
            co(1203, 112, 0, 4, "Сегменты строятся вокруг коллекторов; сети за маршрутизатором — после «Включить»."))
 page("22-obnaruzhenie.html", "Обнаружение", inner22, calls22)
 
@@ -123,8 +139,9 @@ inner23 = top('Сбор данных / Площадки / <b>ЦОД-1 · Мос�
 <div class="body">
 <div style="width:250px;background:#fff;border-right:1px solid var(--line);flex:none;display:flex;flex-direction:column">
  <div style="padding:12px 14px;display:flex;gap:8px;align-items:center"><b style="font-size:14px">Площадки · 6</b><span class="btn s p" style="margin-left:auto">+ Площадка</span></div>
- <div style="padding:0 14px 10px"><div class="inp">Фильтр площадок</div></div>
- <table style="font-size:12.5px"><thead><tr><th>Площадка</th><th style="text-align:right">Хостов</th></tr></thead><tbody>''' + sl + '''</tbody></table>
+ <div style="padding:0 14px 6px"><div class="inp">Поиск: площадка, код, адрес</div></div>
+ <div style="padding:0 14px 10px;display:flex;gap:5px;flex-wrap:wrap"><span class="chip" style="padding:2px 8px;font-size:11.5px">Состояние ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Ответственный ▾</span><span class="chip d" style="padding:2px 8px;font-size:11.5px">без коллектора</span></div>
+ <table style="font-size:12.5px"><thead><tr><th>Площадка''' + SRT + '''</th><th style="text-align:right">Хостов''' + SRT_ON + '''</th></tr></thead><tbody>''' + sl + '''</tbody></table>
  <div class="note" style="margin:12px 14px">Площадка без коллектора не обнаруживает сети сама. <a>Установить коллектор…</a></div>
 </div>
 <div style="flex:1;display:flex;flex-direction:column;min-width:0">
@@ -133,8 +150,8 @@ inner23 = top('Сбор данных / Площадки / <b>ЦОД-1 · Мос�
  <div class="facts"><div><small>Адрес</small>Москва, ул. Электродная, 2</div><div><small>Ответственная группа</small>ИТ-инфраструктура</div><div><small>Коллекторы</small>2 · оба в сети</div><div><small>Сегменты</small>9 · 1 ждёт решения</div><div><small>Помещения / стойки</small>2 / 14</div><div><small>Хостов · систем</small>4 812 · 61</div></div>
  <div class="tabs"><span class="on">Сбор и сегменты</span><span>Помещения и стойки · 14</span><span>Системы · 61</span><span>История</span></div></div>
 <div class="body"><div class="content">
- <div class="card" style="overflow:hidden"><h3>Коллекторы → сегменты<span class="r">сети сообщает коллектор · обновлено 4 мин назад</span></h3>
- <table><thead><tr><th>Коллектор / сегмент</th><th>Сеть</th><th>Устройств</th><th>Не в учёте</th><th>Учётные данные</th><th>Обнаружение</th></tr></thead><tbody>
+ <div class="card" style="overflow:hidden"><h3>Коллекторы → сегменты''' + mini(['Коллектор ▾', 'Учётные данные ▾', 'с новыми', 'Поиск: сеть, имя']) + '''</h3>
+ <table><thead><tr><th>Коллектор / сегмент''' + SRT + '''</th><th>Сеть''' + SRT + '''</th><th>Устройств''' + SRT + '''</th><th>Не в учёте''' + SRT_ON + '''</th><th>Учётные данные</th><th>Обнаружение</th></tr></thead><tbody>
   <tr class="grp"><td>▾ <span class="dot ok"></span>col-msk1-01 <span>· 10.10.0.5 · Astra 1.7</span></td><td></td><td class="mono">317</td><td class="mono" style="color:var(--magenta)">41</td><td style="font-weight:400">3</td><td style="font-weight:400"><a>Сканировать</a></td></tr>
   <tr><td style="padding-left:30px">app-prod</td><td class="mono">10.10.4.0/24</td><td class="mono">212</td><td class="mono" style="color:var(--magenta)">38</td><td>SSH, WinRM</td><td class="t2">02:00</td></tr>
   <tr><td style="padding-left:30px">db-prod</td><td class="mono">10.10.6.0/24</td><td class="mono">64</td><td class="mono" style="color:var(--magenta)">3</td><td>SSH</td><td class="t2">02:00</td></tr>
@@ -184,13 +201,13 @@ inner24 = top('Реестр / Системы / <b>1С:ERP</b>') + '''
   <div class="tile"><small>Хостов</small><b>96</b><div class="t2" style="font-size:12px">91 ВМ · 5 физических</div></div>
   <div class="tile"><small>Данные актуальны</small><b>88 %</b><div class="t2" style="font-size:12px">84 из 96</div></div>
   <div class="tile"><small>Тревоги · обращения</small><b>1 · 3</b><div class="t2" style="font-size:12px">инцидент INC-2231 открыт</div></div></div>
- <div class="card" style="overflow:hidden"><h3>Состав<span class="r">среда → компонент · <a>весь состав →</a></span></h3>
- <table><thead><tr><th>Компонент</th><th style="text-align:right">Прод</th><th style="text-align:right">Тест</th><th style="text-align:right">Разр.</th><th>Состояние</th></tr></thead><tbody>
+ <div class="card" style="overflow:hidden"><h3>Состав''' + mini(['Среда ▾', 'Состояние ▾', 'Площадка ▾', 'Метки ▾', 'только проблемы']) + '''</h3>
+ <table><thead><tr><th>Компонент''' + SRT + '''</th><th style="text-align:right">Прод''' + SRT_ON + '''</th><th style="text-align:right">Тест</th><th style="text-align:right">Разр.</th><th>Состояние</th></tr></thead><tbody>
   <tr><td><a>Сервер приложений 1С</a></td><td class="mono" style="text-align:right">24</td><td class="mono" style="text-align:right">8</td><td class="mono" style="text-align:right">2</td><td><span class="dot ba"></span>5 устарели</td></tr>
   <tr><td><a>СУБД (MS SQL, кластер)</a></td><td class="mono" style="text-align:right">4</td><td class="mono" style="text-align:right">2</td><td class="mono" style="text-align:right">1</td><td><span class="dot wa"></span>2 без антивируса</td></tr>
   <tr><td><a>Терминальные серверы</a></td><td class="mono" style="text-align:right">36</td><td class="mono" style="text-align:right">8</td><td class="mono" style="text-align:right">2</td><td><span class="dot ok"></span>норма</td></tr>
   <tr><td class="muted" colspan="5">ещё 3 компонента — все в норме</td></tr></tbody></table></div>
- <div class="card"><h3>Требует внимания · 3<span class="r"><a>все →</a></span></h3><div class="ulist">
+ <div class="card"><h3>Требует внимания · 3''' + mini(['Причина ▾', 'Компонент ▾', 'Среда ▾']) + '''</h3><div class="ulist">
   <div><span class="dot ba"></span><a>msk1-app-0412</a>, <a>-0413</a>, <a>-0417</a> — данные устарели 2–4 дн <span class="muted">· Сервер приложений · прод</span></div>
   <div><span class="dot wa"></span><a>msk1-sql-21</a>, <a>-22</a> — нет антивируса <span class="muted">· СУБД · прод</span></div>
   <div><span class="dot wa"></span>2 из 3 серверов приложений прода на одном гипервизоре esx01 <span class="muted">· риск размещения</span></div></div></div>
@@ -231,7 +248,7 @@ inner25 = top('Реестр / Системы / 1С:ERP / <b>msk1-app-0412</b>') 
 <div class="side-r" style="width:380px">
  <div class="card"><h3>Коротко о данных<span class="r"><a>все разделы →</a></span></h3><table style="font-size:12.5px">
   <tr><td style="text-align:left">ПО</td><td>214 · 1С 8.3.24</td></tr><tr><td style="text-align:left">Средства защиты</td><td>Kaspersky 12.5</td></tr><tr><td style="text-align:left">Локальные админы</td><td>3 · <span style="color:var(--magenta)">новый svc-1c</span></td></tr><tr><td style="text-align:left">Отклонения от эталона</td><td><span style="color:var(--magenta)">1 · версия 1С</span></td></tr></table></div>
- <div class="card"><h3>Последние изменения<span class="r"><a>история →</a></span></h3><table style="font-size:12.5px">
+ <div class="card"><h3>Последние изменения''' + mini(['Вид ▾', 'Источник ▾', 'Период ▾']) + '''</h3><table style="font-size:12.5px">
   <tr><td class="t2" style="text-align:left">12.11</td><td>Установлено ПО 1С:Предприятие 8.3.24</td></tr><tr><td class="t2" style="text-align:left">10.11</td><td>Новый локальный администратор svc-1c</td></tr><tr><td class="t2" style="text-align:left">02.11</td><td>Перенесён в «Сервер приложений 1С»</td></tr></table></div>
  <div class="card"><h3>Обращения · 1</h3><table style="font-size:12.5px"><tr><td style="text-align:left"><a>INC-2231</a> агент не на связи</td><td class="t2">в работе</td></tr></table></div>
  <div class="note"><b>Было 10 вкладок, стало 4.</b> «Данные» — 12 разделов, ПО, сеть, пользователи одним списком с фильтром; источники — в блоке «Где он»; обращения и история — в «Истории».</div>
@@ -239,3 +256,54 @@ inner25 = top('Реестр / Системы / 1С:ERP / <b>msk1-app-0412</b>') 
 calls25 = (co(214, 192, 0, 1, "<b>Где он</b> — одна цепочка: система, площадка, стойка, кто собирает."),
            co(214, 150, 0, 2, "4 вкладки вместо 10: Обзор · Данные · Мониторинг · История."))
 page("25-karta-hosta-prostaya.html", "Хосты", inner25, calls25)
+
+# 26 — общий шаблон «панель фильтров» (решение пользователя 04.12: фильтрация везде, по максимуму)
+rows = [("msk1-app-0412", "10.10.4.12", "1С:ERP › прод › Сервер приложений", "ЦОД-1 · app-prod", "Windows Server 2022", "ba", "устарели 4 дн", "агент, коллектор", "Группа приложений"),
+        ("msk1-app-0413", "10.10.4.13", "1С:ERP › прод › Сервер приложений", "ЦОД-1 · app-prod", "Windows Server 2022", "ok", "актуальны", "агент", "Группа приложений"),
+        ("msk1-sql-21", "10.10.6.21", "1С:ERP › прод › СУБД", "ЦОД-1 · db-prod", "Windows Server 2019", "wa", "актуальны", "агент", "Группа СУБД"),
+        ("msk1-sql-22", "10.10.6.22", "1С:ERP › прод › СУБД", "ЦОД-1 · db-prod", "Windows Server 2019", "wa", "актуальны", "агент", "Группа СУБД"),
+        ("msk1-app-t02", "10.10.14.2", "1С:ERP › тест › Сервер приложений", "ЦОД-1 · app-test", "Windows Server 2022", "ba", "устарели 2 дн", "коллектор", "Группа приложений"),
+        ("pg-bill-01", "10.10.6.31", "Биллинг › прод › СУБД", "ЦОД-1 · db-prod", "Astra Linux 1.7", "ok", "актуальны", "агент", "Группа СУБД")]
+rt = "".join(f'<tr><td><span class="cb"></span></td><td><b style="font-weight:500">{a}</b></td><td class="mono">{b}</td><td class="t2">{c}</td><td class="t2">{d}</td><td>{e}</td><td><span class="dot {f}"></span>{g}</td><td class="t2">{h}</td><td class="t2">{i}</td></tr>' for a,b,c,d,e,f,g,h,i in rows)
+groups = [("Где", ["Площадка", "Коллектор", "Сегмент", "Помещение / стойка", "Гипервизор / кластер"]),
+          ("Что", ["Система", "Среда", "Компонент", "Тип устройства", "ОС и версия", "ПО и версия"]),
+          ("Состояние", ["Состояние (цвет)", "Актуальность данных", "В сети / не в сети", "Тревоги", "Отклонение от эталона"]),
+          ("Кто и как", ["Ответственная группа", "Владелец", "Источник данных", "Метки", "Учёт: в учёте / нет"]),
+          ("Даты", ["Впервые обнаружен", "Последний сбор", "Последнее изменение"])]
+gh = "".join(f'<div style="display:flex;flex-direction:column;gap:5px"><div class="lbl" style="font-weight:600;color:var(--text-2)">{g}</div>' + "".join(f'<div style="font-size:12.5px{";color:var(--blue);font-weight:600" if it=="ОС и версия" else ""}">{it}{" ›" if it=="ОС и версия" else ""}</div>' for it in its) + '</div>' for g, its in groups)
+vals = [("on", "Windows Server 2022", "412 806"), ("on", "Windows Server 2019", "201 334"), ("", "Astra Linux 1.7", "96 120"), ("", "RED OS 7.3", "41 008"), ("", "Ubuntu 22.04", "18 772"), ("", "VMware ESXi 8.0", "312")]
+vh = "".join(f'<div style="display:flex;gap:7px;font-size:12.5px"><span class="cb {c}"></span>{n}<span class="muted mono" style="margin-left:auto">{k}</span></div>' for c,n,k in vals)
+inner26 = top('Реестр / <b>Хосты</b>') + '''
+<div class="kpis"><div class="kpi"><b>1,02 млн</b>хостов</div><div class="kpi m on"><b>614 140</b>по фильтру</div><div class="kpi m"><b>8 412</b>устарели</div><div class="kpi"><b>23 880</b>вне систем</div></div>
+<div class="body"><div class="content">
+ ''' + fbar('Windows прод ЦОД-1 (моё)', ['Площадка: ЦОД-1', 'Среда: прод', 'ОС: Windows Server 2022, 2019', 'Последний сбор: > 24 ч'], 'Поиск: имя, IP, MAC, ПО, серийный', '<span class="sel-in">Группировать: система ▾</span><span class="btn s">Колонки</span>') + '''
+ <div class="card" style="overflow:hidden"><table><thead><tr><th style="width:30px"><span class="cb"></span></th><th>Хост''' + SRT + '''</th><th>IP''' + SRT + '''</th><th>Система › среда › компонент''' + SRT + '''</th><th>Площадка · сегмент''' + SRT + '''</th><th>ОС''' + SRT + '''</th><th>Актуальность''' + SRT_ON + ''' <span class="muted" style="font-size:10px">1</span></th><th>Источник''' + SRT + '''</th><th>Ответственный''' + SRT + '''</th></tr></thead><tbody>''' + rt + '''</tbody></table>
+ <div class="t2" style="padding:8px 12px;font-size:12px">Сортировка: актуальность ▼, затем имя (Shift+щелчок — вторая колонка) · 100 на странице ▾ · <a>дальше →</a> · <a>Выгрузить по фильтру (CSV)</a></div></div>
+</div>
+<div class="side-r" style="width:330px">
+ <b style="font-size:14px">Представления</b>
+ <table style="font-size:12.5px"><tbody>
+  <tr class="grp"><td>Мои</td><td></td></tr>
+  <tr class="sel"><td>Windows прод ЦОД-1</td><td class="t2">614 140</td></tr>
+  <tr><td>Устарели > 3 дн, мои группы</td><td class="t2">1 204</td></tr>
+  <tr class="grp"><td>Общие (команда)</td><td></td></tr>
+  <tr><td>Без антивируса · прод</td><td class="t2">2 311</td></tr>
+  <tr><td>Новые за неделю, не в учёте</td><td class="t2">312</td></tr>
+  <tr><td>Вне систем</td><td class="t2">23 880</td></tr></tbody></table>
+ <div class="note"><b>Один шаблон на все списки</b> — Обнаружение, Площадки, Системы, Хосты, Тревоги, Обращения, блоки карточек:
+ представление ▾ · чипы активных фильтров · «+ Фильтр» по всем значимым полям · поиск · сортировка по любой колонке (по
+ серверу, на 1 млн) · группировка · «Сохранить» (моё / общее для команды) · ссылка с фильтром копируется. В блоках карточек —
+ компактный вариант (чипы в шапке блока).</div>
+</div></div>
+<div class="pop" style="left:640px;top:172px;width:620px;flex-direction:row;gap:0;padding:0">
+ <div style="flex:1.4;padding:12px 14px;border-right:1px solid var(--line-2);display:flex;flex-direction:column;gap:10px">
+  <div class="inp">Найти поле…</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 14px">''' + gh + '''</div></div>
+ <div style="flex:1;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+  <b style="font-size:13px">ОС и версия</b><div class="inp">Поиск значения</div>''' + vh + '''
+  <div class="t2" style="font-size:11.5px">Счётчики — с учётом остальных фильтров</div>
+  <div style="display:flex;gap:6px;justify-content:flex-end"><span class="btn s">Не равно</span><span class="btn s p">Применить</span></div></div></div>'''
+calls26 = (co(214, 118, 0, 1, "<b>Представление</b>: сохранённый набор фильтров, сортировки и колонок — моё или общее."),
+           co(896, 130, 0, 2, "<b>+ Фильтр</b> — все значимые поля по группам; значения со счётчиками, «равно / не равно»."),
+           co(214, 196, 0, 3, "Сортировка по любой колонке на сервере; Shift — вторая колонка."))
+page("26-panel-filtrov.html", "Хосты", inner26, calls26)
