@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -420,5 +421,62 @@ func TestSegmentCommands(t *testing.T) {
 	}
 	if code, _, _ = invoke(context.Background(), "segment", "accept", "--context-file", path, "--id", "bad", "--revision", "1"); code != 2 {
 		t.Fatal("invalid proposal id must be an argument error", code)
+	}
+}
+
+// C58.03: «Сканировать сейчас», «Обнаружить всё», ход обнаружений, расписание площадки.
+func TestDiscoveryCommands(t *testing.T) {
+	site, collector := identifier.New(), identifier.New()
+	var bodies []map[string]any
+	var runsQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var b map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&b)
+		}
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/v1/discovery/scan":
+			bodies = append(bodies, b)
+			w.WriteHeader(202)
+			_, _ = w.Write([]byte(`{"run_id":"r","network_id":"n","network_name":"eth0","collector_id":"c","cidr":"10.0.0.0/24","range_from":"10.0.0.10","range_to":"10.0.0.20","addresses":11,"state":"queued"}`))
+		case r.Method == "POST" && r.URL.Path == "/api/v1/discovery/scan-all":
+			bodies = append(bodies, b)
+			w.WriteHeader(202)
+			_, _ = w.Write([]byte(`{"segments":3,"queued":2,"busy":1,"run_ids":["a","b"]}`))
+		case r.Method == "GET" && r.URL.Path == "/api/v1/discovery/runs":
+			runsQuery = r.URL.Query()
+			_, _ = w.Write([]byte(`{"items":[{"run_id":"r","cidr":"10.0.0.0/24","range_from":"10.0.0.10","range_to":"10.0.0.20","site_name":"Москва","trigger":"scan","state":"queued","requested_at":"t","found":null,"new_hosts":null,"missing":null}],"total":1}`))
+		case r.Method == "PUT" && r.URL.Path == "/api/v1/discovery/site-schedules/"+site:
+			bodies = append(bodies, b)
+			_, _ = w.Write([]byte(`{"site_id":"` + site + `","site_name":"Москва","schedule_minutes":null,"active":false,"segments":2,"revision":"2"}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "context.json")
+	if e := writeNew(path, profile{Version: 1, Server: server.URL, DevHTTP: true, Tenant: identifier.New(), User: identifier.New(), Cookie: "surveyscan_session=s", CSRF: "csrf", Expires: time.Now().Add(time.Hour)}); e != nil {
+		t.Fatal(e)
+	}
+	code, out, _ := invoke(context.Background(), "discovery", "scan", "--context-file", path, "--target", "10.0.0.10-20", "--probes", "tcp,icmp", "--output", "table")
+	if code != 0 || !strings.Contains(out, "10.0.0.20") || bodies[0]["target"] != "10.0.0.10-20" || len(bodies[0]["probes"].([]any)) != 2 {
+		t.Fatal("scan", code, out, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "discovery", "scan-all", "--context-file", path, "--site", site); code != 0 || bodies[1]["site_id"] != site {
+		t.Fatal("scan-all", code, bodies)
+	}
+	code, out, _ = invoke(context.Background(), "discovery", "runs", "--context-file", path, "--collector", collector, "--output", "table")
+	if code != 0 || runsQuery.Get("state") != "" || runsQuery.Get("collector") != collector || !strings.Contains(out, "10.0.0.10-10.0.0.20") {
+		t.Fatal("runs without explicit state", code, out, runsQuery)
+	}
+	if code, _, _ = invoke(context.Background(), "discovery", "runs", "--context-file", path, "--state", "open"); code != 0 || runsQuery.Get("state") != "open" {
+		t.Fatal("runs open", code, runsQuery)
+	}
+	if code, _, _ = invoke(context.Background(), "discovery", "schedule", "--context-file", path, "--site", site, "--revision", "1", "--minutes", "off"); code != 0 || bodies[2]["schedule_minutes"] != nil || bodies[2]["revision"] != "1" {
+		t.Fatal("schedule off", code, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "discovery", "schedule", "--context-file", path, "--site", site, "--revision", "1", "--minutes", "hourly"); code != 2 {
+		t.Fatal("bad minutes must be an argument error", code)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -259,14 +260,14 @@ func read(path string) (profile, error) {
 }
 func execute(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json", "site list --context-file PRIVATE [--q TEXT --has collectors|agents|assets|networks|infra_objects|empty|deletable --sort name|fallback|collectors|agents|assets|networks|infra_objects --order asc|desc --limit 1..500]", "site create --context-file PRIVATE --name NAME --fallback TEAM_SUBJECT_UUID", "site rename --context-file PRIVATE --id SITE_UUID --revision REV --name NAME [--fallback TEAM_SUBJECT_UUID]", "site delete --context-file PRIVATE --id SITE_UUID --revision REV", "segment list --context-file PRIVATE [--site ID --collector ID --origin manual|reported --state active|inactive --stale --q TEXT|IP|CIDR --sort name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at --order asc|desc --limit 1..500]", "segment proposals --context-file PRIVATE [--site ID --collector ID --reason routed|too_wide|other_collector --state proposed|accepted|rejected|all --q IP|CIDR]", "segment accept --context-file PRIVATE --id PROPOSAL_UUID --revision REV [--cidrs A/22,B/22] [--name NAME]", "segment reject --context-file PRIVATE --id PROPOSAL_UUID --revision REV"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
+		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json", "site list --context-file PRIVATE [--q TEXT --has collectors|agents|assets|networks|infra_objects|empty|deletable --sort name|fallback|collectors|agents|assets|networks|infra_objects --order asc|desc --limit 1..500]", "site create --context-file PRIVATE --name NAME --fallback TEAM_SUBJECT_UUID", "site rename --context-file PRIVATE --id SITE_UUID --revision REV --name NAME [--fallback TEAM_SUBJECT_UUID]", "site delete --context-file PRIVATE --id SITE_UUID --revision REV", "segment list --context-file PRIVATE [--site ID --collector ID --origin manual|reported --state active|inactive --stale --q TEXT|IP|CIDR --sort name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at --order asc|desc --limit 1..500]", "segment proposals --context-file PRIVATE [--site ID --collector ID --reason routed|too_wide|other_collector --state proposed|accepted|rejected|all --q IP|CIDR]", "segment accept --context-file PRIVATE --id PROPOSAL_UUID --revision REV [--cidrs A/22,B/22] [--name NAME]", "segment reject --context-file PRIVATE --id PROPOSAL_UUID --revision REV", "discovery scan --context-file PRIVATE --target IP|IP-IP|IP-N|CIDR [--collector ID] [--probes tcp,arp,icmp]", "discovery scan-all --context-file PRIVATE [--site ID | --collector ID]", "discovery runs --context-file PRIVATE [--site ID --collector ID --state queued|running|done|failed|open --trigger manual|schedule|all|site_schedule|scan --limit 1..500]", "discovery schedule --context-file PRIVATE --site ID --revision REV --minutes 60..10080|off"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
 	}
 	if len(args) == 0 {
 		return fail(2, "COMMAND_REQUIRED")
 	}
 	operation := args[0]
 	args = args[1:]
-	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" || operation == "site" || operation == "segment" {
+	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" || operation == "site" || operation == "segment" || operation == "discovery" {
 		if len(args) == 0 {
 			return fail(2, "SUBCOMMAND_REQUIRED")
 		}
@@ -306,6 +307,10 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 	reason := f.String("reason", "", "")
 	stale := f.Bool("stale", false, "")
 	cidrs := f.String("cidrs", "", "")
+	target := f.String("target", "", "")
+	probes := f.String("probes", "", "")
+	trigger := f.String("trigger", "", "")
+	minutes := f.String("minutes", "", "")
 	if f.Parse(args) != nil || f.NArg() != 0 || (*contextFile == "" && operation != "local-status") {
 		return fail(2, "INVALID_ARGUMENTS")
 	}
@@ -622,6 +627,78 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 			method, path, body = "POST", "/api/v1/segments/proposals/"+*id+"/accept", in
 		case "segment reject":
 			method, path, body = "POST", "/api/v1/segments/proposals/"+*id+"/reject", map[string]string{"revision": *revision}
+		default:
+			return fail(2, "UNKNOWN_COMMAND")
+		}
+		raw, _, e := call(ctx, c, p, method, path, body)
+		if e != nil {
+			return e
+		}
+		if e = render(out, raw, operation, *format); e != nil {
+			return fail(5, "OUTPUT_UNAVAILABLE")
+		}
+		return nil
+	}
+	if strings.HasPrefix(operation, "discovery ") {
+		// C58.03: «Сканировать сейчас», «Обнаружить всё», ход обнаружений, расписание площадки (оператор).
+		method, path := "GET", ""
+		var body any
+		for _, v := range []string{*siteID, *collectorID} {
+			if v != "" && !identifier.Valid(v) {
+				return fail(2, "INVALID_RESOURCE_ID")
+			}
+		}
+		switch operation {
+		case "discovery scan":
+			if *target == "" {
+				return fail(2, "INVALID_ARGUMENTS")
+			}
+			in := map[string]any{"target": *target}
+			if *collectorID != "" {
+				in["collector_id"] = *collectorID
+			}
+			if *probes != "" {
+				in["probes"] = strings.Split(*probes, ",")
+			}
+			method, path, body = "POST", "/api/v1/discovery/scan", in
+		case "discovery scan-all":
+			in := map[string]string{}
+			if *siteID != "" {
+				in["site_id"] = *siteID
+			}
+			if *collectorID != "" {
+				in["collector_id"] = *collectorID
+			}
+			method, path, body = "POST", "/api/v1/discovery/scan-all", in
+		case "discovery runs":
+			if *limit < 1 || *limit > 500 {
+				return fail(2, "INVALID_PAGINATION")
+			}
+			v := url.Values{"limit": []string{fmt.Sprint(*limit)}}
+			for k, x := range map[string]string{"site": *siteID, "collector": *collectorID, "trigger": *trigger, "sort": *sortBy, "order": *order} {
+				if x != "" {
+					v.Set(k, x)
+				}
+			}
+			f.Visit(func(x *flag.Flag) { // --state задан явно (по умолчанию у общего флага — «open» для разбора конфликтов)
+				if x.Name == "state" {
+					v.Set("state", *state)
+				}
+			})
+			path = "/api/v1/discovery/runs?" + v.Encode()
+		case "discovery schedule":
+			if !identifier.Valid(*siteID) || *revision == "" || *minutes == "" {
+				return fail(2, "INVALID_ARGUMENTS")
+			}
+			in := map[string]any{"revision": *revision, "schedule_minutes": nil}
+			if *minutes != "off" {
+				n, e := strconv.Atoi(*minutes)
+				if e != nil {
+					return fail(2, "INVALID_ARGUMENTS")
+				}
+				in["schedule_minutes"] = n
+			}
+			method, path, body = "PUT", "/api/v1/discovery/site-schedules/"+*siteID, in
 		default:
 			return fail(2, "UNKNOWN_COMMAND")
 		}

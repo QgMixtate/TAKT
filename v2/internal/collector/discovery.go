@@ -37,6 +37,8 @@ type discoveryJob struct {
 	Ports     []int    `json:"ports"`
 	Rate      int      `json:"rate_per_second"`
 	TimeoutMS int      `json:"timeout_ms"`
+	RangeFrom string   `json:"range_from,omitempty"` // C58.03: «Сканировать сейчас» — только адреса from..to внутри CIDR
+	RangeTo   string   `json:"range_to,omitempty"`
 }
 
 type foundHost struct {
@@ -77,6 +79,21 @@ func runDiscovery(ctx context.Context, job discoveryJob) (addresses int, hosts [
 		return 0, nil, nil, errors.New("invalid discovery job") // за пределами D-13 не выполняем даже по просьбе центра
 	}
 	scope := discovery.Scope{Include: []netip.Prefix{prefix}, MaxHosts: 1024}
+	if job.RangeFrom != "" || job.RangeTo != "" {
+		from, e1 := netip.ParseAddr(job.RangeFrom)
+		to, e2 := netip.ParseAddr(job.RangeTo)
+		if e1 != nil || e2 != nil || !prefix.Contains(from) || !prefix.Contains(to) || to.Less(from) {
+			return 0, nil, nil, errors.New("invalid discovery job")
+		}
+		// scope сужается до диапазона: /32 каждого адреса (не больше 1024 — CIDR не шире /22)
+		scope.Include = nil
+		for a := from; ; a = a.Next() {
+			scope.Include = append(scope.Include, netip.PrefixFrom(a, 32))
+			if a == to {
+				break
+			}
+		}
+	}
 	addrs, e := scope.Hosts()
 	if e != nil {
 		return 0, nil, nil, e
@@ -127,7 +144,7 @@ func runDiscovery(ctx context.Context, job discoveryJob) (addresses int, hosts [
 	byIP := map[netip.Addr]*foundHost{}
 	for _, h := range merged {
 		for _, ip := range h.IPs {
-			if !prefix.Contains(ip) {
+			if !prefix.Contains(ip) || !scope.Allowed(ip) {
 				continue
 			}
 			f := byIP[ip]

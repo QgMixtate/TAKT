@@ -65,6 +65,27 @@ func render(w io.Writer, raw []byte, operation, format string) error {
 				write(row["proposal_id"], row["cidr"], row["reason"], row["via"], row["site_name"], row["collector_id"], row["state"], row["last_reported"], row["revision"])
 			}
 		}
+	case operation == "discovery runs":
+		write("RUN_ID", "CIDR", "RANGE", "SITE", "TRIGGER", "STATE", "REQUESTED_AT", "FOUND", "NEW", "MISSING")
+		items, _ := object["items"].([]any)
+		for _, item := range items {
+			if row, ok := item.(map[string]any); ok {
+				rng := any(nil)
+				if row["range_from"] != nil {
+					rng = fmt.Sprint(row["range_from"], "-", row["range_to"])
+				}
+				write(row["run_id"], row["cidr"], rng, row["site_name"], row["trigger"], row["state"], row["requested_at"], row["found"], row["new_hosts"], row["missing"])
+			}
+		}
+	case operation == "discovery scan":
+		write("RUN_ID", "SEGMENT", "CIDR", "FROM", "TO", "ADDRESSES", "STATE")
+		write(object["run_id"], object["network_name"], object["cidr"], object["range_from"], object["range_to"], object["addresses"], object["state"])
+	case operation == "discovery scan-all":
+		write("SEGMENTS", "QUEUED", "BUSY")
+		write(object["segments"], object["queued"], object["busy"])
+	case operation == "discovery schedule":
+		write("SITE", "MINUTES", "ACTIVE", "SEGMENTS", "REVISION")
+		write(object["site_name"], object["schedule_minutes"], object["active"], object["segments"], object["revision"])
 	case strings.HasPrefix(operation, "segment "):
 		write("NETWORK_IDS", "DONE")
 		write(object["network_ids"], object["done"])

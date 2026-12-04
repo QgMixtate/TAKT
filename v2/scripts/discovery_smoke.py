@@ -73,7 +73,35 @@ def scenario(**s):
                   f"proposed {props['total']} {[(x['cidr'], x['reason']) for x in props['items']]}, ignored reasons {reasons}")
     status, _, _ = req('GET', '/api/v1/segments?origin=bogus', headers={'Cookie': h['Cookie']})
     assert status == 400, status
-    report = {'package': 'C51', 'task': 'C51.02+C58.02', 'status': 'passed', 'count': len(checks), 'checks': checks}
+    # C58.03: «Сканировать сейчас» одного адреса внутри сегмента — настоящий collector сканирует только его
+    def wait_run(run_id):
+        t0 = time.time()
+        while time.time() - t0 < 120:
+            status, runs, _ = req('GET', f"/api/v1/discovery/runs?network={net['network_id']}&limit=20", headers={'Cookie': h['Cookie']})
+            row = next(x for x in runs['items'] if x['run_id'] == run_id)
+            if row['state'] in ('done', 'failed'):
+                return row
+            time.sleep(2)
+        raise AssertionError('run did not finish: ' + run_id)
+    status, scan, _ = req('POST', '/api/v1/discovery/scan', {'target': '127.0.0.2', 'probes': ['tcp']}, h)
+    assert status == 202 and scan['addresses'] == 1 and scan['range_from'] == '127.0.0.2', (status, scan)
+    row = wait_run(scan['run_id'])
+    assert row['state'] == 'done' and row['addresses'] == 1 and row['found'] == 1 and row['range_from'] == '127.0.0.2', row
+    status, out, _ = req('POST', '/api/v1/discovery/scan', {'target': '10.255.255.1'}, h)
+    assert status == 422 and out['code'] == 'OUTSIDE_SEGMENTS', (status, out)
+    checks.append(f"scan now of one address inside the segment: real collector probed 1 address, found {row['found']}; address outside segments refused (OUTSIDE_SEGMENTS)")
+    status, all_, _ = req('POST', '/api/v1/discovery/scan-all', {'collector_id': collector}, h)
+    assert status == 202 and all_['queued'] >= 1, (status, all_)
+    t0 = time.time()
+    while time.time() - t0 < 180:
+        status, runs, _ = req('GET', f"/api/v1/discovery/runs?collector={collector}&trigger=all&state=open", headers={'Cookie': h['Cookie']})
+        if runs['total'] == 0:
+            break
+        time.sleep(3)
+    status, runs, _ = req('GET', f"/api/v1/discovery/runs?collector={collector}&trigger=all", headers={'Cookie': h['Cookie']})
+    assert runs['total'] == all_['queued'] and all(x['state'] in ('done', 'failed') for x in runs['items']), runs
+    checks.append(f"discover all for the collector: {all_['segments']} segments, queued {all_['queued']}, finished {[ (x['cidr'], x['state'], x['found']) for x in runs['items']]}")
+    report = {'package': 'C51', 'task': 'C51.02+C58.02+C58.03', 'status': 'passed', 'count': len(checks), 'checks': checks}
     (STATE / 'c51-discovery-smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=1) + '\n')
     print(json.dumps(report, ensure_ascii=False))
 

@@ -673,6 +673,437 @@
   "SegmentListQuery": {
    "description": "GET /api/v1/segments: site, collector (uuid), origin (manual|reported), state (active|inactive), stale (true|false), q (часть имени сегмента или площадки; адрес — сегменты, содержащие его; CIDR — сегменты внутри), sort (name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at), order (asc|desc), offset, limit (1..500). GET /api/v1/segments/proposals: site, collector, reason (routed|too_wide|other_collector), state (proposed по умолчанию|accepted|rejected|all), q (адрес или CIDR), sort (last_reported|first_reported|cidr|site|reason), order, offset, limit.",
    "type": "object"
+  },
+  "ScanInput": {
+   "type": "object",
+   "properties": {
+    "target": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "probes": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 3,
+     "uniqueItems": true,
+     "items": {
+      "enum": [
+       "tcp",
+       "arp",
+       "icmp"
+      ]
+     }
+    }
+   },
+   "required": [
+    "target"
+   ],
+   "additionalProperties": false,
+   "description": "POST /api/v1/discovery/scan (jobs:write): адрес «10.0.0.5», диапазон «10.0.0.10-10.0.0.50» или «10.0.0.10-50», подсеть «10.0.0.0/24»; не больше 1024 адресов (422 SCAN_TOO_WIDE), целиком внутри одного активного сегмента (422 OUTSIDE_SEGMENTS); у сегмента уже идёт обнаружение — 409 SEGMENT_DISCOVERY_RUNNING"
+  },
+  "ScanResult": {
+   "type": "object",
+   "properties": {
+    "run_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "network_name": {
+     "type": "string"
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "cidr": {
+     "type": "string"
+    },
+    "range_from": {
+     "type": "string"
+    },
+    "range_to": {
+     "type": "string"
+    },
+    "addresses": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1024
+    },
+    "state": {
+     "const": "queued"
+    }
+   },
+   "required": [
+    "run_id",
+    "network_id",
+    "network_name",
+    "collector_id",
+    "cidr",
+    "range_from",
+    "range_to",
+    "addresses",
+    "state"
+   ],
+   "additionalProperties": false
+  },
+  "ScanAllInput": {
+   "type": "object",
+   "properties": {
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    }
+   },
+   "required": [],
+   "additionalProperties": false,
+   "description": "POST /api/v1/discovery/scan-all (jobs:write): «Обнаружить всё» — все активные сегменты организации, площадки или collector"
+  },
+  "ScanAllResult": {
+   "type": "object",
+   "properties": {
+    "segments": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "queued": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "busy": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "run_ids": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "format": "uuid"
+     }
+    }
+   },
+   "required": [
+    "segments",
+    "queued",
+    "busy",
+    "run_ids"
+   ],
+   "additionalProperties": false
+  },
+  "SiteSchedule": {
+   "type": "object",
+   "properties": {
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "schedule_minutes": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 60,
+       "maximum": 10080
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "active": {
+     "type": "boolean"
+    },
+    "segments": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "changed_by": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "changed_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_run_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    }
+   },
+   "required": [
+    "site_id",
+    "site_name",
+    "schedule_minutes",
+    "active",
+    "segments",
+    "changed_by",
+    "changed_at",
+    "last_run_at",
+    "revision"
+   ],
+   "additionalProperties": false
+  },
+  "SiteScheduleList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SiteSchedule"
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "SiteScheduleInput": {
+   "type": "object",
+   "properties": {
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    },
+    "schedule_minutes": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 60,
+       "maximum": 10080
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "revision",
+    "schedule_minutes"
+   ],
+   "additionalProperties": false,
+   "description": "PUT /api/v1/discovery/site-schedules/{site_id} (jobs:write); null — снять расписание; revision «0» — расписания ещё не было"
+  },
+  "RunRow": {
+   "type": "object",
+   "properties": {
+    "run_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "trigger": {
+     "enum": [
+      "manual",
+      "schedule",
+      "all",
+      "site_schedule",
+      "scan"
+     ]
+    },
+    "requested_by": {
+     "type": "string"
+    },
+    "requested_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "state": {
+     "enum": [
+      "queued",
+      "running",
+      "done",
+      "failed"
+     ]
+    },
+    "finished_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "addresses": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "found": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "new_hosts": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "missing": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "errors": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     }
+    },
+    "network_name": {
+     "type": "string"
+    },
+    "cidr": {
+     "type": "string"
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "range_from": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "range_to": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "run_id",
+    "network_id",
+    "trigger",
+    "requested_by",
+    "requested_at",
+    "state",
+    "finished_at",
+    "addresses",
+    "found",
+    "new_hosts",
+    "missing",
+    "errors",
+    "network_name",
+    "cidr",
+    "site_id",
+    "site_name",
+    "collector_id",
+    "range_from",
+    "range_to"
+   ],
+   "additionalProperties": false
+  },
+  "RunPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/RunRow"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false
+  },
+  "RunListQuery": {
+   "description": "GET /api/v1/discovery/runs: site, collector, network (uuid), state (queued|running|done|failed|open), trigger (manual|schedule|all|site_schedule|scan), since (RFC 3339), sort (requested_at — по умолчанию новые сверху|finished_at|found|new_hosts|missing|cidr), order, offset, limit",
+   "type": "object"
   }
  }
 }

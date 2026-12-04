@@ -46,8 +46,16 @@ func (r *Registry) discoveryDo(w http.ResponseWriter, req *http.Request, status 
 		access.APIError(w, 409, "TARGET_EXISTS")
 		return
 	}
-	if errors.Is(e, sources.ErrSegmentBusy) { // C58.02: перенос сегмента, у которого идёт обнаружение
+	if errors.Is(e, sources.ErrSegmentBusy) { // C58.02/03: у сегмента уже идёт или ждёт обнаружение
 		access.APIError(w, 409, "SEGMENT_DISCOVERY_RUNNING")
+		return
+	}
+	if errors.Is(e, sources.ErrOutsideSegments) { // C58.03: сканировать можно только внутри сегментов (D-13)
+		access.APIError(w, 422, "OUTSIDE_SEGMENTS")
+		return
+	}
+	if errors.Is(e, sources.ErrScanTooWide) {
+		access.APIError(w, 422, "SCAN_TOO_WIDE")
 		return
 	}
 	if e != nil {

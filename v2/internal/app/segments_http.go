@@ -13,6 +13,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/pki"
 )
 
@@ -158,6 +159,96 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 			}
 			r.discoveryDo(w, req, http.StatusOK, "sources:read", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
 				return src51.CollectorNetworks(ctx, tx, id.TenantID, req.PathValue("collector_id"))
+			})
+		})},
+		// C58.03: «Сканировать сейчас» — адрес, диапазон или подсеть внутри сегмента (оператор)
+		"POST /api/v1/discovery/scan": {"jobs:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			var body sources.ScanInput
+			if !readOperationBody(w, req, &body) {
+				return
+			}
+			r.discoveryDo(w, req, http.StatusAccepted, "jobs:write", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				out, e := src51.ScanNow(ctx, tx, id.TenantID, id.UserID, body)
+				if e == nil {
+					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.scan_requested", "discovery_run", out.Run)
+				}
+				return out, e
+			})
+		})},
+		// «Обнаружить всё» — все активные сегменты организации, площадки или collector
+		"POST /api/v1/discovery/scan-all": {"jobs:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			var body sources.ScanAllInput
+			if !readOperationBody(w, req, &body) {
+				return
+			}
+			r.discoveryDo(w, req, http.StatusAccepted, "jobs:write", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				out, e := src51.ScanAll(ctx, tx, id.TenantID, id.UserID, body)
+				if e == nil {
+					kind, ref := "tenant", id.TenantID
+					if body.Collector != "" {
+						kind, ref = "collector", body.Collector
+					} else if body.Site != "" {
+						kind, ref = "site", body.Site
+					}
+					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.scan_all_requested", kind, ref)
+				}
+				return out, e
+			})
+		})},
+		"GET /api/v1/discovery/site-schedules": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			v, ok := queryOnly(w, req, "site")
+			if !ok {
+				return
+			}
+			if s := v.Get("site"); s != "" && !identifier.Valid(s) {
+				access.APIError(w, 400, "INVALID_QUERY")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:read", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				items, e := src51.SiteSchedules(ctx, tx, id.TenantID, v.Get("site"))
+				return map[string]any{"items": items}, e
+			})
+		})},
+		"PUT /api/v1/discovery/site-schedules/{site_id}": {"jobs:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			var body sources.SiteScheduleInput
+			if !readOperationBody(w, req, &body) {
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "jobs:write", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				out, e := src51.SetSiteSchedule(ctx, tx, id.TenantID, id.UserID, req.PathValue("site_id"), body)
+				if e == nil {
+					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.site_schedule_changed", "site", out.Site)
+				}
+				return out, e
+			})
+		})},
+		// ход обнаружений по всем сегментам
+		"GET /api/v1/discovery/runs": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			v, ok := queryOnly(w, req, "site", "collector", "network", "state", "trigger", "since", "sort", "order", "offset", "limit")
+			if !ok {
+				return
+			}
+			offset, limit, ok := offsetLimit(w, v)
+			if !ok {
+				return
+			}
+			desc, ok2 := orderParam(v)
+			q := sources.RunQuery{Site: v.Get("site"), Collector: v.Get("collector"), Network: v.Get("network"), State: v.Get("state"), Trigger: v.Get("trigger"),
+				Sort: v.Get("sort"), Desc: desc, Offset: offset, Limit: limit}
+			if s := v.Get("since"); s != "" {
+				t, e := time.Parse(time.RFC3339, s)
+				if e != nil {
+					ok2 = false
+				}
+				q.Since = &t
+			}
+			if !ok2 || !sources.ValidRunQuery(q) {
+				access.APIError(w, 400, "INVALID_QUERY")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:read", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				items, total, e := src51.Runs(ctx, tx, id.TenantID, q)
+				return map[string]any{"items": items, "total": total}, e
 			})
 		})},
 	}

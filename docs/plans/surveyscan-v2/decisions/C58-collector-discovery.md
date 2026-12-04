@@ -172,3 +172,11 @@ NetworksReport { major, report_id, tenant_id, source_id, generation_id, collecte
   integration (весь `internal/...`), отчёт на реальных таблицах ОС песочницы, web generate/build. Smoke с настоящим
   collector (`discovery_smoke.py`) — в CI (в песочнице Docker Hub отвечает 429). Не сделано: Web — по макетам 3b;
   маршруты/ARP на Windows; стенд — заданием.
+- 2026-12-04: «да» — **C58.03 сделано**: «Сканировать сейчас» (адрес, диапазон, подсеть ≤ 1024 адресов, только
+  внутри активного сегмента; collector сканирует только диапазон — поле `range_from/range_to` задания c51, старый
+  collector — наименьшую подсеть внутри сегмента, лишнее отбрасывается; пропуски C21 — только в диапазоне),
+  «Обнаружить всё» (организация/площадка/collector, без дублей), расписание площадки (с ревизией), ход обнаружений
+  `GET /api/v1/discovery/runs` с фильтрами; аудит; `surveyscanctl discovery scan|scan-all|runs|schedule`;
+  Web — подписи новых видов запуска в истории; миграция 0087 (update_smoke — 0088), OPERATIONS §23. Проверено: unit
+  (разбор цели, диапазон в collector, CLI), integration (весь `internal/...`), web build. Smoke с настоящим collector
+  дополнен (скан одного адреса, «Обнаружить всё») — в CI. Не сделано: экраны — по макетам 3b; стенд — заданием.

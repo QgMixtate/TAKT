@@ -177,7 +177,7 @@ async function call<T>(path:string,name:string|undefined,init:RequestInit={}):Pr
 }
 // C51 — обследования сети (contracts/c51-discovery.schema.json)
 export type DiscoveryProbe='tcp'|'arp'|'icmp';
-export type DiscoveryRun={run_id:string;network_id:string;trigger:'manual'|'schedule';requested_by:string;requested_at:string;state:'queued'|'running'|'done'|'failed';finished_at:string|null;addresses:number|null;found:number|null;new_hosts:number|null;missing:number|null;errors:string[]};
+export type DiscoveryRun={run_id:string;network_id:string;trigger:'manual'|'schedule'|'all'|'site_schedule'|'scan';requested_by:string;requested_at:string;state:'queued'|'running'|'done'|'failed';finished_at:string|null;addresses:number|null;found:number|null;new_hosts:number|null;missing:number|null;errors:string[]};
 export type DiscoveryNetwork={network_id:string;site_id:string;collector_id:string;name:string;cidr:string;probes:DiscoveryProbe[];schedule_minutes:number|null;active:boolean;revision:string;last_run:DiscoveryRun|null;present_hosts:number;missing_hosts:number};
 export type DiscoveryNetworkPage={items:DiscoveryNetwork[];limits:{max_prefix:number;rate_per_second:number;min_schedule_minutes:number;miss_after:number;tcp_ports:number[]}};
 export type DiscoveryHost={ip:string;mac:string|null;ports:number[];icmp:boolean;first_seen:string;last_seen:string;state:'present'|'missing';misses:number;missing_since:string|null;ptr_name:string|null;asset_uid:string|null};

@@ -119,6 +119,10 @@ type DiscoveryJob struct {
 	Ports     []int    `json:"ports"`
 	Rate      int      `json:"rate_per_second"`
 	TimeoutMS int      `json:"timeout_ms"`
+	// C58.03: «Сканировать сейчас» по части сегмента — только адреса from..to (CIDR — наименьшая подсеть, содержащая
+	// диапазон: collector до C58.03 просканирует её целиком, но это внутри сегмента, а лишнее центр отбросит).
+	RangeFrom string `json:"range_from,omitempty"`
+	RangeTo   string `json:"range_to,omitempty"`
 }
 
 // FoundHost — узел из результата collector.
@@ -405,7 +409,28 @@ ON CONFLICT DO NOTHING`, tenant)
 	if e != nil {
 		return 0, e
 	}
-	return int(tag.RowsAffected()), nil
+	// C58.03: расписание площадки — все активные сегменты площадки, у которых не было обследования за период
+	site, e := tx.Exec(ctx, `INSERT INTO sources.discovery_runs(tenant_id,run_id,network_id,trigger,requested_by)
+SELECT n.tenant_id,gen_random_uuid(),n.network_id,'site_schedule','schedule' FROM sources.discovery_networks n
+JOIN sources.site_discovery_schedules s ON s.tenant_id=n.tenant_id AND s.site_id=n.site_id AND s.active
+WHERE n.tenant_id=$1 AND n.active
+AND NOT EXISTS(SELECT 1 FROM sources.discovery_runs r WHERE r.tenant_id=n.tenant_id AND r.network_id=n.network_id AND (r.state IN ('queued','running') OR (r.range_from IS NULL AND r.requested_at > now()-make_interval(mins => s.schedule_minutes))))
+ON CONFLICT DO NOTHING`, tenant)
+	if e != nil {
+		return 0, e
+	}
+	return int(tag.RowsAffected() + site.RowsAffected()), nil
+}
+
+// coveringPrefix — наименьшая подсеть IPv4, содержащая оба адреса.
+func coveringPrefix(from, to netip.Addr) netip.Prefix {
+	for bits := 32; bits >= 0; bits-- {
+		p, _ := from.Prefix(bits)
+		if p.Contains(to) {
+			return p
+		}
+	}
+	return netip.PrefixFrom(netip.IPv4Unspecified(), 0)
 }
 
 // ClaimDiscovery выдаёт collector самое старое ожидающее обследование его подсетей (или ничего).
@@ -415,7 +440,7 @@ func (Store) ClaimDiscovery(ctx context.Context, tx pgx.Tx, tenant, collector st
 FROM sources.discovery_networks n WHERE r.tenant_id=$1 AND n.tenant_id=r.tenant_id AND n.network_id=r.network_id AND n.collector_id=$2 AND n.active
 AND r.run_id=(SELECT r2.run_id FROM sources.discovery_runs r2 JOIN sources.discovery_networks n2 USING(tenant_id,network_id)
   WHERE r2.tenant_id=$1 AND n2.collector_id=$2 AND n2.active AND r2.state='queued' ORDER BY r2.requested_at, r2.run_id LIMIT 1 FOR UPDATE OF r2 SKIP LOCKED)
-RETURNING r.run_id::text,n.network_id::text,n.cidr::text,n.probes`, tenant, collector).Scan(&j.Run, &j.Network, &j.CIDR, &j.Probes)
+RETURNING r.run_id::text,n.network_id::text,n.cidr::text,COALESCE(r.probes,n.probes),COALESCE(host(r.range_from),''),COALESCE(host(r.range_to),'')`, tenant, collector).Scan(&j.Run, &j.Network, &j.CIDR, &j.Probes, &j.RangeFrom, &j.RangeTo)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -423,6 +448,14 @@ RETURNING r.run_id::text,n.network_id::text,n.cidr::text,n.probes`, tenant, coll
 		return nil, e
 	}
 	j.Ports, j.Rate, j.TimeoutMS = slices.Clone(DiscoveryPorts), DiscoveryRate, DiscoveryTimeoutMS
+	if j.RangeFrom != "" {
+		from, e1 := netip.ParseAddr(j.RangeFrom)
+		to, e2 := netip.ParseAddr(j.RangeTo)
+		if e1 != nil || e2 != nil {
+			return nil, errors.New("stored discovery range unreadable")
+		}
+		j.CIDR = coveringPrefix(from, to).String()
+	}
 	return &j, nil
 }
 
@@ -445,10 +478,11 @@ func (Store) CompleteDiscovery(ctx context.Context, tx pgx.Tx, tenant, collector
 	if !identifier.Valid(run) || addresses < 0 || len(hosts) > 1024 || len(errs) > 32 {
 		return out, domain.Invalid
 	}
-	var network, cidr, state string
+	var network, cidr, state, rangeFrom, rangeTo string
 	var found, newHosts, missing *int
-	e := tx.QueryRow(ctx, `SELECT r.network_id::text,n.cidr::text,r.state,r.found,r.new_hosts,r.missing FROM sources.discovery_runs r JOIN sources.discovery_networks n USING(tenant_id,network_id)
-WHERE r.tenant_id=$1 AND r.run_id=$2 AND n.collector_id=$3 FOR UPDATE OF r`, tenant, run, collector).Scan(&network, &cidr, &state, &found, &newHosts, &missing)
+	e := tx.QueryRow(ctx, `SELECT r.network_id::text,n.cidr::text,r.state,r.found,r.new_hosts,r.missing,COALESCE(host(r.range_from),''),COALESCE(host(r.range_to),'')
+FROM sources.discovery_runs r JOIN sources.discovery_networks n USING(tenant_id,network_id)
+WHERE r.tenant_id=$1 AND r.run_id=$2 AND n.collector_id=$3 FOR UPDATE OF r`, tenant, run, collector).Scan(&network, &cidr, &state, &found, &newHosts, &missing, &rangeFrom, &rangeTo)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return out, domain.NotFound
 	}
@@ -465,10 +499,17 @@ WHERE r.tenant_id=$1 AND r.run_id=$2 AND n.collector_id=$3 FOR UPDATE OF r`, ten
 		return out, domain.Conflict
 	}
 	prefix, _ := netip.ParsePrefix(cidr)
+	inRange := func(a netip.Addr) bool { return true }
+	var dbFrom, dbTo *string // NULL — весь сегмент
+	if rangeFrom != "" {
+		from, to := netip.MustParseAddr(rangeFrom), netip.MustParseAddr(rangeTo)
+		inRange = func(a netip.Addr) bool { return from.Compare(a) <= 0 && a.Compare(to) <= 0 }
+		dbFrom, dbTo = &rangeFrom, &rangeTo
+	}
 	clean := map[string]FoundHost{}
 	for _, h := range hosts {
 		a, e := netip.ParseAddr(h.IP)
-		if e != nil || !a.Is4() || !prefix.Contains(a) {
+		if e != nil || !a.Is4() || !prefix.Contains(a) || !inRange(a) {
 			out.Dropped++
 			continue
 		}
@@ -538,7 +579,7 @@ RETURNING (xmax=0),COALESCE((SELECT state FROM prev),'')='missing'`, tenant, net
 		// полный проход: пропуск каждому present-узлу, которого нет в этом обследовании; на пороге — missing
 		rows, e := tx.Query(ctx, `UPDATE sources.discovery_hosts SET misses=misses+1,
  state=CASE WHEN misses+1>=$4 THEN 'missing' ELSE state END, missing_since=CASE WHEN misses+1>=$4 THEN $5::timestamptz ELSE missing_since END
-WHERE tenant_id=$1 AND network_id=$2 AND state='present' AND last_run_id<>$3 RETURNING host(ip),state`, tenant, network, run, DiscoveryMissAfter, now)
+WHERE tenant_id=$1 AND network_id=$2 AND state='present' AND last_run_id<>$3 AND ($6::inet IS NULL OR (ip >= $6::inet AND ip <= $7::inet)) RETURNING host(ip),state`, tenant, network, run, DiscoveryMissAfter, now, dbFrom, dbTo)
 		if e != nil {
 			return out, e
 		}

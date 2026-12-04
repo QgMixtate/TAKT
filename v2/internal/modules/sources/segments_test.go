@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/QgMixtate/surveyscan/v2/contracts"
@@ -55,5 +56,25 @@ func TestClassifyNetworks(t *testing.T) {
 	}
 	if got["10.40.0.0/24"].Via != "10.170.108.254" {
 		t.Fatalf("first gateway kept: %+v", got["10.40.0.0/24"])
+	}
+}
+
+// C58.03: «Сканировать сейчас» — адрес, диапазон (полный и по последнему октету), подсеть (без адреса сети и
+// широковещательного; /31–/32 целиком); больше 1024 адресов, обратный диапазон, IPv6 и мусор — отказ.
+func TestParseScanTarget(t *testing.T) {
+	for in, want := range map[string]string{
+		"10.0.0.5": "10.0.0.5-10.0.0.5/1", " 10.0.0.10 - 10.0.0.50 ": "10.0.0.10-10.0.0.50/41", "10.0.0.10-50": "10.0.0.10-10.0.0.50/41",
+		"10.0.0.0/24": "10.0.0.1-10.0.0.254/254", "10.0.0.7/24": "10.0.0.1-10.0.0.254/254", "10.0.0.4/31": "10.0.0.4-10.0.0.5/2",
+		"10.0.0.0/22": "10.0.0.1-10.0.3.254/1022", "10.0.0.200-10.0.4.199": "10.0.0.200-10.0.4.199/1024",
+	} {
+		from, to, n, err := ParseScanTarget(in)
+		if got := from.String() + "-" + to.String() + "/" + strconv.Itoa(n); err != nil || got != want {
+			t.Errorf("%q: got %s %v, want %s", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"10.0.0.0/21", "10.0.0.0-10.0.4.0", "10.0.0.50-10", "fd00::1", "10.0.0.0/24x", "", "10.0.0.1-300", "host"} {
+		if _, _, _, err := ParseScanTarget(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
 	}
 }

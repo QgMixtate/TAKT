@@ -17,7 +17,10 @@
     "trigger": {
      "enum": [
       "manual",
-      "schedule"
+      "schedule",
+      "all",
+      "site_schedule",
+      "scan"
      ]
     },
     "requested_by": {
@@ -533,6 +536,13 @@
     "timeout_ms": {
      "type": "integer",
      "minimum": 1
+    },
+    "range_from": {
+     "type": "string",
+     "description": "C58.03: только адреса range_from..range_to внутри cidr"
+    },
+    "range_to": {
+     "type": "string"
     }
    },
    "required": [

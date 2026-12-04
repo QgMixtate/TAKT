@@ -465,6 +465,30 @@ surveyscanctl segment accept    --context-file CTX --id PROPOSAL --revision REV 
 surveyscanctl segment reject    --context-file CTX --id PROPOSAL --revision REV
 ```
 
+## 23. «Сканировать сейчас», «Обнаружить всё», расписание площадки (C58.03) [CI: unit, integration, smoke с настоящим collector; на стенде — не проверено]
+Сканируется **только внутри сегментов** (решение пользователя 04.12; D-13 без изменений: ≤ 50 проб/с на collector,
+одно обнаружение на сегмент). Запускает оператор (`jobs:write`), каждое действие — в журнале аудита.
+- «Сканировать сейчас» — `POST /api/v1/discovery/scan` `{"target", "collector_id"?, "probes"?}`: адрес `10.0.0.5`,
+  диапазон `10.0.0.10-10.0.0.50` или `10.0.0.10-50`, подсеть `10.0.0.0/24` (без адреса сети и широковещательного);
+  не больше 1024 адресов (иначе 422 `SCAN_TOO_WIDE`); адреса целиком в одном активном сегменте — выбирается
+  наименьший (иначе 422 `OUTSIDE_SEGMENTS`: сначала включите сеть как сегмент); у сегмента уже идёт обнаружение —
+  409 `SEGMENT_DISCOVERY_RUNNING`. Collector получает только диапазон; пропуски узлов («пропал» C21) считаются
+  только внутри диапазона. Collector до C58.03 просканирует наименьшую подсеть с диапазоном (внутри сегмента),
+  лишнее центр отбросит.
+- «Обнаружить всё» — `POST /api/v1/discovery/scan-all` `{"site_id"?|"collector_id"?}`: все активные сегменты
+  (организации, площадки или collector), занятые не дублируются (`busy`).
+- Расписание площадки — `GET /api/v1/discovery/site-schedules`, `PUT /api/v1/discovery/site-schedules/{site_id}`
+  `{"revision", "schedule_minutes": 60…10080 | null}`: все активные сегменты площадки, если за период не было полного
+  обнаружения сегмента (расписание сегмента C51 продолжает работать).
+- Ход обнаружений — `GET /api/v1/discovery/runs`: фильтры `site`, `collector`, `network`, `state` (`open` — ждут
+  и идут), `trigger` (`manual|schedule|all|site_schedule|scan`), `since`, сортировка, страницы.
+```
+surveyscanctl discovery scan     --context-file CTX --target 10.0.0.10-50 [--probes tcp,icmp]
+surveyscanctl discovery scan-all --context-file CTX [--site SITE_ID | --collector COLLECTOR_ID]
+surveyscanctl discovery runs     --context-file CTX [--state open --trigger all] [--output table]
+surveyscanctl discovery schedule --context-file CTX --site SITE_ID --revision REV --minutes 240|off
+```
+
 ## Что ещё не проверено независимо (C33.04)
 Установка «с нуля» по этому документу оператором, не писавшим его; восстановление на стенде пользователя;
 реальный AD; Windows 10/11; дистрибутивы кроме Debian 12/Ubuntu 24.04.

@@ -6,6 +6,8 @@ import {api,ApiError,errorMessage,type CollectCredential,type CollectKind,type C
 // администратор, обследование запускает оператор, результаты видят все. Формы — в боковой панели.
 const time=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const expired=(e:unknown,onExpired:()=>void)=>{if(e instanceof ApiError&&e.status===401)onExpired()};
+// C58.03: вид запуска — «Обнаружить всё», расписание площадки, «Сканировать сейчас» (часть сегмента)
+const runTrigger:Record<DiscoveryRun['trigger'],string>={manual:'вручную',schedule:'по расписанию',all:'«Обнаружить всё»',site_schedule:'по расписанию площадки',scan:'«Сканировать сейчас»'};
 const runState:{[k in DiscoveryRun['state']]:[string,string]}={queued:['в очереди','state-pending'],running:['идёт','state-pending'],done:['завершено','state-ok'],failed:['ошибка','state-unavailable']};
 const probeName:{[k in DiscoveryProbe]:string}={tcp:'TCP-порты',arp:'ARP',icmp:'пинг'};
 const kindName:{[k in CollectKind]:string}={ssh:'SSH · Linux',winrm:'WinRM · Windows',snmp:'SNMPv3 · сетевое устройство',vsphere:'vSphere · vCenter / ESXi',ovirt:'zVirt / oVirt · engine',proxmox:'Proxmox VE · API-токен',redfish:'Redfish · BMC сервера'};
@@ -64,7 +66,7 @@ function NetworksTab({csrf,isAdmin,canRun,onExpired,onTargetCreated,onOpenAsset}
   {lr?.errors.length?<div className="error" role="alert">{lr.errors.join('; ')}</div>:null}
   <Panel title={'Новые и вернувшиеся · '+appeared.length} flush>{appeared.length?<table className="panel-table"><tbody>{appeared.slice(0,12).map(v=><tr key={v.ip+v.run_id+v.kind}><td className="mono">{v.ip}</td><td><span className={'badge '+eventKind[v.kind][1]}><i/>{eventKind[v.kind][0]}</span></td><td className="muted">{time(v.at)}</td></tr>)}</tbody></table>:<p className="muted pad">Новых узлов нет.</p>}</Panel>
   <Panel title={'Пропали из сети · '+gone.length} flush>{gone.length?<table className="panel-table"><tbody>{gone.slice(0,12).map(v=><tr key={v.ip+v.run_id+v.kind}><td className="mono">{v.ip}</td><td className="muted">{time(v.at)}</td></tr>)}</tbody></table>:<p className="muted pad">Пропавших нет.</p>}</Panel>
-  {runs.length?<Panel title="История обследований" flush><ul className="task-list">{runs.slice(0,8).map(r=><li key={r.run_id}><span className={'badge '+runState[r.state][1]}><i/>{runState[r.state][0]}</span><span className="muted">{time(r.requested_at)} · {r.trigger==='manual'?'вручную':'по расписанию'}{r.found!==null?' · найдено '+r.found+', новых '+r.new_hosts+', пропало '+r.missing:''}</span></li>)}</ul></Panel>:null}
+  {runs.length?<Panel title="История обследований" flush><ul className="task-list">{runs.slice(0,8).map(r=><li key={r.run_id}><span className={'badge '+runState[r.state][1]}><i/>{runState[r.state][0]}</span><span className="muted">{time(r.requested_at)} · {runTrigger[r.trigger]}{r.found!==null?' · найдено '+r.found+', новых '+r.new_hosts+', пропало '+r.missing:''}</span></li>)}</ul></Panel>:null}
  </>:<div className="empty"><span>⌖</span><h3>Выберите подсеть</h3></div>;
  return <> <Split wide side={side}>
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}

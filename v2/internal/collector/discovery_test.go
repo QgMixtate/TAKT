@@ -40,3 +40,22 @@ func TestRunDiscoveryLimitsAndMerge(t *testing.T) {
 		t.Fatalf("hosts %+v", hosts)
 	}
 }
+
+// C58.03: «Сканировать сейчас» по части сегмента — пробы только по адресам диапазона; ARP-соседи вне диапазона
+// отбрасываются; диапазон вне CIDR задания — отказ.
+func TestRunDiscoveryRange(t *testing.T) {
+	old := arpTable
+	defer func() { arpTable = old }()
+	arpTable = func() (string, error) {
+		return "IP address       HW type     Flags       HW address            Mask     Device\n127.0.0.2        0x1         0x2         aa:bb:cc:dd:ee:02     *        lo\n127.0.0.3        0x1         0x2         aa:bb:cc:dd:ee:03     *        lo\n", nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	n, hosts, errs, err := runDiscovery(ctx, discoveryJob{CIDR: "127.0.0.0/29", RangeFrom: "127.0.0.2", RangeTo: "127.0.0.2", Probes: []string{"tcp", "arp"}, Ports: []int{22}, Rate: 50, TimeoutMS: 300})
+	if err != nil || n != 1 || len(errs) != 0 || len(hosts) != 1 || hosts[0].IP != "127.0.0.2" {
+		t.Fatalf("range scan: n=%d hosts=%+v errs=%v err=%v", n, hosts, errs, err)
+	}
+	if _, _, _, err = runDiscovery(ctx, discoveryJob{CIDR: "127.0.0.0/30", RangeFrom: "127.0.0.2", RangeTo: "127.0.0.9", Probes: []string{"tcp"}, Ports: []int{22}, Rate: 50, TimeoutMS: 300}); err == nil {
+		t.Fatal("range outside CIDR accepted")
+	}
+}
