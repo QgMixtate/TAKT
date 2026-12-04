@@ -1,0 +1,116 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Схема сети — граф</title>
+<link rel="stylesheet" href="base.css"><style>.side .nav{display:flex}</style>
+<style>
+.cb{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
+.seg span{padding:6px 11px;font-size:12.5px;color:var(--text-2);border-right:1px solid var(--line);cursor:pointer;white-space:nowrap}.seg span:last-child{border-right:0}
+.seg .on{background:#EEF5FB;color:var(--blue);font-weight:600}
+.inp{border:1px solid var(--line);border-radius:6px;padding:7px 10px;background:#fff;color:var(--muted)}
+#cv{flex:1;border-radius:8px;border:1px solid var(--line);position:relative;overflow:hidden;min-height:0}
+#cv svg{width:100%;height:100%;display:block;cursor:grab}
+#cv .hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted)}
+#cv.dark{background:radial-gradient(ellipse at center,#1A2942 0%,#0F1A2B 70%);border-color:#0F1A2B}
+#cv.dark .hint{color:#7D8BA3}
+#cv.light{background:#fff;background-image:radial-gradient(#E3E7EE 1px,transparent 1px);background-size:18px 18px}
+.zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+.zoom span{width:28px;height:28px;border-radius:6px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;font-size:14px}
+#cv.dark .zoom span{background:#1F2E48;border-color:#2B3B57;color:#C9D2E0}
+text{font-family:Inter,sans-serif}
+</style></head><body>
+<aside class="side"><div class="brand"><i>т</i>такт <small>каталог</small></div>
+<div class="grp">РЕЕСТР</div><div class="nav">Состояние<b></b></div><div class="nav">Системы<b>486</b></div><div class="nav">Компоненты<b>3 912</b></div><div class="nav">Хосты<b>1,02 млн</b></div><div class="nav on">Схема сети<b></b></div><div class="nav">Сверка<b>214</b></div>
+<div class="grp">СБОР ДАННЫХ</div><div class="nav">Площадки<b>6</b></div><div class="nav">Обнаружение<b>312</b></div><div class="nav">Источники<b></b></div><div class="nav">Автономный аудит<b></b></div>
+<div class="grp">РАБОТА</div><div class="nav">Тревоги<b>7</b></div><div class="nav">Мои задачи<b>17</b></div><div class="nav">Обращения<b>96</b></div><div class="nav">Склад<b></b></div>
+<div class="grp">АДМИНИСТРИРОВАНИЕ</div><div class="nav">Оргструктура<b></b></div><div class="nav">Мониторинг<b></b></div><div class="nav">Метки<b></b></div><div class="nav">Интеграции<b></b></div>
+<div class="foot">Сбор идёт · 6 площадок</div></aside>
+<div class="main">
+<div class="top"><div class="crumb">Реестр / <b>Схема сети</b></div><div class="search">Поиск: система, компонент, хост, IP, ПО <kbd>Ctrl K</kbd></div><div class="ava">АИ</div></div>
+<div class="body"><div class="content">
+ <div class="toolbar"><span class="seg" id="vs"><span data-v="a">Граф</span><span data-v="b">Граф по площадкам</span><span data-v="c">Радиальный</span></span>
+  <span class="seg"><span class="on">Площадки</span><span>L3</span><span>L2</span><span>Системы</span></span>
+  <span class="inp" style="width:220px">Хост, подсеть, IP</span><span class="chip d">+ Фильтр</span><span style="margin-left:auto" class="btn">Экспорт SVG</span></div>
+ <div id="cv"><svg id="sv"></svg><div class="hint">Щелчок по узлу — раскрыть ветки · двойной — открыть карточку · колесо — масштаб</div><div class="zoom"><span>+</span><span>−</span><span>⤢</span></div></div>
+</div>
+<div class="side-r" id="info"></div></div></div>
+<script>
+// ---------- данные (демо) ----------
+const D=[["co","Компания","company","wa",0,""],
+["s1","ЦОД-1 · Москва","site","ba",4812,"co"],["s2","ЦОД-2 · Москва","site","ok",1206,"co"],["s3","Офис СПб","site","wa",642,"co"],["s4","Филиал Казань","site","ok",318,"co"],["s5","Склад Подольск","site","ok",57,"co"],
+["fw1","msk1-fw01","router","ok",0,"s1"],["c1","msk1-core-sw01","router","ok",0,"fw1"],
+["n1","10.10.0.0/24 · серверы","subnet","wa",46,"c1"],["n2","10.10.1.0/24 · ВМ","subnet","ba",124,"c1"],["n3","10.10.9.0/28 · управление","subnet","ok",8,"c1"],["n4","10.10.4.0/24 · app-prod","subnet","ba",212,"c1"],
+["h1","msk1-dc01","host","ok",0,"n1"],["h2","msk1-dc02","host","ok",0,"n1"],["h3","msk1-sql-21","host","wa",0,"n1"],["h4","msk1-sql-22","host","wa",0,"n1"],["h5","msk1-fs-07","host","ok",0,"n1"],["h6","ещё 41","group","ok",41,"n1"],
+["h7","msk1-app-0412","host","ba",0,"n4"],["h8","msk1-app-0413","host","ba",0,"n4"],["h9","msk1-app-0417","host","wa",0,"n4"],["h10","msk1-app-0418","host","ok",0,"n4"],["h11","msk1-app-0419","host","ok",0,"n4"],["h12","msk1-app-0420","host","ok",0,"n4"],["h13","ещё 206","group","ok",206,"n4"],
+["h14","Гипервизоры · 4","group","ok",4,"n2"],["h15","ВМ · 120","group","ba",120,"n2"],["h16","СХД · 2","group","ok",2,"n2"],
+["h17","msk1-ilo-01","host","ok",0,"n3"],["h18","msk1-ups-01","host","ok",0,"n3"],
+["r2","msk2-core-sw01","router","ok",0,"s2"],["m1","10.20.4.0/24","subnet","ok",310,"r2"],["m2","10.20.6.0/24","subnet","ok",96,"r2"],
+["r3","spb-gw01","router","wa",0,"s3"],["p1","10.30.3.0/24 · spb-srv","subnet","wa",57,"r3"],["p2","10.30.8.0/22 · офис","subnet","ok",585,"r3"],
+["r4","kzn-gw01","router","ok",0,"s4"],["k1","10.40.1.0/24","subnet","ok",318,"r4"],
+["gw","192.0.2.1 · неизвестный шлюз","unknown","ba",0,"c1"]];
+const N={};D.forEach(([id,label,kind,st,cnt,par])=>N[id]={id,label,kind,st,cnt,par,kids:[]});
+Object.values(N).forEach(n=>n.par&&N[n.par].kids.push(n.id));
+const WAN=[["c1","r2"],["c1","r3"],["c1","r4"]];
+const open=new Set(["co","s1","fw1","c1","n4","n1"]);let sel="h7";
+const COL={ok:"#1E9E62",wa:"#D9A21B",ba:"#D6157A"};
+const R={company:20,site:15,router:9,subnet:11,host:6,group:8,unknown:8};
+const KIND={company:"компания",site:"площадка",router:"маршрутизатор / МЭ",subnet:"подсеть",host:"хост",group:"группа хостов",unknown:"неизвестный шлюз"};
+// ---------- видимые узлы ----------
+function visible(){const v=[];(function w(id){v.push(N[id]);if(open.has(id))N[id].kids.forEach(w)})("co");return v}
+// ---------- силовая раскладка ----------
+let rnd=1;const rand=()=>((rnd=rnd*16807%2147483647)/2147483647);
+function place(nodes,W,H){
+ nodes.forEach(n=>{if(n.x==null){const p=n.par&&N[n.par].x!=null?N[n.par]:{x:W/2,y:H/2};const a=rand()*6.28;n.x=p.x+Math.cos(a)*40;n.y=p.y+Math.sin(a)*40;n.vx=n.vy=0}});
+ const ids=new Set(nodes.map(n=>n.id));
+ const edges=nodes.filter(n=>n.par&&ids.has(n.par)).map(n=>[N[n.par],n]).concat(WAN.filter(([a,b])=>ids.has(a)&&ids.has(b)).map(([a,b])=>[N[a],N[b],1]));
+ return {edges,step(k){
+  for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){const a=nodes[i],b=nodes[j];let dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy+.01;const f=(a.kind==="site"||b.kind==="site"?9000:2600)/d2;const d=Math.sqrt(d2);dx/=d;dy/=d;a.vx-=dx*f;a.vy-=dy*f;b.vx+=dx*f;b.vy+=dy*f}
+  edges.forEach(([a,b,w])=>{const L=w?300:(b.kind==="site"?220:b.kind==="host"||b.kind==="group"?62:b.kind==="subnet"?110:80);const dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1,f=(d-L)*(w?.004:.04);a.vx+=dx/d*f;a.vy+=dy/d*f;b.vx-=dx/d*f;b.vy-=dy/d*f});
+  nodes.forEach(n=>{n.vx+=(W/2-n.x)*.0012;n.vy+=(H/2-n.y)*.0016;if(n.id==="co"){n.vx*=.3;n.vy*=.3}n.x+=n.vx*k;n.y+=n.vy*k;n.vx*=.55;n.vy*=.55;n.x=Math.max(90,Math.min(W-90,n.x));n.y=Math.max(40,Math.min(H-50,n.y))})}}}
+// ---------- радиальная раскладка ----------
+function radial(nodes,W,H){const ids=new Set(nodes.map(n=>n.id));const cx=W/2,cy=H/2;
+ const leaves=id=>{const k=N[id].kids.filter(x=>ids.has(x));return k.length?Math.max(1,Math.sqrt(k.reduce((s,x)=>s+leaves(x)**2,0))):1};
+ const ring=[0,95,175,250,320,380,430];
+ (function lay(id,a0,a1,dep){const n=N[id];const a=(a0+a1)/2;n.x=cx+Math.cos(a)*ring[dep]*.95;n.y=cy+Math.sin(a)*ring[dep]*.95;n.ang=a;n.dep=dep;let s=a0;const kk=N[id].kids.filter(x=>ids.has(x));const t=kk.reduce((q,x)=>q+leaves(x),0);N[id].kids.filter(x=>ids.has(x)).forEach(k=>{const w=(a1-a0)*leaves(k)/t;lay(k,s,s+w,dep+1);s+=w})})("co",-Math.PI/2,Math.PI*1.5,0);
+ return {edges:nodes.filter(n=>n.par&&ids.has(n.par)).map(n=>[N[n.par],n]).concat(WAN.filter(([a,b])=>ids.has(a)&&ids.has(b)).map(([a,b])=>[N[a],N[b],1])),step(){}}}
+// ---------- выпуклая оболочка (для «по площадкам») ----------
+function hull(p){p=p.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);if(p.length<3)return p;const c=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);const lo=[],up=[];for(const q of p){while(lo.length>1&&c(lo[lo.length-2],lo[lo.length-1],q)<=0)lo.pop();lo.push(q)}for(const q of p.slice().reverse()){while(up.length>1&&c(up[up.length-2],up[up.length-1],q)<=0)up.pop();up.push(q)}return lo.slice(0,-1).concat(up.slice(0,-1))}
+const siteOf=n=>{while(n&&n.kind!=="site")n=N[n.par];return n};
+// ---------- отрисовка ----------
+const sv=document.getElementById("sv"),cv=document.getElementById("cv");let V=(location.hash.slice(1)||"a"),lay;
+function draw(){const W=cv.clientWidth,H=cv.clientHeight;sv.setAttribute("viewBox",`0 0 ${W} ${H}`);
+ const dark=V==="a";cv.className=dark?"dark":"light";const nodes=visible(),ids=new Set(nodes.map(n=>n.id));
+ const hi=new Set();let x=N[sel];while(x){hi.add(x.id);x=N[x.par]}
+ let s="";
+ if(V==="b"){["s1","s2","s3","s4","s5"].forEach(sid=>{const pts=nodes.filter(n=>siteOf(n)===N[sid]).map(n=>[n.x,n.y]);if(!pts.length)return;const h=hull(pts);const c=COL[N[sid].st];
+  s+=`<path d="M${h.map(p=>p.join(",")).join("L")}Z" fill="${c}" fill-opacity=".035" stroke="${c}" stroke-opacity=".10" stroke-width="${pts.length>2?40:34}" stroke-linejoin="round"/>`;})}
+ if(V==="c"){[95,175,250,320,380].forEach(r=>s+=`<circle cx="${W/2}" cy="${H/2}" r="${r*.95}" fill="none" stroke="#EEF1F5"/>`)}
+ lay.edges.forEach(([a,b,w])=>{const on=hi.has(a.id)&&hi.has(b.id);const c=dark?(on?"#FF5FA8":"rgba(201,210,224,.22)"):(on?"#D6157A":"#C9D2E0");
+  if(V==="c"&&!w){const mx=(a.x+b.x)/2+(W/2-(a.x+b.x)/2)*.15,my=(a.y+b.y)/2+(H/2-(a.y+b.y)/2)*.15;s+=`<path d="M${a.x},${a.y}Q${mx},${my} ${b.x},${b.y}" fill="none" stroke="${c}" stroke-width="${on?2:1.1}"/>`}
+  else s+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${w?(dark?"rgba(30,123,176,.7)":"#1E7BB0"):c}" stroke-width="${on?2:w?1.4:1.1}" ${w?'stroke-dasharray="5 4"':""}/>`});
+ nodes.forEach(n=>{const r=R[n.kind]*(n.kind==="subnet"?Math.min(1.5,.8+Math.log10(n.cnt+1)/4):1);const c=COL[n.st];const closed=n.kids.length&&!open.has(n.id);const isSel=n.id===sel;
+  const fill=n.kind==="company"||n.kind==="site"?(dark?"#16233A":"#fff"):n.kind==="router"?(dark?"#C9D2E0":"#0F1A2B"):n.kind==="unknown"?"none":c;
+  const stroke=n.kind==="company"||n.kind==="site"||n.kind==="unknown"?c:(dark?"#0F1A2B":"#fff");
+  s+=`<g data-id="${n.id}" style="cursor:pointer">`;
+  if(dark&&n.st!=="ok"&&n.kind!=="router")s+=`<circle cx="${n.x}" cy="${n.y}" r="${r+7}" fill="${c}" opacity=".18"/>`;
+  if(isSel)s+=`<circle cx="${n.x}" cy="${n.y}" r="${r+6}" fill="none" stroke="${dark?"#fff":"#D6157A"}" stroke-width="2"/>`;
+  s+=n.kind==="router"?`<rect x="${n.x-r}" y="${n.y-r}" width="${2*r}" height="${2*r}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`
+   :`<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${n.kind==="site"||n.kind==="company"?3:1.5}" ${n.kind==="unknown"?'stroke-dasharray="3 2"':""}/>`;
+  if(closed)s+=`<text x="${n.x}" y="${n.y+4}" text-anchor="middle" style="font-size:12px;font-weight:700;fill:${c}">+</text>`;
+  const big=n.kind==="company"||n.kind==="site";const show=big||n.kind==="subnet"||n.kind==="router"||n.kind==="unknown"||hi.has(n.id)||n.kind==="group"||n.st!=="ok"||nodes.length<40;
+  if(show){let lx=n.x,ly=n.y+r+13,an="middle";if(V==="c"&&n.dep>1){const ca=Math.cos(n.ang);lx=n.x+(ca>=0?r+6:-r-6);ly=n.y+4;an=ca>=0?"start":"end"}
+   const lbl=n.kind==="site"?`${n.label} · ${n.cnt.toLocaleString("ru")}`:n.label;
+   s+=`<text x="${lx}" y="${ly}" text-anchor="${an}" style="font-size:${big?12.5:11}px;font-weight:${big||isSel?600:400};fill:${dark?(big?"#fff":"#AEB9CB"):(big?"#141B26":"#4A5566")}">${lbl}</text>`}
+  s+=`</g>`});
+ sv.innerHTML=s;info()}
+function info(){const n=N[sel];const st={ok:"норма",wa:"предупреждение",ba:"авария"}[n.st];const path=[];let x=n;while(x){path.unshift(x.label);x=N[x.par]}
+ document.getElementById("info").innerHTML=`<div class="t2" style="font-size:12px">${path.slice(0,-1).join(" / ")}</div>
+ <div style="display:flex;align-items:center;gap:8px"><h2 style="font-family:Manrope;font-size:19px">${n.label}</h2><span class="tag ${n.st==="ba"?"m":n.st==="wa"?"y":"g"}">${st}</span></div>
+ <div class="t2" style="font-size:12.5px">${KIND[n.kind]}${n.cnt?" · "+n.cnt.toLocaleString("ru")+" хостов":""}</div>
+ ${n.kind==="host"?`<dl class="kv"><dt>ОС</dt><dd>Windows Server 2022</dd><dt>IP</dt><dd>10.10.4.12</dd><dt>Система</dt><dd><a>1С:ERP</a> › прод › Сервер приложений 1С</dd><dt>Состояние</dt><dd><span class="dot ba"></span>CPU 97 % · 25 мин</dd><dt>Актуальность</dt><dd>4 дн</dd></dl>`:""}
+ <div class="toolbar"><span class="btn s p">Открыть карточку</span><span class="btn s">Показать в «Хостах»</span></div>
+ <div class="card"><h3>Связи · ${N[n.par]?1:0}+${n.kids.length}</h3><table style="font-size:12.5px">${N[n.par]?`<tr><td style="text-align:left">вверх</td><td>${N[n.par].label}</td></tr>`:""}${n.kids.slice(0,6).map(k=>`<tr><td style="text-align:left"><span class="dot ${N[k].st}"></span>${N[k].label}</td><td class="t2">${KIND[N[k].kind]}</td></tr>`).join("")}</table></div>`}
+function relayout(anim){const W=cv.clientWidth,H=cv.clientHeight;const nodes=visible();lay=V==="c"?radial(nodes,W,H):place(nodes,W,H);
+ if(V==="c"){draw();return}if(!anim){for(let i=0;i<500;i++)lay.step(1);draw();return}let f=0;(function t(){lay.step(1);lay.step(1);draw();if(++f<70)requestAnimationFrame(t)})()}
+sv.addEventListener("click",e=>{const g=e.target.closest("g[data-id]");if(!g)return;const id=g.dataset.id;sel=id;if(N[id].kids.length){open.has(id)?open.delete(id):open.add(id)}relayout(true)});
+document.querySelectorAll("#vs span").forEach(s=>{if(s.dataset.v===V)s.classList.add("on");s.onclick=()=>{location.hash=s.dataset.v;location.reload()}});
+relayout(false);
+</script></body></html>
