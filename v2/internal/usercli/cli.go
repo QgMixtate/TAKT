@@ -259,14 +259,14 @@ func read(path string) (profile, error) {
 }
 func execute(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json", "site list --context-file PRIVATE [--q TEXT --has collectors|agents|assets|networks|infra_objects|empty|deletable --sort name|fallback|collectors|agents|assets|networks|infra_objects --order asc|desc --limit 1..500]", "site create --context-file PRIVATE --name NAME --fallback TEAM_SUBJECT_UUID", "site rename --context-file PRIVATE --id SITE_UUID --revision REV --name NAME [--fallback TEAM_SUBJECT_UUID]", "site delete --context-file PRIVATE --id SITE_UUID --revision REV"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
+		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json", "site list --context-file PRIVATE [--q TEXT --has collectors|agents|assets|networks|infra_objects|empty|deletable --sort name|fallback|collectors|agents|assets|networks|infra_objects --order asc|desc --limit 1..500]", "site create --context-file PRIVATE --name NAME --fallback TEAM_SUBJECT_UUID", "site rename --context-file PRIVATE --id SITE_UUID --revision REV --name NAME [--fallback TEAM_SUBJECT_UUID]", "site delete --context-file PRIVATE --id SITE_UUID --revision REV", "segment list --context-file PRIVATE [--site ID --collector ID --origin manual|reported --state active|inactive --stale --q TEXT|IP|CIDR --sort name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at --order asc|desc --limit 1..500]", "segment proposals --context-file PRIVATE [--site ID --collector ID --reason routed|too_wide|other_collector --state proposed|accepted|rejected|all --q IP|CIDR]", "segment accept --context-file PRIVATE --id PROPOSAL_UUID --revision REV [--cidrs A/22,B/22] [--name NAME]", "segment reject --context-file PRIVATE --id PROPOSAL_UUID --revision REV"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
 	}
 	if len(args) == 0 {
 		return fail(2, "COMMAND_REQUIRED")
 	}
 	operation := args[0]
 	args = args[1:]
-	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" || operation == "site" {
+	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" || operation == "site" || operation == "segment" {
 		if len(args) == 0 {
 			return fail(2, "SUBCOMMAND_REQUIRED")
 		}
@@ -300,6 +300,12 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 	has := f.String("has", "", "")
 	sortBy := f.String("sort", "", "")
 	order := f.String("order", "", "")
+	siteID := f.String("site", "", "")
+	collectorID := f.String("collector", "", "")
+	origin := f.String("origin", "", "")
+	reason := f.String("reason", "", "")
+	stale := f.Bool("stale", false, "")
+	cidrs := f.String("cidrs", "", "")
 	if f.Parse(args) != nil || f.NArg() != 0 || (*contextFile == "" && operation != "local-status") {
 		return fail(2, "INVALID_ARGUMENTS")
 	}
@@ -553,6 +559,69 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 				return fail(2, "INVALID_ARGUMENTS")
 			}
 			method, path, body = "POST", "/api/v1/sites/"+*id+"/delete", map[string]string{"revision": *revision}
+		default:
+			return fail(2, "UNKNOWN_COMMAND")
+		}
+		raw, _, e := call(ctx, c, p, method, path, body)
+		if e != nil {
+			return e
+		}
+		if e = render(out, raw, operation, *format); e != nil {
+			return fail(5, "OUTPUT_UNAVAILABLE")
+		}
+		return nil
+	}
+	if strings.HasPrefix(operation, "segment ") {
+		// C58.02: сегменты площадки и «найдены, включить?» — тот же API, что Web «Обнаружение» (решения — администратор).
+		method, path := "GET", ""
+		var body any
+		for _, v := range []string{*siteID, *collectorID} {
+			if v != "" && !identifier.Valid(v) {
+				return fail(2, "INVALID_RESOURCE_ID")
+			}
+		}
+		if (operation == "segment accept" || operation == "segment reject") && (!identifier.Valid(*id) || *revision == "") {
+			return fail(2, "INVALID_ARGUMENTS")
+		}
+		if *limit < 1 || *limit > 500 {
+			return fail(2, "INVALID_PAGINATION")
+		}
+		v := url.Values{"limit": []string{fmt.Sprint(*limit)}}
+		for k, x := range map[string]string{"site": *siteID, "collector": *collectorID, "q": *q, "sort": *sortBy, "order": *order} {
+			if x != "" {
+				v.Set(k, x)
+			}
+		}
+		switch operation {
+		case "segment list":
+			for k, x := range map[string]string{"origin": *origin, "state": *state} {
+				if x != "" && !(k == "state" && x == "open") {
+					v.Set(k, x)
+				}
+			}
+			if *stale {
+				v.Set("stale", "true")
+			}
+			path = "/api/v1/segments?" + v.Encode()
+		case "segment proposals":
+			if *reason != "" {
+				v.Set("reason", *reason)
+			}
+			if *state != "" && *state != "open" {
+				v.Set("state", *state)
+			}
+			path = "/api/v1/segments/proposals?" + v.Encode()
+		case "segment accept":
+			in := map[string]any{"revision": *revision}
+			if *cidrs != "" {
+				in["cidrs"] = strings.Split(*cidrs, ",")
+			}
+			if *name != "" {
+				in["name"] = *name
+			}
+			method, path, body = "POST", "/api/v1/segments/proposals/"+*id+"/accept", in
+		case "segment reject":
+			method, path, body = "POST", "/api/v1/segments/proposals/"+*id+"/reject", map[string]string{"revision": *revision}
 		default:
 			return fail(2, "UNKNOWN_COMMAND")
 		}

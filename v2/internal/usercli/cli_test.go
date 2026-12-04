@@ -369,3 +369,56 @@ func TestSiteCommands(t *testing.T) {
 		t.Fatal("invalid fallback id must be an argument error", code)
 	}
 }
+
+// C58.02: сегменты — список с фильтрами (таблица), предложения, «включить» частями, «не включать».
+func TestSegmentCommands(t *testing.T) {
+	collector, proposal := identifier.New(), identifier.New()
+	var bodies []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var b map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&b)
+		}
+		q := r.URL.Query()
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/v1/segments" && q.Get("collector") == collector && q.Get("stale") == "true" && q.Get("origin") == "reported" && q.Get("state") == "" && q.Get("q") == "10.0.0.5":
+			_, _ = w.Write([]byte(`{"items":[{"network_id":"n","cidr":"10.0.0.0/24","name":"eth0 10.0.0.0/24","site_name":"Москва","collector_id":"` + collector + `","origin":"reported","active":true,"stale":true,"present_hosts":4,"revision":"1"}],"total":1}`))
+		case r.Method == "GET" && r.URL.Path == "/api/v1/segments/proposals" && q.Get("reason") == "too_wide" && q.Get("state") == "":
+			_, _ = w.Write([]byte(`{"items":[{"proposal_id":"` + proposal + `","cidr":"10.20.0.0/16","reason":"too_wide","via":"eth1","site_name":"Москва","collector_id":"c","state":"proposed","last_reported":"x","revision":"1"}],"total":1}`))
+		case r.Method == "POST" && r.URL.Path == "/api/v1/segments/proposals/"+proposal+"/accept":
+			bodies = append(bodies, b)
+			_, _ = w.Write([]byte(`{"network_ids":["a","b"]}`))
+		case r.Method == "POST" && r.URL.Path == "/api/v1/segments/proposals/"+proposal+"/reject":
+			bodies = append(bodies, b)
+			_, _ = w.Write([]byte(`{"done":true}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "context.json")
+	if e := writeNew(path, profile{Version: 1, Server: server.URL, DevHTTP: true, Tenant: identifier.New(), User: identifier.New(), Cookie: "surveyscan_session=s", CSRF: "csrf", Expires: time.Now().Add(time.Hour)}); e != nil {
+		t.Fatal(e)
+	}
+	code, out, _ := invoke(context.Background(), "segment", "list", "--context-file", path, "--collector", collector, "--stale", "--origin", "reported", "--q", "10.0.0.5", "--output", "table")
+	if code != 0 || !strings.Contains(out, "10.0.0.0/24") || !strings.Contains(out, "STALE") {
+		t.Fatal("segment list", code, out)
+	}
+	code, out, _ = invoke(context.Background(), "segment", "proposals", "--context-file", path, "--reason", "too_wide", "--output", "table")
+	if code != 0 || !strings.Contains(out, "10.20.0.0/16") {
+		t.Fatal("segment proposals", code, out)
+	}
+	if code, _, _ = invoke(context.Background(), "segment", "accept", "--context-file", path, "--id", proposal, "--revision", "1", "--cidrs", "10.20.4.0/22,10.20.8.0/22"); code != 0 {
+		t.Fatal("accept", code)
+	}
+	if parts, _ := bodies[0]["cidrs"].([]any); len(parts) != 2 || bodies[0]["revision"] != "1" {
+		t.Fatal("accept body", bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "segment", "reject", "--context-file", path, "--id", proposal, "--revision", "2"); code != 0 || bodies[1]["revision"] != "2" {
+		t.Fatal("reject", code, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "segment", "accept", "--context-file", path, "--id", "bad", "--revision", "1"); code != 2 {
+		t.Fatal("invalid proposal id must be an argument error", code)
+	}
+}

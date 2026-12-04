@@ -161,3 +161,14 @@ NetworksReport { major, report_id, tenant_id, source_id, generation_id, collecte
   «нельзя удалить» (`blockers` в списке, 409 `SITE_NOT_EMPTY` с сообщением и кодами), фильтры/сортировка/страницы
   списка, `surveyscanctl site list|create|rename|delete`, OPERATIONS §21. `surveyscanctl segment` — с сегментами в
   C58.02. Проверено: integration (весь internal/app), unit (в т. ч. CLI), web generate/build.
+- 2026-12-04: «да, начинай C58.02». **C58.02 сделано**: контракт `c58-networks` (`contracts/networks.go`, отчёт
+  `SURVEYSCAN-NETWORKS-V1`), collector — интерфейсы/маршруты/ARP при старте и раз в 15 мин (Windows — интерфейсы),
+  центр — приём (mTLS + подпись), разбор на сегменты (сразу — сети интерфейсов /22–/30) и предложения (`routed`,
+  `too_wide` частями, `other_collector` — перенос), отсев (loopback, link-local, IPv6, docker/мосты/туннели/VPN,
+  /31–/32, маршрут по умолчанию); выключенное администратором не включается, отклонённое не предлагается, пропавшее из
+  отчёта — `stale`; API `GET /api/v1/segments`, `/segments/proposals` (фильтры, сортировка, страницы), accept/reject
+  (аудит), `GET /api/v1/collectors/{id}/networks`; `surveyscanctl segment list|proposals|accept|reject`;
+  миграция 0086 (update_smoke — фикстура 0087), OPERATIONS §22. Проверено: unit (разбор /proc, классификация, CLI),
+  integration (весь `internal/...`), отчёт на реальных таблицах ОС песочницы, web generate/build. Smoke с настоящим
+  collector (`discovery_smoke.py`) — в CI (в песочнице Docker Hub отвечает 429). Не сделано: Web — по макетам 3b;
+  маршруты/ARP на Windows; стенд — заданием.

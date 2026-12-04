@@ -46,6 +46,10 @@ func (r *Registry) discoveryDo(w http.ResponseWriter, req *http.Request, status 
 		access.APIError(w, 409, "TARGET_EXISTS")
 		return
 	}
+	if errors.Is(e, sources.ErrSegmentBusy) { // C58.02: перенос сегмента, у которого идёт обнаружение
+		access.APIError(w, 409, "SEGMENT_DISCOVERY_RUNNING")
+		return
+	}
 	if e != nil {
 		cmdbError(w, req, e)
 		return

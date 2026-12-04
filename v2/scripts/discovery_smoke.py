@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""C51.02 — сквозное обследование сети: настоящие центр и collector (обвязка machine_smoke).
+"""C51.02 + C58.02 — сквозное обследование сети: настоящие центр и collector (обвязка machine_smoke).
 
 Администратор заводит подсеть 127.0.0.0/30 для collector площадки через Web API, оператор-администратор запускает
 обследование; collector без ручной настройки забирает задание (mTLS), выполняет пробы TCP/ARP/ICMP с пределами
-D-13 и сдаёт подписанный результат; центр отмечает найденные узлы. Отчёт — .local/c51-discovery-smoke.json.
+D-13 и сдаёт подписанный результат; центр отмечает найденные узлы. C58.02: collector при старте сам сообщает свои
+сети (интерфейсы, маршруты, ARP) — центр заводит сегменты площадки и предложения «включить?». Отчёт — .local/c51-discovery-smoke.json.
 """
 import http.client, json, ssl, sys, time
 from pathlib import Path
@@ -52,7 +53,27 @@ def scenario(**s):
     audit = s['sql']("SELECT count(*) FROM audit.audit_events WHERE action LIKE 'discovery.%'")
     assert int(audit) >= 2
     checks.append('network creation and run request audited')
-    report = {'package': 'C51', 'task': 'C51.02', 'status': 'passed', 'count': len(checks), 'checks': checks}
+    # C58.02: collector при старте сам сообщил свои сети (подписанный отчёт SURVEYSCAN-NETWORKS-V1) → сегменты площадки
+    started = time.time()
+    while time.time() - started < 90:
+        status, nets, _ = req('GET', f"/api/v1/collectors/{collector}/networks", headers={'Cookie': h['Cookie']})
+        if status == 200:
+            break
+        time.sleep(2)
+    assert status == 200 and nets['interfaces'] and nets['platform'] == 'linux', (status, nets)
+    reasons = sorted({x['reason'] for x in nets['ignored']})
+    assert any(i['kind'] == 'loopback' for i in nets['interfaces']) and 'loopback' in reasons, nets
+    status, segs, _ = req('GET', f"/api/v1/segments?collector={collector}&origin=reported", headers={'Cookie': h['Cookie']})
+    assert status == 200, status
+    status, props, _ = req('GET', f"/api/v1/segments/proposals?collector={collector}&state=all", headers={'Cookie': h['Cookie']})
+    assert status == 200, status
+    assert all(x['origin'] == 'reported' and x['active'] for x in segs['items']), segs
+    checks.append(f"collector reported its own networks without manual config: {len(nets['interfaces'])} interfaces, {len(nets['routes'])} routes, "
+                  f"{len(nets['neighbors'])} neighbours; segments enabled {segs['total']} {[x['cidr'] for x in segs['items']]}, "
+                  f"proposed {props['total']} {[(x['cidr'], x['reason']) for x in props['items']]}, ignored reasons {reasons}")
+    status, _, _ = req('GET', '/api/v1/segments?origin=bogus', headers={'Cookie': h['Cookie']})
+    assert status == 400, status
+    report = {'package': 'C51', 'task': 'C51.02+C58.02', 'status': 'passed', 'count': len(checks), 'checks': checks}
     (STATE / 'c51-discovery-smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=1) + '\n')
     print(json.dumps(report, ensure_ascii=False))
 

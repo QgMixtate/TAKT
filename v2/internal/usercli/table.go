@@ -49,6 +49,25 @@ func render(w io.Writer, raw []byte, operation, format string) error {
 				write(row["asset_uid"], row["observed_hostname"], row["freshness"])
 			}
 		}
+	case operation == "segment list":
+		write("NETWORK_ID", "CIDR", "NAME", "SITE", "COLLECTOR", "ORIGIN", "ACTIVE", "STALE", "PRESENT", "REVISION")
+		items, _ := object["items"].([]any)
+		for _, item := range items {
+			if row, ok := item.(map[string]any); ok {
+				write(row["network_id"], row["cidr"], row["name"], row["site_name"], row["collector_id"], row["origin"], row["active"], row["stale"], row["present_hosts"], row["revision"])
+			}
+		}
+	case operation == "segment proposals":
+		write("PROPOSAL_ID", "CIDR", "REASON", "VIA", "SITE", "COLLECTOR", "STATE", "LAST_REPORTED", "REVISION")
+		items, _ := object["items"].([]any)
+		for _, item := range items {
+			if row, ok := item.(map[string]any); ok {
+				write(row["proposal_id"], row["cidr"], row["reason"], row["via"], row["site_name"], row["collector_id"], row["state"], row["last_reported"], row["revision"])
+			}
+		}
+	case strings.HasPrefix(operation, "segment "):
+		write("NETWORK_IDS", "DONE")
+		write(object["network_ids"], object["done"])
 	case strings.HasPrefix(operation, "site "):
 		write("SITE_ID", "NAME", "FALLBACK", "COLLECTORS", "AGENTS", "ASSETS", "NETWORKS", "REVISION", "BLOCKERS")
 		items, _ := object["items"].([]any)

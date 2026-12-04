@@ -719,7 +719,7 @@ func (c *Collector) Run(ctx context.Context) error {
 	go func() { finished <- server.ListenAndServeTLS("", "") }()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	renewalAt, profileAt, heartbeatAt, discoveryAt, targetsAt, probesAt := time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	renewalAt, profileAt, heartbeatAt, discoveryAt, targetsAt, probesAt, networksAt := time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	var discoveryBusy, probesBusy atomic.Bool
 	for {
 		select {
@@ -754,6 +754,16 @@ func (c *Collector) Run(ctx context.Context) error {
 				if !time.Now().Before(discoveryAt) && c.signing != nil { // C51.02: задания обследования сети из Web
 					go c.discoveryLoop(ctx, &discoveryBusy)
 					discoveryAt = time.Now().Add(30 * time.Second)
+				}
+				if !time.Now().Before(networksAt) && c.signing != nil { // C58.02: свои сети → сегменты площадки
+					task, cancel := context.WithTimeout(ctx, 15*time.Second)
+					if err := c.sendNetworks(task); err != nil && ctx.Err() == nil {
+						telemetry.Log(os.Stderr, "collector", "networks_report_unavailable")
+						networksAt = time.Now().Add(time.Minute) // повтор раньше, чем через 15 мин
+					} else {
+						networksAt = time.Now().Add(networksInterval)
+					}
+					cancel()
 				}
 				if !time.Now().Before(probesAt) && c.signing != nil { // C55.02: доступность хостов площадки
 					go c.probeLoop(ctx, &probesBusy)

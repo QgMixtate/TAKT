@@ -199,3 +199,26 @@ func (s *MachineService) verifyCollectorSigned(ctx context.Context, tx pgx.Tx, f
 	}
 	return signed.Payload, actor, nil
 }
+
+// SubmitNetworks — C58.02: отчёт сетей collector (домен подписи SURVEYSCAN-NETWORKS-V1, c58-networks): подпись ключом
+// collector, отправитель — он сам по mTLS; сети раскладываются на сегменты его площадки и предложения.
+func (s *MachineService) SubmitNetworks(ctx context.Context, fp string, raw []byte, now time.Time) (contracts.NetworksResult, error) {
+	var out contracts.NetworksResult
+	tx, e := s.Pool.Begin(ctx)
+	if e != nil {
+		return out, e
+	}
+	defer tx.Rollback(ctx)
+	payload, actor, e := s.verifyCollectorSigned(ctx, tx, fp, raw, contracts.NetworksSignaturePrefix)
+	if e != nil {
+		return out, e
+	}
+	var r contracts.NetworksReport
+	if e = strict(payload, &r); e != nil || r.Check(now) != nil {
+		return out, domain.Invalid
+	}
+	if out, e = (Store{}).ApplyNetworksReport(ctx, tx, actor.Tenant, actor.Source, actor.Site, r, now); e != nil {
+		return out, e
+	}
+	return out, tx.Commit(ctx)
+}

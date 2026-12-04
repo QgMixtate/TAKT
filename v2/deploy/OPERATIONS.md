@@ -438,6 +438,33 @@ surveyscan-server site-rename --tenant T --site SITE_ID --name "Новое им�
 ```
 Сегменты площадки (подсети коллекторов) — C58.02: коллектор сообщает их сам, администратор включает/правит в Web.
 
+## 22. Сегменты площадки из сетей коллектора (C58.02) [CI: unit, integration, smoke с настоящим collector; на стенде — не проверено]
+Collector при старте и раз в 15 мин сам сообщает свои сети: интерфейсы и адреса, маршруты, соседей ARP (Linux —
+`/proc/net/route`, `/proc/net/arp`; Windows — пока только интерфейсы). Отчёт подписан ключом collector
+(`SURVEYSCAN-NETWORKS-V1`, `POST /api/v1/machine/networks`, контракт `c58-networks`); к узлам сети ничего не
+отправляется. Настройка collector не нужна; центр без C58 отвечает 404 — collector молча пропускает.
+Что делает центр:
+- сеть интерфейса от /22 до /30 — **сразу сегмент** площадки collector (подсеть обнаружения C51, `origin=reported`,
+  пробы TCP+ARP+ICMP, без расписания — сканирование только по «Обнаружить» или расписанию);
+- отсекаются: loopback, link-local, IPv6, выключенные интерфейсы, /31–/32, виртуальные интерфейсы (docker*, br-*,
+  veth*, virbr*, cni*, flannel*, cali*, vxlan*, tun*/tap*/wg*, VPN) и маршрут по умолчанию — причина видна в
+  `GET /api/v1/collectors/{id}/networks` (`ignored`);
+- «найдены, включить?» (`GET /api/v1/segments/proposals`): сеть интерфейса шире /22 (`too_wide` — включается
+  частями не шире /22), сеть за маршрутизатором (`routed`, пробы TCP+ICMP), сеть уже закреплена за другим collector
+  (`other_collector` — «включить» переносит сегмент к этому collector; если идёт обнаружение — 409
+  `SEGMENT_DISCOVERY_RUNNING`). Решения — администратор: `POST .../proposals/{id}/accept` (`{"revision","cidrs"?,
+  "name"?}`), `.../reject` (`{"revision"}`), в журнале аудита; отклонённое больше не предлагается;
+- выключенный администратором сегмент collector снова не включает; сегмент, которого нет в последнем отчёте, не
+  удаляется — `stale=true` («не сообщается»).
+Сегменты: `GET /api/v1/segments` — фильтры `site`, `collector`, `origin`, `state`, `stale`, `q` (имя; адрес —
+сегменты с ним; CIDR — сегменты внутри), `sort`, `order`, `offset`/`limit`. Командная строка:
+```
+surveyscanctl segment list      --context-file CTX [--collector ID --stale --q 10.0.0.5] [--output table]
+surveyscanctl segment proposals --context-file CTX [--reason too_wide|routed|other_collector]
+surveyscanctl segment accept    --context-file CTX --id PROPOSAL --revision REV [--cidrs 10.20.4.0/22,10.20.8.0/22]
+surveyscanctl segment reject    --context-file CTX --id PROPOSAL --revision REV
+```
+
 ## Что ещё не проверено независимо (C33.04)
 Установка «с нуля» по этому документу оператором, не писавшим его; восстановление на стенде пользователя;
 реальный AD; Windows 10/11; дистрибутивы кроме Debian 12/Ubuntu 24.04.

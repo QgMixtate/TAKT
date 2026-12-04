@@ -1,0 +1,678 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:surveyscan:c58:networks:1:0",
+ "title": "C58.02 — отчёт сетей коллектора (SURVEYSCAN-NETWORKS-V1) и сегменты площадки",
+ "$defs": {
+  "NetworkInterface": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "mac": {
+     "type": "string",
+     "pattern": "^([0-9a-f]{2}(:[0-9a-f]{2}){5})?$"
+    },
+    "addresses": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 49
+     }
+    },
+    "up": {
+     "type": "boolean"
+    },
+    "kind": {
+     "enum": [
+      "ethernet",
+      "wifi",
+      "virtual",
+      "loopback",
+      "tunnel"
+     ]
+    }
+   },
+   "required": [
+    "name",
+    "mac",
+    "addresses",
+    "up",
+    "kind"
+   ],
+   "additionalProperties": false
+  },
+  "NetworkRoute": {
+   "type": "object",
+   "properties": {
+    "prefix": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 49
+    },
+    "gateway": {
+     "type": "string",
+     "maxLength": 45
+    },
+    "interface": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "metric": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "prefix",
+    "gateway",
+    "interface",
+    "metric"
+   ],
+   "additionalProperties": false
+  },
+  "NetworkNeighbor": {
+   "type": "object",
+   "properties": {
+    "ip": {
+     "type": "string",
+     "minLength": 2,
+     "maxLength": 45
+    },
+    "mac": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+    },
+    "interface": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "ip",
+    "mac",
+    "interface"
+   ],
+   "additionalProperties": false
+  },
+  "NetworksReport": {
+   "type": "object",
+   "properties": {
+    "major": {
+     "const": 1
+    },
+    "report_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "tenant_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "source_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "generation_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "collected_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "platform": {
+     "enum": [
+      "linux",
+      "windows"
+     ]
+    },
+    "interfaces": {
+     "type": "array",
+     "maxItems": 256,
+     "items": {
+      "$ref": "#/$defs/NetworkInterface"
+     }
+    },
+    "routes": {
+     "type": "array",
+     "maxItems": 1024,
+     "items": {
+      "$ref": "#/$defs/NetworkRoute"
+     }
+    },
+    "neighbors": {
+     "type": "array",
+     "maxItems": 4096,
+     "items": {
+      "$ref": "#/$defs/NetworkNeighbor"
+     }
+    }
+   },
+   "required": [
+    "major",
+    "report_id",
+    "tenant_id",
+    "source_id",
+    "generation_id",
+    "collected_at",
+    "platform",
+    "interfaces",
+    "routes",
+    "neighbors"
+   ],
+   "additionalProperties": false
+  },
+  "SignedNetworksReport": {
+   "type": "object",
+   "properties": {
+    "payload": {
+     "$ref": "#/$defs/NetworksReport"
+    },
+    "payload_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "key_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "signature": {
+     "type": "string",
+     "minLength": 86,
+     "maxLength": 86
+    }
+   },
+   "required": [
+    "payload",
+    "payload_sha256",
+    "key_id",
+    "signature"
+   ],
+   "additionalProperties": false,
+   "description": "Подпись Ed25519 ключом collector над \"SURVEYSCAN-NETWORKS-V1\\n\" + канонический JSON payload (как C51/C55/C57; C03 не меняется). POST /api/v1/machine/networks (mTLS collector)."
+  },
+  "NetworksResult": {
+   "type": "object",
+   "properties": {
+    "report_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "active": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "proposed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "ignored": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "report_id",
+    "active",
+    "proposed",
+    "ignored"
+   ],
+   "additionalProperties": false
+  },
+  "Candidate": {
+   "type": "object",
+   "properties": {
+    "cidr": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 49
+    },
+    "interface": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "via": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "reason": {
+     "enum": [
+      "interface",
+      "routed",
+      "too_wide",
+      "loopback",
+      "link_local",
+      "ipv6",
+      "virtual_interface",
+      "point_to_point",
+      "default_route",
+      "down"
+     ]
+    }
+   },
+   "required": [
+    "cidr",
+    "interface",
+    "via",
+    "reason"
+   ],
+   "additionalProperties": false
+  },
+  "CollectorNetworks": {
+   "type": "object",
+   "properties": {
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "report_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "platform": {
+     "enum": [
+      "linux",
+      "windows"
+     ]
+    },
+    "collected_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "received_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "interfaces": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/NetworkInterface"
+     }
+    },
+    "routes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/NetworkRoute"
+     }
+    },
+    "neighbors": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/NetworkNeighbor"
+     }
+    },
+    "ignored": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Candidate"
+     }
+    }
+   },
+   "required": [
+    "collector_id",
+    "report_id",
+    "platform",
+    "collected_at",
+    "received_at",
+    "interfaces",
+    "routes",
+    "neighbors",
+    "ignored"
+   ],
+   "additionalProperties": false
+  },
+  "Segment": {
+   "type": "object",
+   "properties": {
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "cidr": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 49
+    },
+    "origin": {
+     "enum": [
+      "manual",
+      "reported"
+     ]
+    },
+    "interface": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "active": {
+     "type": "boolean"
+    },
+    "probes": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "tcp",
+       "arp",
+       "icmp"
+      ]
+     }
+    },
+    "schedule_minutes": {
+     "oneOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "reported_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "stale": {
+     "type": "boolean"
+    },
+    "present_hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "missing_hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "last_run_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_run_state": {
+     "oneOf": [
+      {
+       "enum": [
+        "queued",
+        "running",
+        "done",
+        "failed"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    },
+    "created_at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "network_id",
+    "site_id",
+    "site_name",
+    "collector_id",
+    "name",
+    "cidr",
+    "origin",
+    "interface",
+    "active",
+    "probes",
+    "schedule_minutes",
+    "reported_at",
+    "stale",
+    "present_hosts",
+    "missing_hosts",
+    "last_run_at",
+    "last_run_state",
+    "revision",
+    "created_at"
+   ],
+   "additionalProperties": false
+  },
+  "SegmentPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Segment"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false
+  },
+  "SegmentProposal": {
+   "type": "object",
+   "properties": {
+    "proposal_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "cidr": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 49
+    },
+    "reason": {
+     "enum": [
+      "routed",
+      "too_wide",
+      "other_collector"
+     ]
+    },
+    "via": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "state": {
+     "enum": [
+      "proposed",
+      "accepted",
+      "rejected"
+     ]
+    },
+    "first_reported": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "last_reported": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "decided_by": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "decided_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "network_ids": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "format": "uuid"
+     }
+    },
+    "holder_collector_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    }
+   },
+   "required": [
+    "proposal_id",
+    "collector_id",
+    "site_id",
+    "site_name",
+    "cidr",
+    "reason",
+    "via",
+    "state",
+    "first_reported",
+    "last_reported",
+    "decided_by",
+    "decided_at",
+    "network_ids",
+    "holder_collector_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  },
+  "ProposalPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SegmentProposal"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false
+  },
+  "AcceptInput": {
+   "type": "object",
+   "properties": {
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    },
+    "cidrs": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 16,
+     "items": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 49
+     }
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 128
+    }
+   },
+   "required": [
+    "revision"
+   ],
+   "additionalProperties": false
+  },
+  "AcceptResult": {
+   "type": "object",
+   "properties": {
+    "network_ids": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "format": "uuid"
+     }
+    }
+   },
+   "required": [
+    "network_ids"
+   ],
+   "additionalProperties": false
+  },
+  "SegmentListQuery": {
+   "description": "GET /api/v1/segments: site, collector (uuid), origin (manual|reported), state (active|inactive), stale (true|false), q (часть имени сегмента или площадки; адрес — сегменты, содержащие его; CIDR — сегменты внутри), sort (name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at), order (asc|desc), offset, limit (1..500). GET /api/v1/segments/proposals: site, collector, reason (routed|too_wide|other_collector), state (proposed по умолчанию|accepted|rejected|all), q (адрес или CIDR), sort (last_reported|first_reported|cidr|site|reason), order, offset, limit.",
+   "type": "object"
+  }
+ }
+}
