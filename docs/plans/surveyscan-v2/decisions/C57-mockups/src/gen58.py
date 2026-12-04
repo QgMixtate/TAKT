@@ -67,7 +67,7 @@ inner22 = top('Сбор данных / <b>Обнаружение</b>') + '''
 <div style="margin-left:auto;display:flex;gap:8px;padding-bottom:8px"><span class="sel-in" style="font-weight:400">Расписание: ежедневно 02:00 ▾</span><span class="btn p">Обнаружить всё</span></div></div>
 <div class="body"><div class="content">
  <div class="card" style="padding:12px 14px;display:flex;gap:12px;align-items:flex-end">
-  <div style="flex:1.6"><div class="lbl">Сканировать адрес, диапазон или подсеть</div><div class="inp" style="color:var(--text)">10.10.4.50-10.10.4.80</div></div>
+  <div style="flex:1.6"><div class="lbl">Сканировать адрес, диапазон или подсеть <span style="color:var(--text-2)">· только внутри сегментов</span></div><div class="inp" style="color:var(--text)">10.10.4.50-10.10.4.80</div></div>
   <div style="flex:1"><div class="lbl">Коллектор</div><div class="inp" style="color:var(--text)">авто: col-msk1-01 (сегмент app-prod) ▾</div></div>
   <div style="flex:1"><div class="lbl">Учётные данные</div><div class="inp" style="color:var(--text)">из сегмента: 2 ▾</div></div>
   <div style="padding-bottom:8px;white-space:nowrap"><span class="cb on"></span> собрать подробно</div>
@@ -93,7 +93,7 @@ inner22 = top('Сбор данных / <b>Обнаружение</b>') + '''
   <tr><td style="padding-left:24px">spb-srv <span class="muted">10.20.3.0/24</span></td><td class="t2">57</td></tr>
   <tr class="grp"><td>▸ Ещё 4 площадки</td><td style="font-weight:400" class="t2">3 коллектора</td></tr>
  </tbody></table>
- <div class="note"><b>Откуда сегменты.</b> Коллектор сам сообщает свои сети (интерфейсы, маршруты, соседи ARP); центр заводит их сегментами площадки. Отсечено автоматически: docker0 172.17.0.0/16, loopback, сети шире /16. Сети за маршрутизатором — только после «Включить».</div>
+ <div class="note"><b>Откуда сегменты.</b> Коллектор сам сообщает свои сети (интерфейсы, маршруты, соседи ARP); центр заводит их сегментами площадки. Отсечено автоматически: docker0 172.17.0.0/16, loopback, сети шире /22. Сети за маршрутизатором — только после «Включить».</div>
  <div class="card"><h3>Учётные данные сегмента app-prod</h3><table style="font-size:12.5px"><tr><td>SSH · svc-scan-lin</td><td class="t2">Linux</td></tr><tr><td>WinRM · CORP\\svc-scan</td><td class="t2">Windows</td></tr><tr><td colspan="2" class="t2" style="text-align:left">Этот коллектор, эти сети, эти права · <a>Изменить</a></td></tr></table></div>
 </div></div>
 <div class="pop" style="left:560px;top:300px;width:340px">
@@ -102,7 +102,7 @@ inner22 = top('Сбор данных / <b>Обнаружение</b>') + '''
  <div style="display:flex;gap:8px"><div style="flex:1"><div class="lbl">Среда</div><div class="inp" style="color:var(--text)">прод ▾</div></div><div style="flex:1.6"><div class="lbl">Компонент</div><div class="inp" style="color:var(--text)">Сервер приложений 1С ▾</div></div></div>
  <div style="font-size:12px" class="t2"><span class="cb on"></span> сначала взять в учёт (3 не в учёте) · <span class="cb on"></span> собрать подробно</div>
  <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn s">Отмена</span><span class="btn s p">Привязать</span></div></div>'''
-calls22 = (co(214, 140, 0, 1, "Одна форма: <b>адрес, диапазон или подсеть</b>; коллектор выбирается по сегменту сам."),
+calls22 = (co(214, 140, 0, 1, "Одна форма: <b>адрес, диапазон или подсеть</b>; коллектор выбирается по сегменту сам; вне сегментов — нельзя (C58, реш. 3)."),
            co(1436, 64, 0, 2, "<b>Обнаружить всё</b> — каждый коллектор сканирует свои сегменты; расписание рядом."),
            co(218, 268, 0, 3, "Групповые действия — на выбранные или <b>все по фильтру</b>; «Привязать» сразу берёт в учёт."),
            co(1203, 112, 0, 4, "Сегменты строятся вокруг коллекторов; сети за маршрутизатором — после «Включить»."))
@@ -143,7 +143,7 @@ inner23 = top('Сбор данных / Площадки / <b>ЦОД-1 · Мос�
   <tr><td style="padding-left:30px">office</td><td class="mono">10.10.8.0/22</td><td class="mono">688</td><td class="mono" style="color:var(--magenta)">94</td><td>WinRM</td><td class="t2">02:00</td></tr>
   <tr><td style="padding-left:30px">vdi</td><td class="mono">10.10.12.0/23</td><td class="mono">454</td><td class="mono" style="color:var(--magenta)">2</td><td>WinRM</td><td class="t2">02:00</td></tr>
   <tr style="background:#FFFBEF"><td style="padding-left:30px;color:#9A7110">найдена за маршрутизатором</td><td class="mono">10.30.0.0/22</td><td class="muted" colspan="2">через 10.10.9.1 · 14 ARP</td><td colspan="2"><span class="btn s p">Включить</span> <span class="btn s">Не сканировать</span></td></tr>
-  <tr class="grp"><td>▸ Отсечено автоматически · 3</td><td colspan="5" style="font-weight:400" class="t2">docker0 · lo · 10.0.0.0/8 (шире /16)</td></tr>
+  <tr class="grp"><td>▸ Отсечено автоматически · 3</td><td colspan="5" style="font-weight:400" class="t2">docker0 · lo · 10.0.0.0/8 (шире /22)</td></tr>
  </tbody></table></div>
  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
   <div class="card"><h3>Расписание</h3><div class="ulist"><div>Обнаружение — ежедневно 02:00 (как у компании) · <a>изменить для площадки</a></div><div>Подробный сбор найденного — после взятия в учёт</div></div></div>
