@@ -15,6 +15,9 @@ func console(ctx context.Context, pool *pgxpool.Pool, command string, args []str
 	if command == "portable-register" || command == "portable-import" {
 		return portableConsole(ctx, pool, command, args)
 	}
+	if command == "site-list" || command == "site-create" || command == "site-rename" {
+		return siteConsole(ctx, pool, command, args)
+	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	tenant := f.String("tenant", "", "")

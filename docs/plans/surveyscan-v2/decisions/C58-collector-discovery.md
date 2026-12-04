@@ -144,3 +144,10 @@ NetworksReport { major, report_id, tenant_id, source_id, generation_id, collecte
 
 ## Ход работ
 - 2026-12-04: проект написан, вопросы заданы; ответы — все рекомендованные варианты (выше). Код не начат.
+- 2026-12-04: «да, начинай C58.01». **C58.01 (серверная часть) сделано**: модуль scope (`internal/modules/scope/store.go`) —
+  площадки: список со счётчиками (collector, агенты, активы, подсети), создать (+ сетевая область `default`),
+  переименовать/сменить резервную команду, удалить пустую и не последнюю; API `/api/v1/sites*` (чтение — `assets:read`,
+  изменения — `sources:admin`, аудит `scope.site_*`), контракт `contracts/c58-sites.schema.json` (+ валидаторы Web),
+  команды консоли `site-list/site-create/site-rename`, OPERATIONS §21. Без миграций (уникальность имени — в коде под
+  блокировкой реестра). Проверено: integration `TestC58SitesAdmin` и весь integration `internal/app`, unit, architecture,
+  web generate/build, команды консоли на чистой БД. Не сделано: экран «Площадки» — после макета 3b; стенд — заданием.

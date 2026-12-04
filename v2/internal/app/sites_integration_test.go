@@ -1,0 +1,127 @@
+//go:build integration
+
+package app_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/QgMixtate/surveyscan/v2/internal/app"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/scope"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/health"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
+)
+
+// C58.01 (ISSUES №156): площадки из Web — список видят все, создаёт/меняет/удаляет только администратор; новая
+// площадка получает одну сетевую область (иначе collector не зарегистрировать); имя уникально без учёта регистра;
+// резервная команда — действующая команда; удалить можно только пустую; изменения — в аудите; ответы — по c58-sites.
+func TestC58SitesAdmin(t *testing.T) {
+	f := registrySetup(t)
+	ctx := f.ctx
+	doc, _ := os.ReadFile("../../contracts/c58-sites.schema.json")
+	d, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(doc)))
+	c := jsonschema.NewCompiler()
+	if e := c.AddResource("urn:surveyscan:c58:sites:1:0", d); e != nil {
+		t.Fatal(e)
+	}
+	check := func(def string, raw []byte) {
+		t.Helper()
+		sch, err := c.Compile("urn:surveyscan:c58:sites:1:0#/$defs/" + def)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
+		if err = sch.Validate(inst); err != nil {
+			t.Fatalf("%s violates c58-sites: %v\n%s", def, err, raw)
+		}
+	}
+	for _, u := range []struct{ name, role string }{{"op581", "operator"}, {"view581", "viewer"}} {
+		if err := f.users.Provision(ctx, false, tenant, "", u.name, password, u.role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	auth, _ := access.NewHTTP(f.users, "https://ui.example", false)
+	handler, _ := app.NewHTTP(auth, health.Handler(func(context.Context) error { return nil }), f.registry)
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	as := func(user string) func(method, path, body string, want int, def string) []byte {
+		b := newBrowser(t, server)
+		session := b.login(t, user)
+		return func(method, path, body string, want int, def string) []byte {
+			t.Helper()
+			code, raw, _ := b.request(t, method, path, body, session.CSRFToken, "https://ui.example", nil)
+			if code != want {
+				t.Fatalf("%s %s %s: want %d, got %d %s", method, path, user, want, code, raw)
+			}
+			if def != "" {
+				check(def, raw)
+			}
+			return raw
+		}
+	}
+	admin, op, view := as("admin"), as("op581"), as("view581")
+	team := "00000000-0000-4000-8000-000000000002"
+
+	var list app.SiteList
+	_ = json.Unmarshal(view("GET", "/api/v1/sites", "", 200, "SiteList"), &list)
+	if len(list.Items) != 1 || list.Items[0].ID != siteID || list.Items[0].Agents != 0 {
+		t.Fatalf("initial sites %+v", list)
+	}
+	body := `{"name":"Филиал Казань","fallback_subject_id":"` + team + `"}`
+	view("POST", "/api/v1/sites", body, 403, "")
+	op("POST", "/api/v1/sites", body, 403, "")
+	var kazan scope.Site
+	_ = json.Unmarshal(admin("POST", "/api/v1/sites", body, 201, "Site"), &kazan)
+	if kazan.Name != "Филиал Казань" || kazan.FallbackID != team || kazan.Fallback == "" || kazan.Revision != "1" {
+		t.Fatalf("created %+v", kazan)
+	}
+	var scopes int
+	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM scope.network_scopes WHERE tenant_id=$1 AND site_id=$2", tenant, kazan.ID).Scan(&scopes); e != nil || scopes != 1 {
+		t.Fatalf("network scopes of new site: %d %v", scopes, e)
+	}
+	admin("POST", "/api/v1/sites", `{"name":"  филиал казань ","fallback_subject_id":"`+team+`"}`, 409, "")
+	admin("POST", "/api/v1/sites", `{"name":"Склад","fallback_subject_id":"`+identifier.New()+`"}`, 422, "")
+	admin("POST", "/api/v1/sites", `{"name":"","fallback_subject_id":"`+team+`"}`, 422, "")
+	admin("POST", "/api/v1/sites", `{"name":"Склад","fallback_subject_id":"`+team+`","extra":1}`, 400, "")
+
+	var renamed scope.Site
+	_ = json.Unmarshal(admin("PATCH", "/api/v1/sites/"+kazan.ID, `{"name":"Казань"}`, 200, "Site"), &renamed)
+	if renamed.Name != "Казань" || renamed.Revision != "2" {
+		t.Fatalf("renamed %+v", renamed)
+	}
+	op("PATCH", "/api/v1/sites/"+kazan.ID, `{"name":"Казань-2"}`, 403, "")
+	admin("PATCH", "/api/v1/sites/"+kazan.ID, `{}`, 422, "")
+	admin("PATCH", "/api/v1/sites/"+identifier.New(), `{"name":"Нет"}`, 404, "")
+	_ = json.Unmarshal(view("GET", "/api/v1/sites", "", 200, "SiteList"), &list)
+	if len(list.Items) != 2 || list.Items[1].ID != kazan.ID || list.Items[1].Name != "Казань" {
+		t.Fatalf("sites after rename %+v", list)
+	}
+
+	// непустая площадка (источник и активы) не удаляется; пустая — удаляется вместе с сетевой областью
+	admin("POST", "/api/v1/sites/"+siteID+"/delete", `{}`, 409, "")
+	op("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{}`, 403, "")
+	admin("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{}`, 200, "")
+	admin("POST", "/api/v1/sites/"+kazan.ID+"/delete", `{}`, 404, "")
+	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM scope.network_scopes WHERE tenant_id=$1 AND site_id=$2", tenant, kazan.ID).Scan(&scopes); e != nil || scopes != 0 {
+		t.Fatalf("network scope left after delete: %d %v", scopes, e)
+	}
+	var audited int
+	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM audit.audit_events WHERE tenant_id=$1 AND object_type='site' AND object_id=$2 AND action IN ('scope.site_created','scope.site_updated','scope.site_deleted')", tenant, kazan.ID).Scan(&audited); e != nil || audited != 3 {
+		t.Fatalf("audit events %d %v", audited, e)
+	}
+
+	// площадка, на которую ссылается только выведенный источник, — тоже «не пустая» (FK), транзакция не ломается
+	var minsk scope.Site
+	_ = json.Unmarshal(admin("POST", "/api/v1/sites", `{"name":"Минск","fallback_subject_id":"`+team+`"}`, 201, "Site"), &minsk)
+	if _, e := f.pool.Exec(ctx, "INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'agent',$3,'revoked',$4)", tenant, identifier.New(), minsk.ID, identifier.New()); e != nil {
+		t.Fatal(e)
+	}
+	admin("POST", "/api/v1/sites/"+minsk.ID+"/delete", `{}`, 409, "")
+}

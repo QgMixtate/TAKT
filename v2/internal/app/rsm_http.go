@@ -526,6 +526,7 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 	r.labelHandlers(h, read, write, reply, created)
 	r.monitoringHandlers(h, read, write, reply)
 	r.infraHandlers(h, read, write, reply, created)
+	r.siteHandlers(h, read, write, reply, created)
 	h["GET /api/v1/rsm/overview"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		if _, ok := queryOnly(w, req); !ok {
 			return
