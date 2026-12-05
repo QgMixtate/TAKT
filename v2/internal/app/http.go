@@ -52,7 +52,8 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 			mux.HandleFunc("POST /api/v1/machine/inventory-capabilities", registry[0].Machine.inventoryCapabilities)
 			mux.HandleFunc("POST /api/v1/machine/discovery-jobs", registry[0].Machine.discoveryMachine)
 			mux.HandleFunc("POST /api/v1/machine/discovery-results", registry[0].Machine.discoveryMachine)
-			mux.HandleFunc("POST /api/v1/machine/networks", registry[0].Machine.networksMachine) // C58.02
+			mux.HandleFunc("POST /api/v1/machine/networks", registry[0].Machine.networksMachine)   // C58.02
+			mux.HandleFunc("POST /api/v1/machine/discovery-take", registry[0].Machine.takeMachine) // C58.04
 			mux.HandleFunc("POST /api/v1/machine/platform-snapshots", registry[0].platformMachine)
 			mux.HandleFunc("POST /api/v1/machine/metrics", registry[0].metricsMachine)
 			mux.HandleFunc("POST /api/v1/machine/probe-targets", registry[0].probeMachine)

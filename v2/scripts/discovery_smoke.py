@@ -101,7 +101,23 @@ def scenario(**s):
     status, runs, _ = req('GET', f"/api/v1/discovery/runs?collector={collector}&trigger=all", headers={'Cookie': h['Cookie']})
     assert runs['total'] == all_['queued'] and all(x['state'] in ('done', 'failed') for x in runs['items']), runs
     checks.append(f"discover all for the collector: {all_['segments']} segments, queued {all_['queued']}, finished {[ (x['cidr'], x['state'], x['found']) for x in runs['items']]}")
-    report = {'package': 'C51', 'task': 'C51.02+C58.02+C58.03', 'status': 'passed', 'count': len(checks), 'checks': checks}
+    # C58.04: «Взять в учёт» — настоящий collector оформляет узел подписанным наблюдением через свой spool
+    status, devs, _ = req('GET', f"/api/v1/discovery/devices?network={net['network_id']}&q=127.0.0.2", headers={'Cookie': h['Cookie']})
+    assert status == 200 and devs['total'] == 1 and devs['items'][0]['disposition'] == 'new', (status, devs)
+    status, took, _ = req('POST', '/api/v1/discovery/devices/take', {'items': [{'network_id': net['network_id'], 'ip': '127.0.0.2'}]}, h)
+    assert status == 200 and took['items'][0]['code'] in ('REQUESTED', 'IN_REGISTRY'), (status, took)
+    t0 = time.time()
+    while time.time() - t0 < 150:
+        status, devs, _ = req('GET', f"/api/v1/discovery/devices?network={net['network_id']}&q=127.0.0.2", headers={'Cookie': h['Cookie']})
+        if devs['items'][0]['take_state'] == 'observed':
+            break
+        time.sleep(3)
+    dev = devs['items'][0]
+    assert dev['take_state'] == 'observed' and dev['disposition'] == 'taken' and dev['asset_uid'], dev
+    kind = s['sql'](f"SELECT s.source_kind FROM assets.source_records r JOIN sources.sources s USING(tenant_id,source_id) WHERE r.source_local_id='discovered:{net['network_id']}:127.0.0.2'")
+    assert kind == 'collector', kind
+    checks.append(f"take into account: the real collector spooled a signed C03 observation (origin collector) and the centre created asset {dev['asset_uid']} in {time.time() - t0:.0f}s")
+    report = {'package': 'C51', 'task': 'C51.02+C58.02+C58.03+C58.04', 'status': 'passed', 'count': len(checks), 'checks': checks}
     (STATE / 'c51-discovery-smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=1) + '\n')
     print(json.dumps(report, ensure_ascii=False))
 

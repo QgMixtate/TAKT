@@ -480,3 +480,51 @@ func TestDiscoveryCommands(t *testing.T) {
 		t.Fatal("bad minutes must be an argument error", code)
 	}
 }
+
+// C58.04: «Обнаруженные устройства» — список с фильтрами (таблица) и групповые действия по сегменту и адресам.
+func TestDeviceCommands(t *testing.T) {
+	network, component := identifier.New(), identifier.New()
+	var bodies []map[string]any
+	var paths []string
+	var query url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var b map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&b)
+		}
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/v1/discovery/devices":
+			query = r.URL.Query()
+			_, _ = w.Write([]byte(`{"items":[{"ip":"10.0.0.10","ptr_name":"srv10.lab","kind":"linux","ports":[22],"network_name":"eth0","site_name":"Москва","disposition":"new","asset_uid":null,"systems":[],"last_seen":"t"}],"total":1}`))
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v1/discovery/devices/"):
+			bodies, paths = append(bodies, b), append(paths, r.URL.Path)
+			_, _ = w.Write([]byte(`{"items":[{"network_id":"` + network + `","ip":"10.0.0.10","result":"done","code":"REQUESTED"}],"done":1}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "context.json")
+	if e := writeNew(path, profile{Version: 1, Server: server.URL, DevHTTP: true, Tenant: identifier.New(), User: identifier.New(), Cookie: "surveyscan_session=s", CSRF: "csrf", Expires: time.Now().Add(time.Hour)}); e != nil {
+		t.Fatal(e)
+	}
+	code, out, _ := invoke(context.Background(), "device", "list", "--context-file", path, "--kind", "linux", "--port", "22", "--in-registry", "false", "--q", "10.0.0.0/24", "--output", "table")
+	if code != 0 || !strings.Contains(out, "srv10.lab") || query.Get("kind") != "linux" || query.Get("port") != "22" || query.Get("in_registry") != "false" || query.Get("q") != "10.0.0.0/24" {
+		t.Fatal("device list", code, out, query)
+	}
+	code, out, _ = invoke(context.Background(), "device", "take", "--context-file", path, "--network", network, "--ips", "10.0.0.10, 10.0.0.11", "--component", component, "--output", "table")
+	items, _ := bodies[0]["items"].([]any)
+	if code != 0 || paths[0] != "/api/v1/discovery/devices/take" || len(items) != 2 || bodies[0]["component_id"] != component || !strings.Contains(out, "REQUESTED") {
+		t.Fatal("device take", code, out, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "device", "ignore", "--context-file", path, "--network", network, "--ips", "10.0.0.12", "--reason", "гостевой принтер"); code != 0 || bodies[1]["reason"] != "гостевой принтер" {
+		t.Fatal("device ignore", code, bodies)
+	}
+	if code, _, _ = invoke(context.Background(), "device", "collect", "--context-file", path, "--ips", "10.0.0.12"); code != 2 {
+		t.Fatal("collect without segment must be an argument error", code)
+	}
+	if code, _, _ = invoke(context.Background(), "device", "erase", "--context-file", path, "--network", network, "--ips", "10.0.0.12"); code != 2 {
+		t.Fatal("unknown action", code)
+	}
+}

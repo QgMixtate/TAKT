@@ -246,6 +246,9 @@ func (c *Collector) discoveryLoop(ctx context.Context, busy *atomic.Bool) {
 		return
 	}
 	defer busy.Store(false)
+	if _, e := c.takeTick(ctx); e != nil && ctx.Err() == nil { // C58.04: «Взять в учёт» — наблюдения в spool
+		telemetry.Log(os.Stderr, "collector", "discovery_take_unavailable")
+	}
 	if e := c.discoveryTick(ctx); e != nil && ctx.Err() == nil {
 		telemetry.Log(os.Stderr, "collector", "discovery_unavailable")
 	}

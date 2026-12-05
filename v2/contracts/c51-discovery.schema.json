@@ -795,6 +795,15 @@
        "type": "null"
       }
      ]
+    },
+    "purpose": {
+     "enum": [
+      "collect",
+      "install"
+     ]
+    },
+    "scope": {
+     "$ref": "#/$defs/CredentialScope"
     }
    },
    "required": [
@@ -806,7 +815,9 @@
     "revision",
     "secret_changed_at",
     "targets",
-    "public_key"
+    "public_key",
+    "purpose",
+    "scope"
    ],
    "additionalProperties": false,
    "description": "Учётка сбора без секрета: секрет хранится только в хранилище секретов центра и не возвращается"
@@ -1119,6 +1130,37 @@
     "items"
    ],
    "additionalProperties": false
+  },
+  "CredentialScope": {
+   "type": "object",
+   "properties": {
+    "all": {
+     "type": "boolean"
+    },
+    "collector_ids": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "type": "string",
+      "format": "uuid"
+     }
+    },
+    "network_ids": {
+     "type": "array",
+     "maxItems": 256,
+     "items": {
+      "type": "string",
+      "format": "uuid"
+     }
+    }
+   },
+   "required": [
+    "all",
+    "collector_ids",
+    "network_ids"
+   ],
+   "additionalProperties": false,
+   "description": "C58.04: область учётки — all (любой collector) или перечисленные collector и сегменты; для purpose=install all запрещено. PUT /api/v1/discovery/credentials/{id}/scope {revision, all, collector_ids, network_ids} (sources:admin)"
   }
  }
 }

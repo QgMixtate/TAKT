@@ -66,6 +66,9 @@ type credentialCreate struct {
 	Kind     string        `json:"kind"`
 	Username string        `json:"username"`
 	Secret   CollectSecret `json:"secret"`
+	// C58.04: назначение (collect — по умолчанию, install — установка агента, область обязательна) и область
+	Purpose string                   `json:"purpose,omitempty"`
+	Scope   *sources.CredentialScope `json:"scope,omitempty"`
 }
 
 type credentialPatch struct {
@@ -136,7 +139,7 @@ func (r *Registry) collectHandlers() map[string]route51 {
 				if e != nil {
 					return nil, e
 				}
-				c, e := src51.CreateCredential(ctx, tx, id.TenantID, cid, body.Name, body.Kind, body.Username, public)
+				c, e := src51.CreateCredentialScoped(ctx, tx, id.TenantID, cid, body.Name, body.Kind, body.Username, public, body.Purpose, body.Scope)
 				if e == nil {
 					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.credential_created", "collect_credential", c.ID)
 				}

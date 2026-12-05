@@ -2,19 +2,25 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/pki"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/telemetry"
 )
 
 // C58.02 — сегменты площадки из отчётов сетей collector (contracts/c58-networks.schema.json):
@@ -251,5 +257,218 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 				return map[string]any{"items": items, "total": total}, e
 			})
 		})},
+		// C58.04: «Обнаруженные устройства» — узлы всех сегментов с фильтрами
+		"GET /api/v1/discovery/devices": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			v, ok := queryOnly(w, req, "site", "collector", "network", "q", "kind", "disposition", "state", "port", "in_registry", "bound", "seen_from", "seen_to", "sort", "order", "offset", "limit")
+			if !ok {
+				return
+			}
+			offset, limit, ok := offsetLimit(w, v)
+			if !ok {
+				return
+			}
+			desc, ok2 := orderParam(v)
+			q := sources.DeviceQuery{Site: v.Get("site"), Collector: v.Get("collector"), Network: v.Get("network"), Q: v.Get("q"), Kind: v.Get("kind"), Disposition: v.Get("disposition"),
+				State: v.Get("state"), InRegistry: v.Get("in_registry"), Bound: v.Get("bound"), Sort: v.Get("sort"), Desc: desc, Offset: offset, Limit: limit}
+			if p := v.Get("port"); p != "" {
+				n, e := strconv.Atoi(p)
+				if e != nil || n < 1 {
+					ok2 = false
+				}
+				q.Port = n
+			}
+			for k, dst := range map[string]**time.Time{"seen_from": &q.SeenFrom, "seen_to": &q.SeenTo} {
+				if s := v.Get(k); s != "" {
+					t, e := time.Parse(time.RFC3339, s)
+					if e != nil {
+						ok2 = false
+					}
+					*dst = &t
+				}
+			}
+			if !ok2 || !sources.ValidDeviceQuery(q) {
+				access.APIError(w, 400, "INVALID_QUERY")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:read", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				items, total, e := src51.Devices(ctx, tx, id.TenantID, q)
+				return map[string]any{"items": items, "total": total}, e
+			})
+		})},
+		"POST /api/v1/discovery/devices/ignore": {"jobs:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.deviceAction(w, req, "jobs:write", "discovery.devices_ignored", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
+				return src51.IgnoreDevices(ctx, tx, id.TenantID, id.UserID, b.Items, true, b.Reason)
+			})
+		})},
+		"POST /api/v1/discovery/devices/unignore": {"jobs:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.deviceAction(w, req, "jobs:write", "discovery.devices_unignored", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
+				return src51.IgnoreDevices(ctx, tx, id.TenantID, id.UserID, b.Items, false, "")
+			})
+		})},
+		// «Собрать подробно» — цели сбора группой (администратор, как и одиночная цель C51.03)
+		"POST /api/v1/discovery/devices/collect": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.deviceAction(w, req, "sources:admin", "discovery.devices_collect", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
+				out, e := src51.CollectDevices(ctx, tx, id.TenantID, b.Items, sources.CollectInput{Kind: b.Kind, Credential: b.Credential, Interval: b.Interval})
+				for _, o := range out {
+					if e == nil && o.Target != nil {
+						e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.target_created", "remote_target", *o.Target)
+					}
+				}
+				return out, e
+			})
+		})},
+		// «Взять в учёт» и «Привязать к системе/компоненту» (компонент — РСМ C54): актив создаёт наблюдение collector
+		"POST /api/v1/discovery/devices/take": {"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.deviceAction(w, req, "assets:write", "discovery.devices_taken", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
+				return r.takeDevices(ctx, tx, id, b.Items, b.Component)
+			})
+		})},
+		"POST /api/v1/discovery/devices/bind": {"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.deviceAction(w, req, "assets:write", "discovery.devices_bound", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
+				if b.Component == "" {
+					return nil, domain.Invalid
+				}
+				return r.takeDevices(ctx, tx, id, b.Items, b.Component)
+			})
+		})},
+		"PUT /api/v1/discovery/credentials/{credential_id}/scope": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			var body struct {
+				Revision string `json:"revision"`
+				sources.CredentialScope
+			}
+			if !readOperationBody(w, req, &body) {
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:admin", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				cid := req.PathValue("credential_id")
+				if e := src51.SetCredentialScope(ctx, tx, id.TenantID, cid, body.Revision, body.CredentialScope); e != nil {
+					return nil, e
+				}
+				if e := r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.credential_scope_changed", "collect_credential", cid); e != nil {
+					return nil, e
+				}
+				return src51.Credential(ctx, tx, id.TenantID, cid)
+			})
+		})},
 	}
+}
+
+type deviceActionBody struct {
+	Items      []sources.DeviceRef `json:"items"`
+	Reason     string              `json:"reason,omitempty"`
+	Kind       string              `json:"kind,omitempty"`
+	Credential string              `json:"credential_id,omitempty"`
+	Interval   int                 `json:"interval_seconds,omitempty"`
+	Component  string              `json:"component_id,omitempty"`
+}
+
+// deviceAction — групповое действие над найденными узлами: итог по каждому, одна запись аудита на действие.
+func (r *Registry) deviceAction(w http.ResponseWriter, req *http.Request, permission, action string, fn func(context.Context, pgx.Tx, accessport.Identity, deviceActionBody) ([]sources.DeviceOutcome, error)) {
+	var body deviceActionBody
+	if !readOperationBody(w, req, &body) {
+		return
+	}
+	if !sources.ValidRefs(body.Items) {
+		access.APIError(w, 422, "INVALID_INPUT")
+		return
+	}
+	r.discoveryDo(w, req, http.StatusOK, permission, func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+		items, e := fn(ctx, tx, id, body)
+		if e != nil {
+			return nil, e
+		}
+		done := 0
+		for _, o := range items {
+			if o.Result == "done" {
+				done++
+			}
+		}
+		if done > 0 {
+			if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, action, "discovery_devices", identifier.New()); e != nil {
+				return nil, e
+			}
+		}
+		return map[string]any{"items": items, "done": done}, nil
+	})
+}
+
+// takeDevices — «Взять в учёт» с необязательной привязкой к компоненту: уже известный реестру узел привязывается сразу,
+// новый — после наблюдения collector (TakeObserved → discoveryTaken).
+func (r *Registry) takeDevices(ctx context.Context, tx pgx.Tx, id accessport.Identity, items []sources.DeviceRef, component string) ([]sources.DeviceOutcome, error) {
+	if component != "" {
+		var alive bool
+		if !identifier.Valid(component) {
+			return nil, domain.Invalid
+		}
+		if e := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM cmdb.components WHERE tenant_id=$1 AND component_id=$2 AND retired_at IS NULL)", id.TenantID, component).Scan(&alive); e != nil {
+			return nil, e
+		}
+		if !alive {
+			return nil, domain.Invalid
+		}
+	}
+	out, e := src51.TakeDevices(ctx, tx, id.TenantID, id.UserID, items, component)
+	if e != nil || component == "" {
+		return out, e
+	}
+	for i, o := range out {
+		if o.Asset == nil {
+			continue
+		}
+		if _, e = r.CMDB.Bind(ctx, tx, id.TenantID, id.UserID, component, *o.Asset, "manual", false); e != nil && !errors.Is(e, domain.Conflict) {
+			return nil, e
+		}
+		out[i].Code = "BOUND"
+	}
+	return out, nil
+}
+
+// discoveryTaken — центр принял наблюдение collector о взятом в учёт узле: отметить и привязать к компоненту.
+// Ошибки не отменяют приём наблюдения (оно уже записано), только журналируются.
+func (r *Registry) discoveryTaken(ctx context.Context, o contracts.Observation, asset *string) {
+	tx, e := r.Pool.Begin(ctx)
+	if e != nil {
+		return
+	}
+	defer tx.Rollback(ctx)
+	component, e := src51.TakeObserved(ctx, tx, o.TenantID, o.Origin.SourceID, o.Record.LocalID, asset)
+	if e == nil && component != nil && asset != nil {
+		if _, e = r.CMDB.Bind(ctx, tx, o.TenantID, "collector:"+o.Origin.SourceID, *component, *asset, "manual", false); errors.Is(e, domain.Conflict) {
+			e = nil
+		}
+	}
+	if e == nil && asset != nil {
+		e = r.Audit.Record(ctx, tx, o.TenantID, "collector:"+o.Origin.SourceID, "discovery.device_taken", "asset", *asset)
+	}
+	if e == nil {
+		e = tx.Commit(ctx)
+	}
+	if e != nil {
+		telemetry.Log(os.Stderr, "registry", "discovery_take_mark_failed")
+	}
+}
+
+// takeMachine — collector забирает узлы, которые нужно оформить наблюдением («Взять в учёт»).
+func (m *MachineAPI) takeMachine(w http.ResponseWriter, req *http.Request) {
+	ctx, cancel := context.WithTimeout(req.Context(), 20*time.Second)
+	defer cancel()
+	if req.TLS == nil || len(req.TLS.VerifiedChains) == 0 || len(req.TLS.PeerCertificates) == 0 {
+		access.APIError(w, 401, "AUTHENTICATION_REQUIRED")
+		return
+	}
+	raw, e := io.ReadAll(http.MaxBytesReader(w, req.Body, 1024))
+	if e != nil || string(raw) != "{}" || req.URL.RawQuery != "" {
+		access.APIError(w, 400, "INVALID_JSON")
+		return
+	}
+	if m.Sources == nil || m.Sources.Pool == nil {
+		access.APIError(w, 503, "TEMPORARILY_UNAVAILABLE")
+		return
+	}
+	items, e := m.Sources.TakeJobs(ctx, pki.Fingerprint(req.TLS.PeerCertificates[0]))
+	if e != nil {
+		m.fail(w, e)
+		return
+	}
+	registryJSON(w, map[string]any{"items": items})
 }

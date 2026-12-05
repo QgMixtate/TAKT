@@ -65,6 +65,22 @@ func render(w io.Writer, raw []byte, operation, format string) error {
 				write(row["proposal_id"], row["cidr"], row["reason"], row["via"], row["site_name"], row["collector_id"], row["state"], row["last_reported"], row["revision"])
 			}
 		}
+	case operation == "device list":
+		write("IP", "PTR", "KIND", "PORTS", "SEGMENT", "SITE", "DISPOSITION", "ASSET", "SYSTEMS", "LAST_SEEN")
+		items, _ := object["items"].([]any)
+		for _, item := range items {
+			if row, ok := item.(map[string]any); ok {
+				write(row["ip"], row["ptr_name"], row["kind"], row["ports"], row["network_name"], row["site_name"], row["disposition"], row["asset_uid"], row["systems"], row["last_seen"])
+			}
+		}
+	case strings.HasPrefix(operation, "device "):
+		write("IP", "RESULT", "CODE", "TARGET", "ASSET")
+		items, _ := object["items"].([]any)
+		for _, item := range items {
+			if row, ok := item.(map[string]any); ok {
+				write(row["ip"], row["result"], row["code"], row["target_id"], row["asset_uid"])
+			}
+		}
 	case operation == "discovery runs":
 		write("RUN_ID", "CIDR", "RANGE", "SITE", "TRIGGER", "STATE", "REQUESTED_AT", "FOUND", "NEW", "MISSING")
 		items, _ := object["items"].([]any)

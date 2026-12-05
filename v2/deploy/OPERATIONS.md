@@ -489,6 +489,35 @@ surveyscanctl discovery runs     --context-file CTX [--state open --trigger all]
 surveyscanctl discovery schedule --context-file CTX --site SITE_ID --revision REV --minutes 240|off
 ```
 
+## 24. «Обнаруженные устройства», область учёток (C58.04) [CI: unit, integration, smoke с настоящим collector; на стенде — не проверено]
+`GET /api/v1/discovery/devices` (`sources:read`) — узлы всех сегментов: фильтры `site`, `collector`, `network`, `q`
+(адрес, диапазон `a-b`, подсеть — по адресу; иначе часть имени DNS или MAC), `kind` (по открытым портам: windows,
+linux, network, web, unknown), `disposition` (new/taken/ignored), `state`, `port`, `in_registry`, `bound`
+(в составе системы), `seen_from`/`seen_to`, сортировка, страницы. Групповые действия (`{"items":[{network_id, ip}]}`,
+до 500, итог по каждому узлу с кодом; одна запись аудита на действие):
+- `.../devices/ignore` (`reason` обязательна) и `.../unignore` — оператор (`jobs:write`); игнорированные не
+  считаются новыми и не собираются.
+- `.../devices/collect` — администратор: цели сбора группой; способ по портам (5985/5986 → WinRM, 22 → SSH, 161 →
+  SNMP) или `kind`; учётка — заданная или первая подходящая **в области** collector/сегмента; без способа — `NO_METHOD`,
+  без учётки — `NO_CREDENTIAL`, цель уже есть — `TARGET_EXISTS`. Отпечаток SSH/сертификат WinRM — при первом
+  подключении (C51.03).
+- `.../devices/take` («Взять в учёт», `component_id` — необязательно) и `.../devices/bind` (компонент обязателен) —
+  `assets:write`. Узел, уже известный реестру по адресу, отмечается сразу (и привязывается к компоненту). Новый — collector
+  подсети забирает его (`POST /api/v1/machine/discovery-take`) и кладёт в свой spool **подписанное наблюдение C03**
+  (origin — сам collector, запись `host/discovered:<сегмент>:<адрес>`, разделы identity по PTR и network с адресом и
+  MAC); доставка — как у наблюдений агентов. После приёма — актив (или «Разбор конфликтов», если совпали слабые
+  признаки с другим активом) и привязка к компоненту. Невыполненное через 10 мин выдаётся collector снова.
+Область учётки — «этот коллектор, эти сети»: `PUT /api/v1/discovery/credentials/{id}/scope`
+`{"revision","all",collector_ids,network_ids}` (администратор, аудит). Центр выдаёт секрет collector **только** для цели
+внутри области; учётки до C58.04 — «все collector». При создании учётки — `purpose` (`collect` — по умолчанию;
+`install` — для установки агента C58.05, только SSH/WinRM и только с областью) и `scope`.
+```
+surveyscanctl device list    --context-file CTX [--kind linux --in-registry false --q 10.0.0.0/24] [--output table]
+surveyscanctl device take    --context-file CTX --network SEGMENT --ips 10.0.0.10,10.0.0.11 [--component COMPONENT]
+surveyscanctl device collect --context-file CTX --network SEGMENT --ips 10.0.0.10 [--kind ssh --credential ID]
+surveyscanctl device ignore  --context-file CTX --network SEGMENT --ips 10.0.0.12 --reason "гостевой принтер"
+```
+
 ## Что ещё не проверено независимо (C33.04)
 Установка «с нуля» по этому документу оператором, не писавшим его; восстановление на стенде пользователя;
 реальный AD; Windows 10/11; дистрибутивы кроме Debian 12/Ubuntu 24.04.

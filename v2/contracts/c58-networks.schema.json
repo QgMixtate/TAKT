@@ -1104,6 +1104,416 @@
   "RunListQuery": {
    "description": "GET /api/v1/discovery/runs: site, collector, network (uuid), state (queued|running|done|failed|open), trigger (manual|schedule|all|site_schedule|scan), since (RFC 3339), sort (requested_at — по умолчанию новые сверху|finished_at|found|new_hosts|missing|cidr), order, offset, limit",
    "type": "object"
+  },
+  "Device": {
+   "type": "object",
+   "properties": {
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "network_name": {
+     "type": "string"
+    },
+    "cidr": {
+     "type": "string"
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "ip": {
+     "type": "string"
+    },
+    "mac": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "ptr_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "ports": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "icmp": {
+     "type": "boolean"
+    },
+    "kind": {
+     "enum": [
+      "windows",
+      "linux",
+      "network",
+      "web",
+      "unknown"
+     ]
+    },
+    "state": {
+     "enum": [
+      "present",
+      "missing"
+     ]
+    },
+    "first_seen": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "last_seen": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "disposition": {
+     "enum": [
+      "new",
+      "taken",
+      "ignored"
+     ]
+    },
+    "disposition_reason": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "disposition_by": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "disposition_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "take_state": {
+     "oneOf": [
+      {
+       "enum": [
+        "requested",
+        "observed"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "systems": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "bind_component_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "collect_targets": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "network_id",
+    "network_name",
+    "cidr",
+    "site_id",
+    "site_name",
+    "collector_id",
+    "ip",
+    "mac",
+    "ptr_name",
+    "ports",
+    "icmp",
+    "kind",
+    "state",
+    "first_seen",
+    "last_seen",
+    "disposition",
+    "disposition_reason",
+    "disposition_by",
+    "disposition_at",
+    "take_state",
+    "asset_uid",
+    "systems",
+    "bind_component_id",
+    "collect_targets"
+   ],
+   "additionalProperties": false
+  },
+  "DevicePage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Device"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false
+  },
+  "DeviceRef": {
+   "type": "object",
+   "properties": {
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "ip": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "network_id",
+    "ip"
+   ],
+   "additionalProperties": false
+  },
+  "DeviceActionInput": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 500,
+     "items": {
+      "$ref": "#/$defs/DeviceRef"
+     }
+    },
+    "reason": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "kind": {
+     "enum": [
+      "auto",
+      "ssh",
+      "winrm",
+      "snmp"
+     ]
+    },
+    "credential_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "interval_seconds": {
+     "type": "integer",
+     "minimum": 300,
+     "maximum": 86400
+    },
+    "component_id": {
+     "type": "string",
+     "format": "uuid"
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false,
+   "description": "POST /api/v1/discovery/devices/{ignore|unignore} (jobs:write; ignore — reason обязательна), /collect (sources:admin; kind, credential_id, interval_seconds), /take (assets:write; component_id — необязательно), /bind (assets:write; component_id обязателен)"
+  },
+  "DeviceOutcome": {
+   "type": "object",
+   "properties": {
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "ip": {
+     "type": "string"
+    },
+    "result": {
+     "enum": [
+      "done",
+      "skipped",
+      "failed"
+     ]
+    },
+    "code": {
+     "enum": [
+      "NOT_FOUND",
+      "TAKEN",
+      "IGNORED",
+      "NOT_IGNORED",
+      "NO_METHOD",
+      "NO_CREDENTIAL",
+      "TARGET_EXISTS",
+      "INVALID",
+      "TAKE_PENDING",
+      "IN_REGISTRY",
+      "REQUESTED",
+      "BOUND"
+     ]
+    },
+    "target_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    }
+   },
+   "required": [
+    "network_id",
+    "ip",
+    "result"
+   ],
+   "additionalProperties": false
+  },
+  "DeviceActionResult": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/DeviceOutcome"
+     }
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "done"
+   ],
+   "additionalProperties": false
+  },
+  "TakeItem": {
+   "type": "object",
+   "properties": {
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "ip": {
+     "type": "string"
+    },
+    "prefix": {
+     "type": "integer",
+     "minimum": 8,
+     "maximum": 32
+    },
+    "mac": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "ptr_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "network_scope_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "source_local_id": {
+     "type": "string",
+     "pattern": "^discovered:"
+    },
+    "requested_at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "network_id",
+    "ip",
+    "prefix",
+    "mac",
+    "ptr_name",
+    "site_id",
+    "network_scope_id",
+    "source_local_id",
+    "requested_at"
+   ],
+   "additionalProperties": false,
+   "description": "POST /api/v1/machine/discovery-take (mTLS collector, тело {}): {items: [TakeItem]} — узлы «Взять в учёт»; collector отправляет по каждому подписанное наблюдение C03 (origin collector, source_record host/source_local_id)"
+  },
+  "DeviceListQuery": {
+   "description": "GET /api/v1/discovery/devices (sources:read): site, collector, network (uuid), q (адрес, диапазон a-b, подсеть — по адресу; иначе часть имени DNS или MAC), kind (windows|linux|network|web|unknown — по открытым портам), disposition (new|taken|ignored), state (present|missing), port (открыт), in_registry, bound (true|false), seen_from (последний ответ не раньше), seen_to (впервые найден не позже) — RFC 3339; sort (ip|ptr|first_seen|last_seen|network|site|disposition|kind), order, offset, limit (1..500)",
+   "type": "object"
   }
  }
 }

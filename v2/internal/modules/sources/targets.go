@@ -157,7 +157,9 @@ func (Store) CreateTarget(ctx context.Context, tx pgx.Tx, tenant string, in Remo
 		}
 	}
 	var active bool
-	e = tx.QueryRow(ctx, "SELECT active FROM sources.collect_credentials WHERE tenant_id=$1 AND credential_id=$2 AND kind=$3", tenant, in.Credential, in.Kind).Scan(&active)
+	// C58.04: учётка сбора (не «для установки») и цель внутри её области — collector и/или сегмент
+	e = tx.QueryRow(ctx, `SELECT active AND purpose='collect' AND (scope_all OR $4::uuid=ANY(scope_collectors) OR $5::uuid=ANY(scope_networks))
+FROM sources.collect_credentials WHERE tenant_id=$1 AND credential_id=$2 AND kind=$3`, tenant, in.Credential, in.Kind, in.Collector, in.Network).Scan(&active)
 	if errors.Is(e, pgx.ErrNoRows) || (e == nil && !active) {
 		return RemoteTarget{}, domain.Invalid
 	}
@@ -384,7 +386,8 @@ func (s *MachineService) TargetForSecret(ctx context.Context, fp, target string)
 		return "", "", "", "", "", e
 	}
 	e = tx.QueryRow(ctx, `SELECT t.kind,c.username,c.credential_id::text FROM sources.remote_targets t JOIN sources.collect_credentials c ON c.tenant_id=t.tenant_id AND c.credential_id=t.credential_id
-WHERE t.tenant_id=$1 AND t.target_id=$2 AND t.collector_id=$3 AND t.state<>'disabled' AND c.active`, actor.Tenant, target, actor.Source).Scan(&kind, &username, &credential)
+WHERE t.tenant_id=$1 AND t.target_id=$2 AND t.collector_id=$3 AND t.state<>'disabled' AND c.active
+ AND (c.scope_all OR t.collector_id=ANY(c.scope_collectors) OR t.network_id=ANY(c.scope_networks))`, actor.Tenant, target, actor.Source).Scan(&kind, &username, &credential)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return "", "", "", "", "", domain.NotFound
 	}

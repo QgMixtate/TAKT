@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/QgMixtate/surveyscan/v2/contracts"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
 	sourceport "github.com/QgMixtate/surveyscan/v2/internal/modules/sources/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/jackc/pgx/v5"
+	"strings"
 )
 
 type MachineRegistry struct {
@@ -30,6 +32,10 @@ func (a MachineRegistry) Apply(ctx context.Context, fingerprint string, raw []by
 	})
 	if e != nil {
 		return contracts.RecordResult{}, e
+	}
+	// C58.04: наблюдение collector о взятом в учёт узле — отметить узел и привязать к компоненту
+	if observation.Origin.SourceKind == "collector" && strings.HasPrefix(observation.Record.LocalID, sources.TakeLocalPrefix) {
+		a.Registry.discoveryTaken(ctx, observation, result.AssetID)
 	}
 	return contracts.RecordResult{SourceID: observation.Origin.SourceID, ObservationID: observation.ID, Digest: signed.Digest, Disposition: result.Disposition, AssetID: result.AssetID, Reason: result.Reason, SpoolAction: "remove"}, nil
 }
