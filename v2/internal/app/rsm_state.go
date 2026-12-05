@@ -56,7 +56,7 @@ type hostInput struct {
 func hostColor(in hostInput, now time.Time) (string, []RSMReason) {
 	color, reasons := "green", []RSMReason{}
 	if in.Presence == "missing" {
-		color, reasons = "red", append(reasons, RSMReason{Code: "HOST_MISSING", Detail: "не найден полными обследованиями подсети"})
+		color, reasons = "red", append(reasons, RSMReason{Code: "HOST_MISSING", Detail: "не найден полными обнаружениями подсети"})
 	}
 	switch {
 	case in.LastInventory == nil:

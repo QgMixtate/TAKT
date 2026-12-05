@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "urn:surveyscan:c23:portable:1:0",
- "title": "Portable-аудит из Web (C23): площадки для init, регистрация ключа, итог импорта пакета",
+ "title": "Автономный аудит из Web (C23): площадки для init, регистрация ключа, итог импорта пакета",
  "$defs": {
   "PortableScopeList": {
    "description": "GET /api/v1/sources/portable-scopes (администратор)",
@@ -135,7 +135,7 @@
     },
     "discovery": {
      "type": "object",
-     "description": "C23.04: узлы обследования пакета (отсутствует — пакет без discovery.json)",
+     "description": "C23.04: узлы обнаружения пакета (отсутствует — пакет без discovery.json)",
      "additionalProperties": false,
      "required": [
       "hosts",

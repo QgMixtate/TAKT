@@ -193,7 +193,7 @@ func (st Store) open(ctx context.Context, tx pgx.Tx, tenant, asset string, s Sam
 	if suppressed != nil {
 		var number string
 		_ = tx.QueryRow(ctx, `SELECT number FROM itsm.tickets WHERE tenant_id=$1 AND ticket_id=$2`, tenant, *suppressed).Scan(&number)
-		if e = event(ctx, tx, tenant, id, "suppressed", "monitoring", "окно изменения "+number); e != nil {
+		if e = event(ctx, tx, tenant, id, "suppressed", "monitoring", "окно обслуживания "+number); e != nil {
 			return Change{}, e
 		}
 	}

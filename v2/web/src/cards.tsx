@@ -162,7 +162,7 @@ export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSyste
  // №113: число хостов в шапке — по привязкам сейчас (состояние РСМ пересчитывается раз в 5 мин)
  const c=d.component,st=d.state,hosts=!q&&!site&&!color?d.matched:(st?.hosts??0),stale=(st?.problems.stale??0)+(st?.problems.no_data??0),dev=d.baseline_summary.reduce((n,b)=>n+b.deviations,0);
  const keys=d.baseline_summary.map(b=>b.key);
- const cols:[string,string][]=[['ip','IP-адрес'],['site','Площадка'],['fresh','Свежесть'],...d.baseline_summary.map(b=>[b.key,b.key==='os'?'ОС':b.label] as [string,string]),['collected','Сбор']];
+ const cols:[string,string][]=[['ip','IP-адрес'],['site','Площадка'],['fresh','Актуальность'],...d.baseline_summary.map(b=>[b.key,b.key==='os'?'ОС':b.label] as [string,string]),['collected','Сбор']];
  const show=(k:string)=>!hidden.has(k);
  async function unbind(){if(!window.confirm('Отвязать выбранные хосты ('+picked.size+') от компонента? Изменение попадёт в историю.'))return;setBusy(true);setActError(null);try{for(const h of d!.hosts.filter(x=>picked.has(x.asset_uid)&&x.binding_id))await api.rsmUnbind(h.binding_id,csrf);setPicked(new Set());reload()}catch(e){setActError(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  const baselineSummary=d.baseline_summary.map(b=>(b.key==='os'?'':b.label+' ')+(b.expected||'есть')).join(' · ');

@@ -335,7 +335,7 @@ td>small,td small{display:block;font-size:9px;color:var(--muted)}
 .directory-form h3{margin:0 0 4px}
 .directory-form label{display:grid;gap:4px;font-size:13px;color:var(--muted,var(--text-2))}
 .directory-form input,.directory-form select,.directory-form textarea{font:inherit;color:inherit}
-/* C51 — обследования сети */
+/* C51 — обнаружения */
 .discovery .stack{display:grid;gap:22px}
 .seg-tabs{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-bottom:22px;background:#fff}
 .seg-tabs button{border:0;background:none;padding:9px 18px;font-size:12px;color:var(--text-2)}
@@ -835,7 +835,7 @@ dl.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0;f
 .col-menu{display:flex;flex-direction:column;gap:6px;padding:10px 12px;min-width:200px}
 .hosts-footer{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.hosts-footer label{display:inline-flex;gap:6px;align-items:center}
 @media(max-width:1000px){.hosts-grid{grid-template-columns:1fr}.hosts-tree{position:static;max-height:none}}
-/* C53.06 — здоровье */
+/* C53.06 — состояние */
 .health{display:flex;flex-direction:column;gap:12px}
 .health-head{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 16px}
 .health-head h2{margin:0;font-size:18px;display:flex;align-items:center;gap:8px}.health-head .hdot{width:10px;height:10px}
@@ -868,7 +868,7 @@ label.check,label.inline-check{display:inline-flex!important;flex-direction:row!
 .content .button.primary{width:auto;padding:7px 14px;font-size:13px;margin-top:8px;border-radius:6px}.desk-grid input{height:30px}
 .wizard-table td:last-child{white-space:nowrap;text-align:right}.wizard-table .form-row>*{flex:1 1 120px;min-width:0}
 .platform-item{padding:4px 0 10px;border-bottom:1px solid var(--line-2);margin-bottom:8px}.platform-item:last-child{border:0;margin:0}.platform-item p{margin:0 0 6px}
-/* C53.06 — здоровье: шапка, полоса инструментов и правая панель по макету 12 */
+/* C53.06 — состояние: шапка, полоса инструментов и правая панель по макету 12 */
 .health-top{display:flex;flex-wrap:wrap;gap:24px;align-items:center}
 .health-company{display:flex;gap:12px;align-items:center;border-radius:10px;padding:12px 20px;background:#EEF1F6}.health-company h2{margin:0;font-size:20px}.health-company p{margin:2px 0 0;font-size:14px}
 .health-company.hc-yellow{background:#FCF1D8}.health-company.hc-yellow p{color:#A06E00}.health-company.hc-red{background:var(--magenta-soft)}.health-company.hc-red p{color:var(--magenta)}.health-company.hc-green{background:#E2F5EC}.health-company.hc-green p{color:#127A4A}

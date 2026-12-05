@@ -311,7 +311,7 @@ WHERE h.tenant_id=$1 AND h.asset_uid=ANY($2::uuid[]) AND h.removed_at IS NULL GR
 			if x.asset != "" {
 				g.children = append(g.children, hostNode(x.asset, x.name))
 			} else {
-				g.children = append(g.children, &infraItem{node: InfraNode{Kind: "host", Name: x.name, Detail: "не обследован", Color: "grey", Counts: map[string]int{}}})
+				g.children = append(g.children, &infraItem{node: InfraNode{Kind: "host", Name: x.name, Detail: "не в учёте", Color: "grey", Counts: map[string]int{}}})
 			}
 		}
 		for _, k := range order {

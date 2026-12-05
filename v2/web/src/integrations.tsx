@@ -98,7 +98,7 @@ const eventNames:Record<string,string>={'ticket.created.v1':'Новое обра
 const deliveryNames:Record<string,string>={pending:'в очереди',delivered:'доставлено',dead:'не доставлено'};
 
 export function WebhooksView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
- // C53.07 (макет «Уведомления и интеграции»): получатели и журнал доставок слева, новый получатель и синхронизация с AD справа.
+ // C53.07 (макет «Интеграции»): получатели и журнал доставок слева, новый получатель и синхронизация с AD справа.
  const [list,setList]=useState<WebhookList|null>(null),[url,setUrl]=useState(''),[types,setTypes]=useState<WebhookEventType[]>(['asset.facts_changed.v1','responsibility.assigned.v1']);
  const [secret,setSecret]=useState(''),[open,setOpen]=useState(''),[dstate,setDstate]=useState<''|'pending'|'delivered'|'dead'>(''),[deliveries,setDeliveries]=useState<WebhookDelivery[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null);
  const load=()=>{api.webhooks().then(l=>{setList(l);setOpen(o=>o||(l.items.find(x=>x.dead)??l.items[0])?.subscription_id||'')}).catch(e=>{setError(e);expired(e,onExpired)})};
@@ -109,8 +109,8 @@ export function WebhooksView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  const sel=list.items.find(x=>x.subscription_id===open);
  const side=<>
   <div><h2>Новый получатель</h2><p className="sub">Каждый запрос подписан (HMAC-SHA256); при сбое — повторы с нарастающей паузой.</p></div>
-  {!list.enabled?(list.can_enable?<div className="notice" role="status">Уведомления выключены. Центр создаст ключ подписи сам и будет хранить его в защищённом хранилище. <button className="button small" disabled={busy} onClick={()=>void act(async()=>setList(await api.enableWebhooks(csrf)))}>Включить уведомления</button></div>
-   :<div className="notice" role="status">Уведомления недоступны: не включено хранилище секретов интеграций центра (OpenBao, раздел <code>integrations_path</code>) — см. руководство администратора, раздел «Установка».</div>):null}
+  {!list.enabled?(list.can_enable?<div className="notice" role="status">Интеграции выключены. Центр создаст ключ подписи сам и будет хранить его в защищённом хранилище. <button className="button small" disabled={busy} onClick={()=>void act(async()=>setList(await api.enableWebhooks(csrf)))}>Включить уведомления</button></div>
+   :<div className="notice" role="status">Интеграции недоступны: не включено хранилище секретов интеграций центра (OpenBao, раздел <code>integrations_path</code>) — см. руководство администратора, раздел «Установка».</div>):null}
   {secret?<div className="notice" role="status"><strong>Секрет подписи — сохраните его сейчас, больше он не показывается:</strong><div className="mono secret">{secret}</div>Получатель проверяет заголовок <code>X-SurveyScan-Signature: v1=HMAC-SHA256(секрет, timestamp + "." + тело)</code> и отбрасывает повторы по <code>X-SurveyScan-Event-Id</code>.<div><button className="button small" onClick={()=>setSecret('')}>Сохранил</button></div></div>:null}
   {list.enabled?<form className="form-grid" onSubmit={e=>{e.preventDefault();void act(async()=>{const r=await api.createWebhook(csrf,{url:url.trim(),event_types:types});setSecret(r.signing_secret);setUrl('')})}}>
    <label>Адрес (HTTPS)<input aria-label="Адрес получателя" placeholder="https://itsm.example/hook" value={url} onChange={e=>setUrl(e.target.value)}/></label>

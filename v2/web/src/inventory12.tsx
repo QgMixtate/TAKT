@@ -4,7 +4,7 @@ import {api,ApiError,errorMessage,type RecordPage12} from './api';
 // Разделы профиля инвентаризации 1.2 (агенты run12, SSH/WinRM-цели, portable). Данные читаются постранично по запросу.
 const sections12:[string,string][]=[['identity','Идентификация'],['os','Операционная система'],['network','Сеть'],['hardware','Оборудование'],['software','Программное обеспечение'],['updates','Обновления'],['services','Службы'],['users_groups','Пользователи и группы'],['routes_ports','Маршруты и порты'],['resources','Ресурсы и диски'],['protection','Средства защиты'],['neighbors','Соседи (LLDP/ARP)']];
 const status12:Record<string,string>={partial:'Собрано частично',unavailable:'Сбор недоступен',unsupported:'Не поддерживается',not_requested:'Не запрошено'};
-const kinds:Record<string,string>={agent:'Агент / SSH / WinRM',collector:'Collector',portable:'Portable-аудит'};
+const kinds:Record<string,string>={agent:'Агент / SSH / WinRM',collector:'Collector',portable:'Автономный аудит'};
 const acquisitions:Record<string,string>={agent:'Агент',ssh:'SSH',winrm:'WinRM'};
 const time=(v:string)=>new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
 

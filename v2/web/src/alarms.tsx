@@ -36,7 +36,7 @@ function AlarmSide({id,csrf,canWrite,onOpenAsset,onChanged,onExpired}:{id:string
    <dt>Открыта</dt><dd>{when(a.opened_at)} · {a.state==='open'?'держится '+span(a.opened_at):'закрыта '+when(a.closed_at)}</dd>
    <dt>Значение</dt><dd>{a.metric==='service_down'||a.metric==='unreachable'?(a.last_value>=1?'нарушение':'норма'):Math.round(a.last_value*10)/10+' %'}</dd>
    <dt>Инцидент</dt><dd>{a.incident?a.incident.number+' · '+a.incident.state:'—'}</dd>
-   {a.suppressed_by?<><dt>Подавлена</dt><dd>окно изменения {a.suppressed_by.number}</dd></>:null}
+   {a.suppressed_by?<><dt>Подавлена</dt><dd>окно обслуживания {a.suppressed_by.number}</dd></>:null}
   </dl>
   {canWrite&&a.state==='open'?<div className="row-actions">
    <button className="button primary" disabled={busy||!!a.acknowledged_at} onClick={()=>act(api.alarmAck(a.alarm_id,csrf,a.revision))}>{a.acknowledged_at?'Подтверждена':'Подтвердить'}</button>
@@ -60,7 +60,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onExpired}:{csrf:string;ca
    {key:'crit',n:c?.crit??null,label:'в аварии',tone:'warn',active:q.severity==='crit',onClick:view('open',{severity:'crit'})},
    {key:'warn',n:c?.warn??null,label:'предупреждения',tone:'amber',active:q.severity==='warn',onClick:view('open',{severity:'warn'})},
    {key:'inc',n:c?.with_incident??null,label:'с инцидентом',active:q.view==='incident',onClick:view('open',{view:'incident'})},
-   {key:'sup',n:c?.suppressed??null,label:'подавлены окном изменения',active:q.view==='suppressed',onClick:view('open',{view:'suppressed'})},
+   {key:'sup',n:c?.suppressed??null,label:'подавлены окном обслуживания',active:q.view==='suppressed',onClick:view('open',{view:'suppressed'})},
    {key:'closed',n:c?.closed_24h??null,label:'закрыты за 24 ч',active:q.state==='closed',onClick:view('closed')}]}/>
   <Split side={open?<AlarmSide key={open} id={open} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:undefined}>
    <div className="filter-row">
@@ -118,14 +118,14 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
     <label>Критичность системы не ниже <select value={s.incident_min_criticality} onChange={e=>setSettings({...s,incident_min_criticality:e.target.value as MonitoringSettings['incident_min_criticality']})}><option value="medium">средняя</option><option value="high">высокая</option><option value="critical">критичная</option></select></label>
     <label>Авария держится, мин <input type="number" min={0} max={1440} value={s.incident_hold_minutes} onChange={e=>setSettings({...s,incident_hold_minutes:Number(e.target.value)})}/></label>
     <label>Влияние / срочность <span className="inline"><select aria-label="Влияние" value={s.incident_impact} onChange={e=>setSettings({...s,incident_impact:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select><select aria-label="Срочность" value={s.incident_urgency} onChange={e=>setSettings({...s,incident_urgency:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select></span></label>
-    <p className="muted">Один инцидент на систему за 1 ч (новые тревоги — комментарием); во время окна изменения C49 не создаётся; закрытие тревоги — комментарий, инцидент не закрывается сам.</p>
+    <p className="muted">Один инцидент на систему за 1 ч (новые тревоги — комментарием); во время окна обслуживания C49 не создаётся; закрытие тревоги — комментарий, инцидент не закрывается сам.</p>
     <h2>Доступность ping/TCP</h2>
-    <label className="check"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Проверять раз в минуту с collector площадки</label>
+    <label className="check"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Проверять раз в минуту с коллектора площадки</label>
     <label>Кого проверять <select aria-label="Кого проверять" value={s.probe_min_criticality} onChange={e=>setSettings({...s,probe_min_criticality:e.target.value as MonitoringSettings['probe_min_criticality']})}><option value="any">все хосты с адресом</option><option value="low">системы: критичность низкая и выше</option><option value="medium">системы: средняя и выше</option><option value="high">системы: высокая и выше</option><option value="critical">системы: критичная</option></select></label>
     <p className="muted">ICMP, если нет ответа — TCP 22/80/443/445/3389 (отказ соединения тоже значит «жив»). Порог «нет ответа» — в таблице порогов.</p>
     <button className="button primary" disabled={busy}>Сохранить правило</button>
    </form>:null}
-   <Panel title="Уведомления"><p>Подписка в «Администрирование → Уведомления» на события «Тревога открыта», «Тревога: авария», «Тревога закрыта».</p></Panel>
+   <Panel title="Интеграции"><p>Подписка в «Администрирование → Интеграции» на события «Тревога открыта», «Тревога: авария», «Тревога закрыта».</p></Panel>
    <p className="muted">Хранение — VictoriaMetrics рядом с центром; пишет и читает только центр.</p>
   </>}>
   <Err e={lerr}/><Err e={error}/>{saved?<p className="ok-text" role="status">{saved}</p>:null}

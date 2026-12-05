@@ -1,5 +1,5 @@
 // Снимки демо-компании (scripts/demo_company_stand.py): «Состояние» (бывш. «Здоровье»), «Системы», карточки системы,
-// компонента и хоста, «Хосты» с фильтрами, «Тревоги», «Разбор конфликтов», «Источники», «Схема сети». Только для показа.
+// компонента и хоста, «Хосты» с фильтрами, «Тревоги», «Сверка», «Источники», «Схема сети». Только для показа.
 // node scripts/company_shots.mjs input.json OUT [ширина]
 import {readFileSync} from 'node:fs';
 import {chromium,expect} from '@playwright/test';
@@ -13,7 +13,7 @@ try{
  await page.getByLabel('Логин').fill(c.username);await page.getByLabel('Пароль',{exact:true}).fill(c.password);await page.getByRole('button',{name:'Войти',exact:true}).click();
  const nav=page.getByRole('navigation',{name:'Разделы'});await nav.waitFor();
  const go=async(re)=>{await nav.getByRole('button',{name:re}).first().click();await page.waitForTimeout(1800)};
- const STATE=/^(Состояние|Здоровье)/;
+ const STATE=/^Состояние/;
  await safe('01-state',async()=>{await go(STATE)});
  await safe('02-state-all',async()=>{const sel=page.getByRole('combobox',{name:'Показывать'});if(await sel.count())await sel.selectOption('all');await page.waitForTimeout(800)},true);
  await safe('03-state-row',async()=>{await page.locator('.health-table tr.h-row').first().click();await page.waitForTimeout(1000)});
@@ -31,7 +31,7 @@ try{
  await safe('11-host-monitoring',async()=>{await page.getByRole('tab',{name:/Мониторинг/}).first().click();await page.waitForTimeout(2000)});
  await page.keyboard.press('Escape');await page.waitForTimeout(500);
  await safe('12-alarms',async()=>{await go(/^Тревоги/)},true);
- await safe('13-reconcile',async()=>{await go(/^Разбор конфликтов/)},true);
+ await safe('13-reconcile',async()=>{await go(/^Сверка/)},true);
  await safe('14-sources',async()=>{await go(/^Источники/)},true);
  await safe('15-topology',async()=>{await go(/^Схема сети/)});
  await safe('16-org',async()=>{await go(/^Оргструктура/)},true);

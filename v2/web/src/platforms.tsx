@@ -8,7 +8,7 @@ const plural=(n:number,a:string,b:string,c:string)=>n%10===1&&n%100!==11?a:n%10>
 
 // C57.04 (решение пользователя 02.12, макет 13): отдельного раздела «Платформы» нет — экземпляр платформы (vCenter,
 // zVirt, KVM, Hyper-V, AD) — система в «Системах»; справа вместо состава РСМ — состав из снимка платформы и сверка:
-// «не обследованы» (объекты без хоста в реестре) и «удалены из платформы».
+// «не в учёте» (объекты без хоста в реестре) и «удалены из платформы».
 export const platformName:Record<string,string>={kvm:'KVM',vsphere:'VMware vSphere',ovirt:'zVirt / oVirt',redfish:'Redfish (BMC)',ad:'Active Directory',hyperv:'Hyper-V',proxmox:'Proxmox'};
 export const ago=(v:string|null)=>{if(!v)return 'снимка ещё нет';const m=Math.max(0,Math.round((Date.now()-Date.parse(v))/60000));return m<60?'снимок '+m+' мин назад':m<2880?'снимок '+Math.round(m/60)+' ч назад':'снимок '+Math.round(m/1440)+' дн назад'};
 const attr=(o:PlatformObjectView,k:string)=>{const v=o.attrs[k];return v===null||v===undefined||v===''?'':String(v)};
@@ -49,12 +49,12 @@ export function PlatformPanel({system,onOpenSystem,onOpenAsset,onExpired}:{syste
    {uerr?<div className="error" role="alert">{errorMessage(uerr)}</div>:null}
    {!ad?<Section title={'Гипервизоры · '+fmt(p.hosts)} note={(clusters?.items??[]).length?'кластеры: '+(clusters?.items??[]).map(c=>c.name).join(', '):undefined} open={isOpen('h',true)} onToggle={()=>toggle('h',true)}>
     {hostList.length===0?<p className="muted pad">{hosts?'Нет хостов по фильтру.':'Загрузка…'}</p>:hostList.map(h=><button key={h.ref} className="tree-row host" onClick={()=>h.asset_uid?onOpenAsset(h.asset_uid):undefined} disabled={!h.asset_uid}>
-     <span className={'hdot '+hostDot(h)}/><span className="tree-name">{h.name} · гипервизор</span><span className={'tree-note'+(h.asset_uid?'':' problem-text')}>{h.asset_uid?[attr(h,'version'),attr(h,'cpu_cores')?attr(h,'cpu_cores')+' ядер':''].filter(Boolean).join(' · ')||'карточка →':'не обследован'}</span></button>)}
+     <span className={'hdot '+hostDot(h)}/><span className="tree-name">{h.name} · гипервизор</span><span className={'tree-note'+(h.asset_uid?'':' problem-text')}>{h.asset_uid?[attr(h,'version'),attr(h,'cpu_cores')?attr(h,'cpu_cores')+' ядер':''].filter(Boolean).join(' · ')||'карточка →':'не в учёте'}</span></button>)}
    </Section>:null}
-   <Section title={(ad?'Компьютеры домена не в реестре · ':'Не обследованы · ')+fmt(unmatched?.total??p.unmatched)} note={ad?'нет хоста с таким именем':'нет в реестре'} warn={(unmatched?.total??p.unmatched)>0} open={isOpen('u',(unmatched?.total??p.unmatched)>0)} onToggle={()=>toggle('u',(unmatched?.total??p.unmatched)>0)}>
+   <Section title={(ad?'Компьютеры домена не в реестре · ':'Не в учёте · ')+fmt(unmatched?.total??p.unmatched)} note={ad?'нет хоста с таким именем':'нет в реестре'} warn={(unmatched?.total??p.unmatched)>0} open={isOpen('u',(unmatched?.total??p.unmatched)>0)} onToggle={()=>toggle('u',(unmatched?.total??p.unmatched)>0)}>
     {(unmatched?.items??[]).slice(0,50).map(o=><div key={o.ref} className="tree-row host"><span className="hdot h-grey"/><span className="tree-name">{o.name}{attr(o,'ip')?' · '+attr(o,'ip'):''}</span><span className="tree-note">{ad?attr(o,'os')||'компьютер':attr(o,'guest_os')||attr(o,'state')||'ВМ'}</span></div>)}
     {(unmatched?.total??0)>50?<p className="muted pad">ещё {fmt((unmatched?.total??0)-50)} — уточните фильтр</p>:null}
-    {(unmatched?.total??0)>0?<p className="muted pad">{ad?'Компьютер есть в домене, хоста в реестре нет: заведите обследование подсети или установите агента.':'ВМ есть в платформе, хоста в реестре нет: соберите её по SSH/WinRM («Обследования сети» → «Собирать…») или установите агента — она сопоставится по BIOS UUID.'}</p>:null}
+    {(unmatched?.total??0)>0?<p className="muted pad">{ad?'Компьютер есть в домене, хоста в реестре нет: заведите обнаружение подсети или установите агента.':'ВМ есть в платформе, хоста в реестре нет: соберите её по SSH/WinRM («Обнаружение» → «Собирать…») или установите агента — она сопоставится по BIOS UUID.'}</p>:null}
    </Section>
    <Section title={'Удалены из платформы · '+fmt(removed?.total??p.removed)} open={isOpen('r',false)} onToggle={()=>toggle('r',false)}>
     {(removed?.items??[]).map(o=><button key={o.ref} className="tree-row host" disabled={!o.asset_uid} onClick={()=>o.asset_uid?onOpenAsset(o.asset_uid):undefined}><span className="hdot h-grey"/><span className="tree-name">{o.name}</span><span className="tree-note">{o.removed_at?new Date(o.removed_at).toLocaleDateString('ru-RU'):''}</span></button>)}

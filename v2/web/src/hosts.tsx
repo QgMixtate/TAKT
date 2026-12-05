@@ -9,7 +9,7 @@ import {fmt,useLoad} from './ui';
 // группировка страницы, 100/250/500 строк, выгрузка CSV по фильтру и массовые действия по выбору или по фильтру.
 type TreeBy='site'|'owner'|'system'|'os';
 type Col='ip'|'os'|'class'|'site'|'freshness'|'data'|'sources'|'owner'|'system'|'last';
-const colNames:Record<Col,string>={ip:'IP-адрес',os:'ОС',class:'Тип',site:'Площадка',freshness:'Свежесть',data:'Данные',sources:'Источники',owner:'Ответственный',system:'Система',last:'Сбор'};
+const colNames:Record<Col,string>={ip:'IP-адрес',os:'ОС',class:'Тип',site:'Площадка',freshness:'Актуальность',data:'Данные',sources:'Источники',owner:'Ответственный',system:'Система',last:'Сбор'};
 const defaultCols:Col[]=['ip','os','freshness','data','sources','owner','system','last'];
 const sortOf:Partial<Record<Col|'name',string>>={name:'name',ip:'ip',os:'os',freshness:'freshness',owner:'owner',system:'system',last:'last'};
 const treeNames:Record<TreeBy,string>={site:'Площадка → сегмент',owner:'Команда → ответственный',system:'Система → среда → компонент',os:'ОС → версия'};
@@ -67,7 +67,7 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
  const chosenCount=allByFilter?Math.min(page?.total??0,1000):sel.length;
  const groups=useMemo(()=>{if(!group)return [['',items]] as [string,RegistryHost[]][];const m=new Map<string,RegistryHost[]>();for(const h of items){const k=group==='os'?(h.os||'ОС не определена'):group==='system'?(h.system_name||'вне систем'):(h.site_name||'без площадки');m.set(k,[...(m.get(k)??[]),h])}return [...m.entries()]},[items,group]);
  const orgLabels=useLabels();
- const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Свежесть',label:'Метка'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
+ const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Актуальность',label:'Метка'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
  const th=(key:'name'|Col,label:string,cls='')=>{const s=sortOf[key];return <th className={cls} aria-sort={s&&sort===s?(desc?'descending':'ascending'):undefined}>{s?<button className="th-sort" onClick={()=>sortBy(s)}>{label}{sort===s?(desc?' ↓':' ↑'):''}</button>:label}</th>};
  const cell:Record<Col,(h:RegistryHost)=>ReactNode>={
   ip:h=><span className="mono">{h.ip||'—'}</span>,os:h=>h.os||<span className="muted">нет сведений</span>,class:h=>classNames[h.asset_class]??h.asset_class,site:h=><>{h.site_name}{h.segment?<small className="muted"> · {h.segment}</small>:null}</>,
@@ -100,7 +100,7 @@ export function HostsScreen({csrf,canWrite,refresh,onRefresh,onOpenAsset,onOpenS
      {chips}
      <span className="menu-anchor"><button className="chip add" aria-expanded={addMenu} onClick={()=>setAddMenu(!addMenu)}>+ Фильтр</button>{addMenu?<div className="popover filter-menu">
       <label>Метка<LabelFilter value={filter.label??''} onChange={v=>{set('label',v||undefined);setAddMenu(false)}}/></label>
-      <label>Свежесть<select value={filter.freshness??''} onChange={e=>{set('freshness',e.target.value||undefined);setAddMenu(false)}}><option value="">любая</option>{Object.entries(freshNames).map(([k,[l]])=><option key={k} value={k}>{l}</option>)}</select></label>
+      <label>Актуальность<select value={filter.freshness??''} onChange={e=>{set('freshness',e.target.value||undefined);setAddMenu(false)}}><option value="">любая</option>{Object.entries(freshNames).map(([k,[l]])=><option key={k} value={k}>{l}</option>)}</select></label>
       <label>Тип<select value={filter.class??''} onChange={e=>{set('class',e.target.value||undefined);setAddMenu(false)}}><option value="">любой</option>{Object.entries(classNames).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
       <label>Ответственный<select value={filter.owner==='none'?'none':''} onChange={e=>{set('owner',e.target.value||undefined,'резерв площадки');setAddMenu(false)}}><option value="">любой</option><option value="none">не назначен</option></select></label>
       <p className="muted small">Площадка, сегмент, система, ОС — выбором в дереве слева.</p></div>:null}</span>

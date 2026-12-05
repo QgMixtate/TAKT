@@ -74,7 +74,7 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
     </div></div>
     {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
     <div className="table-panel dense">
-     {page&&page.items.length===0?<div className="empty"><h3>Систем по фильтру нет</h3><p>Системы — это бизнес-сервисы. Заведите сервис в «Сервисы и связи», затем среды и компоненты — в карточке системы или импортом.</p></div>:
+     {page&&page.items.length===0?<div className="empty"><h3>Систем по фильтру нет</h3><p>Заведите систему в «Услуги и связи», затем среды и компоненты — в карточке системы или импортом.</p></div>:
      <div className="table-scroll"><table className="systems-table"><thead><tr><th>Система</th><th>Критичность</th>{columns.includes('owner')?<th>Владелец</th>:null}{columns.includes('hosts')?<th className="num">Хостов</th>:null}{columns.includes('fresh')?<th>Данные актуальны</th>:null}{columns.includes('problems')?<th>Проблемы</th>:null}</tr></thead>
       {groups.map(([name,items])=><tbody key={name||'all'}>{name?<tr className="group-row"><td colSpan={2+columns.length}>▾ <b>{name}</b> <span>{items.length} {plural(items.length,'система','системы','систем')}</span></td></tr>:null}
        {items.map(s=>{const pt=s.platform?platformProblems(s.platform):problemsText(s.state);return <tr key={s.service_uid} className={selected===s.service_uid?'selected':''} onClick={()=>setSelected(s.service_uid)}>

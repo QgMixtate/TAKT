@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "urn:surveyscan:c21:presence:1:0",
- "title": "Присутствие актива в сети по обследованиям подсетей (C21.02)",
+ "title": "Присутствие актива в сети по обнаружениям подсетей (C21.02)",
  "$defs": {
   "AssetPresence": {
    "description": "GET /api/v1/assets/{asset_uid}/presence (assets:read)",

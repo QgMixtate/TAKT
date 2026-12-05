@@ -44,7 +44,7 @@ export function RSMView({start='list',open,csrf,canWrite,onOpenAsset,onNavigate,
   <button className="menu-item" disabled={busy} onClick={()=>void act(async()=>{const r=await api.rsmRecompute(csrf);setNote(r.skipped?'Пересчёт уже идёт в другом процессе':'Пересчитано: хостов '+r.hosts+', узлов '+r.nodes)},()=>setV(x=>x+1))}>Пересчитать состояние сейчас</button>
   <button className="menu-item" disabled={busy} onClick={()=>void act(async()=>{const r=await api.rsmApplyRules(csrf);setNote('Правила: хостов '+r.assets+', привязано '+r.bound+', предложено '+r.proposed+(r.conflicts?', конфликтов '+r.conflicts:''))},()=>setV(x=>x+1))}>Применить правила ко всем хостам</button>
   <button className="menu-item" onClick={()=>setMode({kind:'wizard'})}>Новая система…</button>
-  <button className="menu-item" onClick={()=>onNavigate('services')}>Связи систем и бизнес-сервисы…</button>
+  <button className="menu-item" onClick={()=>onNavigate('services')}>Связи систем и услуги…</button>
   <button className="menu-item" onClick={()=>setMode({kind:'import'})}>Импорт привязок CSV…</button>
   <button className="menu-item" onClick={()=>onNavigate('software')}>Поиск ПО по реестру</button>
   <form className="menu-form" onSubmit={e=>{e.preventDefault();if(!dirName.trim())return;void act(()=>api.rsmCreateDirection(csrf,dirName.trim()),()=>{setDirName('');setV(x=>x+1);setNote('Направление добавлено')})}}><label>Новое направление<input value={dirName} onChange={e=>setDirName(e.target.value)} placeholder="например, Финансы"/></label><button className="button small" disabled={busy||!dirName.trim()}>Добавить</button></form>

@@ -37,8 +37,8 @@ try{
  await page.getByRole('button',{name:'▢ Зона'}).click();await page.locator('.topo-side').getByLabel('Название').fill('Серверная');await page.locator('.topo-side').getByLabel('Цвет').selectOption('blue');
  await page.getByRole('button',{name:'Сохранить схему'}).click();await expect(page.getByText('Схема сохранена')).toBeVisible();await shot('07b-topology-edit');
  await page.getByRole('button',{name:'✓ Готово'}).click();await page.getByRole('button',{name:'⤢ Вся схема'}).click();await shot('07c-topology-view');
- // разбор конфликтов: демо-хост DEMO-WS-001. совпал по имени с demo-ws-001 только слабым признаком
- await page.getByRole('button',{name:/Разбор конфликтов/}).click();await expect(page.locator('.conflict').first()).toBeVisible();await shot('08-reconcile');
+ // сверка: демо-хост DEMO-WS-001. совпал по имени с demo-ws-001 только слабым признаком
+ await page.getByRole('button',{name:/Сверка/}).click();await expect(page.locator('.conflict').first()).toBeVisible();await shot('08-reconcile');
  // C26: сервис, его связь с активом и поиск ПО по реестру
  const app01=(await page.evaluate(async()=>(await (await fetch('/api/v1/assets?limit=200',{credentials:'same-origin'})).json()).items)).find(a=>a.observed_hostname==='demo-app01');
  page.on('dialog',d=>void d.accept());
@@ -72,7 +72,7 @@ try{
   await page.getByRole('button',{name:'Синхронизировать сейчас'}).click();await expect(page.locator('.dir-strip')).not.toContainText('не было');await page.getByRole('tab',{name:'Сотрудники и команды'}).click();
   await expect(page.locator('tbody tr',{hasText:'Мария Петрова'})).toContainText('AD');await shot('15-org-ad')}
  // C31.03: подписка на уведомления (получатель в демо не запущен — видны неудачные попытки и паузы)
- await page.getByRole('button',{name:/Уведомления/}).click();
+ await page.getByRole('button',{name:/Интеграции/}).click();
  await expect(page.getByRole('heading',{name:/Подписки/})).toBeVisible();if(await page.getByRole('button',{name:'Включить уведомления'}).isVisible()){await page.getByRole('button',{name:'Включить уведомления'}).click();await expect(page.getByLabel('Адрес получателя')).toBeVisible()}
  if(await page.getByLabel('Адрес получателя').isVisible()){await page.getByLabel('Адрес получателя').fill('http://127.0.0.1:9/hook');await page.getByRole('button',{name:'Подписать'}).click();await expect(page.locator('.secret')).toBeVisible();await shot('18-webhook-secret');await page.getByRole('button',{name:'Сохранил'}).click()}
  await page.getByRole('button',{name:/Реестр активов/}).click();await expect(page.locator('.csv-panel')).toBeVisible();
@@ -83,6 +83,6 @@ try{
  await page.locator('.csv-panel input[type=file]').setInputFiles({name:'assets.csv',mimeType:'text/csv',buffer:Buffer.from(edited)});
  await page.getByRole('button',{name:'Проверить'}).click();await expect(page.locator('.csv-panel')).toContainText('применится 1');await shot('16-csv-check');
  await page.getByRole('button',{name:'Применить'}).click();await expect(page.locator('.csv-panel .notice')).toContainText('Применено строк: 1');await expect(page.locator('tbody')).toContainText('Сервер из Excel');await shot('17-csv-applied');
- await page.getByRole('button',{name:/Уведомления/}).click();await expect(page.getByRole('heading',{name:/Подписки/})).toBeVisible();if(await page.getByRole('button',{name:'Доставки'}).count()){await page.waitForTimeout(6000);await page.getByRole('button',{name:'Доставки'}).click();await expect(page.locator('tbody').nth(1)).toContainText('следующая попытка');await shot('19-webhook-deliveries')}
+ await page.getByRole('button',{name:/Интеграции/}).click();await expect(page.getByRole('heading',{name:/Подписки/})).toBeVisible();if(await page.getByRole('button',{name:'Доставки'}).count()){await page.waitForTimeout(6000);await page.getByRole('button',{name:'Доставки'}).click();await expect(page.locator('tbody').nth(1)).toContainText('следующая попытка');await shot('19-webhook-deliveries')}
  if(errors.length)throw new Error('browser errors: '+errors.join('; '));
 }finally{await browser.close()}

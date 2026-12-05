@@ -10,8 +10,8 @@ type Sel={path:Step[];reasons:RSMReason[];counts?:Counts;asset_uid?:string;servi
 const SelCtx=createContext<{sel:Sel|null;pick:(s:Sel)=>void}>({sel:null,pick:()=>{}});
 const pathKey=(p:Step[])=>p.map(x=>x.level+':'+x.name).join('/');
 
-// C53.06 (макет «Здоровье — дерево до метрики»): дерево направление (или площадка) → система → среда → компонент →
-// хост → показатели. Цвет — из состояния РСМ (свежесть инвентаризации, присутствие в сети, эталон, конфликты); метрики
+// C53.06 (макет «Состояние — дерево до метрики»): дерево направление (или площадка) → система → среда → компонент →
+// хост → показатели. Цвет — из состояния РСМ (актуальность инвентаризации, присутствие в сети, эталон, конфликты); метрики
 // мониторинга (CPU, диск, службы) появятся с C55 — до тех пор у хоста показываются причины цвета, а не выдуманные числа.
 type Mode='direction'|'site';
 const plural=(n:number,a:string,b:string,c:string)=>n%10===1&&n%100!==11?a:n%10>=2&&n%10<=4&&(n%100<10||n%100>=20)?b:c;
@@ -74,13 +74,13 @@ function HealthSide({sel,company,csrf,canWrite,nav}:{sel:Sel|null;company:RSMCol
  for(let i=sel.path.length-1;i>0;i--){const a=sel.path[i],b=sel.path[i-1];chain.push({c:b.color,text:a.level+' '+a.name+' ('+colorWord[a.color]+') → '+b.level+' '+b.name+' ('+colorWord[b.color]+')'})}
  if(sel.path.length)chain.push({c:company,text:sel.path[0].level+' '+sel.path[0].name+' ('+colorWord[sel.path[0].color]+') → компания ('+colorWord[company]+')'});
  async function collect(){if(!sel?.asset_uid)return;setBusy(true);try{const r=await api.assetCollect(sel.asset_uid,csrf);setNote(r.requested?'Сбор запрошен: целей сбора — '+r.requested:r.recent?'Сбор уже запрошен недавно':r.agents?'У хоста агент — соберёт по расписанию':'У хоста нет цели сбора')}catch(e){setNote(errorMessage(e));if(e instanceof ApiError&&e.status===401)nav.onExpired()}finally{setBusy(false)}}
- const title='Здоровье: '+(system?system.name+' — ':'')+me.name+(sel.reasons.length?' ('+reasonText(sel.reasons[0])+')':'');
- async function incident(){setBusy(true);try{const t=await api.createTicket(csrf,{kind:'incident',title,description:'Создано из раздела «Здоровье». Путь: '+sel!.path.map(x=>x.level+' '+x.name+' — '+colorWord[x.color]).join(' → ')+(sel!.reasons.length?'\nПричины: '+sel!.reasons.map(reasonText).join('; '):''),impact:me.color==='red'?1:2,urgency:me.color==='red'?1:2,asset_uid:sel!.asset_uid,service_uid:sel!.service_uid});setNote('Создан инцидент '+t.number);setConfirm(false)}catch(e){setNote(errorMessage(e));if(e instanceof ApiError&&e.status===401)nav.onExpired()}finally{setBusy(false)}}
+ const title='Состояние: '+(system?system.name+' — ':'')+me.name+(sel.reasons.length?' ('+reasonText(sel.reasons[0])+')':'');
+ async function incident(){setBusy(true);try{const t=await api.createTicket(csrf,{kind:'incident',title,description:'Создано из раздела «Состояние». Путь: '+sel!.path.map(x=>x.level+' '+x.name+' — '+colorWord[x.color]).join(' → ')+(sel!.reasons.length?'\nПричины: '+sel!.reasons.map(reasonText).join('; '):''),impact:me.color==='red'?1:2,urgency:me.color==='red'?1:2,asset_uid:sel!.asset_uid,service_uid:sel!.service_uid});setNote('Создан инцидент '+t.number);setConfirm(false)}catch(e){setNote(errorMessage(e));if(e instanceof ApiError&&e.status===401)nav.onExpired()}finally{setBusy(false)}}
  return <aside className="health-side">
   <section className="panel"><header><h3>{me.level} · {me.name}</h3></header><div className="pad">
    <p className="side-big">{dot(me.color)} <b className={me.color==='red'?'problem-text':me.color==='yellow'?'amber-text':''}>{colorWord[me.color]}</b></p>
    {sel.counts?<p>дочерние: <Mix c={sel.counts}/></p>:null}
-   {me.level==='хост'?<p className="muted">Свежесть инвентаризации: {age===null?'нет сведений':age<1?'сегодня':age+' дн'}</p>:null}
+   {me.level==='хост'?<p className="muted">Актуальность инвентаризации: {age===null?'нет сведений':age<1?'сегодня':age+' дн'}</p>:null}
    {sel.reasons.length?<ul className="side-list">{sel.reasons.map((r,i)=><li key={i}>{dot(me.color)} {reasonText(r)}</li>)}</ul>:<p className="muted">Причин отклонения нет.</p>}
    <p className="muted small">Метрики CPU, диск, службы и их график — после подключения мониторинга (C55).</p></div></section>
   <section className="panel"><header><h3>Как цвет поднимается вверх</h3></header><ul className="side-list pad">{chain.map((x,i)=><li key={i}>{dot(x.c)} {x.text}</li>)}</ul></section>

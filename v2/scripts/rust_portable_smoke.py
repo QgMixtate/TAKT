@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """C52.06: Rust-portable собирает удалённый Linux по SSH (локальный sshd, временный пользователь, пароль — только в памяти).
-Проверки: обследование → привязка профиля → сбор → пакет с discovery.json проверяет Go-центр; неверный пароль —
+Проверки: обнаружение → привязка профиля → сбор → пакет с discovery.json проверяет Go-центр; неверный пароль —
 AUTH_FAILED без повторов; смена ключа узла — HOST_KEY_CHANGED. Нужны root или sudo (useradd, sshd)."""
 import json,os,secrets,shutil,subprocess,sys,tempfile,time
 from pathlib import Path

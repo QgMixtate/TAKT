@@ -144,7 +144,7 @@ LABELS = [('КИИ', 'amber'), ('ПДн', 'magenta'), ('Внешний дост�
 
 
 def plan(seed=SEED):
-    """Детерминированная раскладка: площадки, хосты (имя, площадка, сегмент, IP, ОС, свежесть, способ сбора), связи с компонентами."""
+    """Детерминированная раскладка: площадки, хосты (имя, площадка, сегмент, IP, ОС, актуальность, способ сбора), связи с компонентами."""
     rnd = random.Random(seed)
     sites = {k: dict(key=k, name=n, fallback=f, prefix=p, segments={s: (o, d) for s, o, d in segs}, next={s: 11 for s, _, _ in segs}) for k, n, f, p, segs in SITES}
     hosts, names = [], set()
@@ -189,7 +189,7 @@ def plan(seed=SEED):
             h['acq'] = 'winrm' if rnd.random() < 0.25 else 'agent'
         else:
             h['acq'] = 'ssh' if rnd.random() < 0.25 else 'agent'
-    # свежесть: устаревшие и потерянные чаще в тестах, разработке и вне систем; «без связи» — сбор был, контакта нет
+    # актуальность: устаревшие и потерянные чаще в тестах, разработке и вне систем; «без связи» — сбор был, контакта нет
     for h in hosts:
         weight = 2.5 if h['env'] in ('test', 'dev', None) else 1.0
         r = rnd.random()

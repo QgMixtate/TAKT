@@ -32,9 +32,9 @@ export function InstallPanel({csrf,sources,onExpired,embedded}:{csrf:string;sour
    <DownloadsPanel onExpired={onExpired}/>
    <p className="panel-note">Отпечаток центра (проверяется при установке): <span className="mono">{fp||'—'}</span></p>
    <div className="wh-form" aria-label="Новый код регистрации">
-    <label>Что ставим<select aria-label="Вид установки" value={kind} onChange={e=>setKind(e.target.value as 'collector'|'agent')}><option value="collector">collector площадки</option><option value="agent">агент на ПК/сервер</option></select></label>
+    <label>Что ставим<select aria-label="Вид установки" value={kind} onChange={e=>setKind(e.target.value as 'collector'|'agent')}><option value="collector">коллектор площадки</option><option value="agent">агент на ПК/сервер</option></select></label>
     <label>Площадка<select aria-label="Площадка установки" value={site} onChange={e=>setSite(e.target.value)}>{[...new Map(sites.map(s=>[s.site_id,s])).values()].map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select></label>
-    {kind==='agent'?<><label>Через collector<select aria-label="Collector площадки" value={collector} onChange={e=>setCollector(e.target.value)}>{collectors.length?collectors.map(c=><option key={c.source_id} value={c.source_id}>{c.source_id.slice(0,8)}</option>):<option value="">нет активного collector</option>}</select></label>
+    {kind==='agent'?<><label>Через коллектор<select aria-label="Коллектор площадки" value={collector} onChange={e=>setCollector(e.target.value)}>{collectors.length?collectors.map(c=><option key={c.source_id} value={c.source_id}>{c.source_id.slice(0,8)}</option>):<option value="">нет активного коллектора</option>}</select></label>
      <label>ОС агента<select aria-label="ОС агента" value={platform} onChange={e=>setPlatform(e.target.value as 'windows/amd64'|'linux/amd64')}><option value="windows/amd64">Windows</option><option value="linux/amd64">Linux</option></select></label></>:null}
     <label>Установок по коду<input aria-label="Число установок" type="number" min={1} max={10000} value={uses} onChange={e=>setUses(Number(e.target.value))}/></label>
     <label>Действует, часов<input aria-label="Срок кода" type="number" min={1} max={720} value={hours} onChange={e=>setHours(Number(e.target.value))}/></label>
@@ -42,7 +42,7 @@ export function InstallPanel({csrf,sources,onExpired,embedded}:{csrf:string;sour
     <div className="wh-submit"><button className="button primary-sm" disabled={busy||!site||(kind==='agent'&&!collector)||uses<1||hours<1} onClick={()=>void create()}>Создать код</button></div>
    </div>
    {created?<div className="map-notice ok" role="status"><p><strong>Код: <span className="mono">{created.code}</span></strong> — показывается один раз, сохраните его сейчас. Действует до {time(created.expires_at)}, установок: {created.max_uses}.</p>
-    {created.source_kind==='collector'?<label>Адрес центра для collector<input aria-label="Адрес центра" className="mono" value={centerURL} onChange={e=>setCenterURL(e.target.value)}/></label>:<label>Адрес collector площадки<input aria-label="Адрес collector" className="mono" value={collectorURL} onChange={e=>setCollectorURL(e.target.value)}/></label>}
+    {created.source_kind==='collector'?<label>Адрес центра для коллектора<input aria-label="Адрес центра" className="mono" value={centerURL} onChange={e=>setCenterURL(e.target.value)}/></label>:<label>Адрес коллектора площадки<input aria-label="Адрес коллектора" className="mono" value={collectorURL} onChange={e=>setCollectorURL(e.target.value)}/></label>}
     {commands.map(([t,c])=><div key={t}><p className="panel-note">{t}:</p><pre className="mono cmd">{c}</pre></div>)}
     <button className="text-link" onClick={()=>setCreated(null)}>Скрыть код</button></div>:null}
    <div className="table-scroll"><table aria-label="Коды регистрации"><thead><tr><th>Создан</th><th>Что</th><th>Площадка</th><th>Установок</th><th>Действует до</th><th>Состояние</th><th>Комментарий</th><th><span className="sr-only">Действия</span></th></tr></thead><tbody>{items.map(c=><tr key={c.code_id}>

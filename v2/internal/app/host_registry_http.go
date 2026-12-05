@@ -224,7 +224,7 @@ func (r *Registry) HostRegistryCSV(ctx context.Context, id accessport.Identity, 
 	_, _ = w.Write([]byte("\ufeff"))
 	c := csv.NewWriter(w)
 	c.Comma = ';'
-	_ = c.Write([]string{"Имя", "IP", "ОС", "Тип", "Площадка", "Сегмент", "Свежесть", "Разделы", "Источники", "Ответственный", "Команда", "Система", "Компонент", "Последний сбор", "asset_uid"})
+	_ = c.Write([]string{"Имя", "IP", "ОС", "Тип", "Площадка", "Сегмент", "Актуальность", "Разделы", "Источники", "Ответственный", "Команда", "Система", "Компонент", "Последний сбор", "asset_uid"})
 	f.Limit = 500
 	for f.Offset = 0; f.Offset < 100000; f.Offset += 500 {
 		rows, _, e := r.CMDB.HostRegistryPage(ctx, tx, id.TenantID, f)

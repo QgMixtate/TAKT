@@ -3,7 +3,7 @@ import {api,type InfraCard,type InfraImportResult,type InfraKind,type InfraNode,
 import {Err,Panel,useLoad,when} from './ui';
 import {alarmTitle} from './alarms';
 
-// C55.03 (макет 17): «Здоровье → Ось: Инфраструктура» — помещение → стойка → устройство/хост по юнитам, кластеры и
+// C55.03 (макет 17): «Состояние → Ось: Инфраструктура» — помещение → стойка → устройство/хост по юнитам, кластеры и
 // гипервизоры из платформ C57; справа — карточка стойки по юнитам, «если отключится», тревоги стойки.
 
 export const infraKindName:Record<string,string>={room:'помещение',rack:'стойка',chassis:'шасси',storage:'СХД',ups:'ИБП',switch:'коммутатор',pdu:'PDU',other:'устройство',host:'сервер',cluster:'кластер',platform:'платформа'};

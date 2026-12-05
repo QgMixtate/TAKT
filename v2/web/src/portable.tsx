@@ -34,7 +34,7 @@ export function PortablePanel({csrf,tenant,sources,onChanged,onExpired}:{csrf:st
  function pick(f:File|null){setFile(f);setReport(null);setError(null);setNote(null)}
  async function upload(){if(!file||!source)return;setBusy(true);setError(null);setReport(null);try{setReport(await api.importPortable(csrf,source,file));onChanged()}catch(e){fail(e)}finally{setBusy(false)}}
  const counts=report?Object.entries(report.records.reduce<Record<string,number>>((a,r)=>{a[r.disposition]=(a[r.disposition]??0)+1;return a},{})):[];
- // C53.07 (макет «Portable-аудит»): слева — как провести аудит, справа — загрузка результата; ниже носители и найденные узлы.
+ // C53.07 (макет «Автономный аудит»): слева — как провести аудит, справа — загрузка результата; ниже носители и найденные узлы.
  return <div className="portable-page">
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}{note?<div className="map-notice ok" role="status">{note}</div>:null}
   <div className="two-col portable-top">
@@ -72,9 +72,9 @@ const kindName:Record<string,string>={linux_ssh:'Linux (SSH)',windows_winrm:'Win
 export function PortableDiscovery({source,onOpenAsset,onExpired}:{source:string;onOpenAsset?:(uid:string)=>void;onExpired:()=>void}){
  const [outcome,setOutcome]=useState(''),[hosts,setHosts]=useState<PortableDiscoveryHost[]|null>(null),[error,setError]=useState('');
  const load=async(o:string)=>{setOutcome(o);setError('');try{setHosts((await api.portableDiscovery(source,o)).hosts)}catch(e){if(e instanceof ApiError&&e.status===401){onExpired();return}setError(errorMessage(e))}};
- return <div className="portable-discovery"><h3>Найденные узлы</h3><p className="panel-note">Узлы, найденные обследованием подсети при portable-аудите. «Доступа нет» и «нет профиля» — добавьте профиль учётки или правило привязки и повторите аудит.</p>
+ return <div className="portable-discovery"><h3>Найденные узлы</h3><p className="panel-note">Узлы, найденные обнаружением подсети при portable-аудите. «Доступа нет» и «нет профиля» — добавьте профиль учётки или правило привязки и повторите аудит.</p>
   <div className="filters"><select aria-label="Исход" value={outcome} onChange={e=>void load(e.target.value)}><option value="">все исходы</option>{Object.entries(outcomeName).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className="button small" type="button" onClick={()=>void load(outcome)}>Показать</button></div>
   {error?<p className="error" role="alert">{error}</p>:null}
-  {hosts?hosts.length?<div className="table-scroll"><table><thead><tr><th>Адрес</th><th>Тип</th><th>Порты</th><th>Исход</th><th>Причина / профиль</th><th>Актив</th></tr></thead><tbody>{hosts.map(h=><tr key={h.ip}><td className="mono">{h.ip}</td><td>{kindName[h.kind]??h.kind}</td><td>{h.ports.join(', ')||'—'}</td><td>{outcomeName[h.outcome]??h.outcome}</td><td>{[h.reason==='LOCAL_HOST'?'этот ПК — собран локально':h.reason,h.profile].filter(Boolean).join(' · ')||'—'}</td><td>{h.asset_uid?(onOpenAsset?<button className="text-button" type="button" onClick={()=>onOpenAsset(h.asset_uid!)}>Открыть</button>:<span className="mono">{h.asset_uid}</span>):'—'}</td></tr>)}</tbody></table></div>:<p className="muted">Узлов нет (пакеты без обследования подсети их не содержат).</p>:null}
+  {hosts?hosts.length?<div className="table-scroll"><table><thead><tr><th>Адрес</th><th>Тип</th><th>Порты</th><th>Исход</th><th>Причина / профиль</th><th>Актив</th></tr></thead><tbody>{hosts.map(h=><tr key={h.ip}><td className="mono">{h.ip}</td><td>{kindName[h.kind]??h.kind}</td><td>{h.ports.join(', ')||'—'}</td><td>{outcomeName[h.outcome]??h.outcome}</td><td>{[h.reason==='LOCAL_HOST'?'этот ПК — собран локально':h.reason,h.profile].filter(Boolean).join(' · ')||'—'}</td><td>{h.asset_uid?(onOpenAsset?<button className="text-button" type="button" onClick={()=>onOpenAsset(h.asset_uid!)}>Открыть</button>:<span className="mono">{h.asset_uid}</span>):'—'}</td></tr>)}</tbody></table></div>:<p className="muted">Узлов нет (пакеты без обнаружения подсети их не содержат).</p>:null}
  </div>;
 }
