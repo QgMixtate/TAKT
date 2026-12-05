@@ -66,13 +66,15 @@ type Collector struct {
 	Claims      pki.Claims
 	// TargetSync — C51.03: синхронизация целей удалённого сбора (задаёт cmd/surveyscan-collector).
 	TargetSync func(run, task context.Context) error
-	TLS        *tls.Config
-	client     *http.Client
-	wire       *wire.Validator
-	protocol   *wire.InventoryDecoder
-	mu         sync.Mutex
-	pump       sync.Mutex
-	retries    map[string]*retry.Backoff
+	// InstallSync — C58.05: «Установить агент» на узлы сегментов (задаёт cmd/surveyscan-collector, Linux).
+	InstallSync func(ctx context.Context) error
+	TLS         *tls.Config
+	client      *http.Client
+	wire        *wire.Validator
+	protocol    *wire.InventoryDecoder
+	mu          sync.Mutex
+	pump        sync.Mutex
+	retries     map[string]*retry.Backoff
 }
 
 func Load(path string) (*Collector, error) {
@@ -720,7 +722,8 @@ func (c *Collector) Run(ctx context.Context) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	renewalAt, profileAt, heartbeatAt, discoveryAt, targetsAt, probesAt, networksAt := time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
-	var discoveryBusy, probesBusy atomic.Bool
+	var discoveryBusy, probesBusy, installBusy atomic.Bool
+	installAt := time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -754,6 +757,15 @@ func (c *Collector) Run(ctx context.Context) error {
 				if !time.Now().Before(discoveryAt) && c.signing != nil { // C51.02: задания обследования сети из Web
 					go c.discoveryLoop(ctx, &discoveryBusy)
 					discoveryAt = time.Now().Add(30 * time.Second)
+				}
+				if !time.Now().Before(installAt) && c.InstallSync != nil && installBusy.CompareAndSwap(false, true) { // C58.05
+					go func() {
+						defer installBusy.Store(false)
+						if err := c.InstallSync(ctx); err != nil && ctx.Err() == nil {
+							telemetry.Log(os.Stderr, "collector", "agent_install_unavailable")
+						}
+					}()
+					installAt = time.Now().Add(30 * time.Second)
 				}
 				if !time.Now().Before(networksAt) && c.signing != nil { // C58.02: свои сети → сегменты площадки
 					task, cancel := context.WithTimeout(ctx, 15*time.Second)

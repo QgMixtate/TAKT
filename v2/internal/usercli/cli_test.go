@@ -528,3 +528,44 @@ func TestDeviceCommands(t *testing.T) {
 		t.Fatal("unknown action", code)
 	}
 }
+
+// C58.05: «Установить агент» группой, список заданий (без явного --state — без фильтра), отмена.
+func TestInstallCommands(t *testing.T) {
+	network, install := identifier.New(), identifier.New()
+	var paths []string
+	var query url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/v1/discovery/devices/install":
+			_, _ = w.Write([]byte(`{"items":[{"network_id":"` + network + `","ip":"10.0.0.10","result":"done","code":"QUEUED","install_id":"` + install + `"}],"done":1}`))
+		case r.Method == "GET" && r.URL.Path == "/api/v1/discovery/installs":
+			query = r.URL.Query()
+			_, _ = w.Write([]byte(`{"items":[{"install_id":"` + install + `","ip":"10.0.0.10","kind":"ssh","site_name":"Москва","state":"queued","step":null,"problem":null,"agent_source_id":null,"requested_at":"t"}],"total":1}`))
+		case r.Method == "POST" && r.URL.Path == "/api/v1/discovery/installs/"+install+"/cancel":
+			_, _ = w.Write([]byte(`{"install_id":"` + install + `","state":"cancelled"}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "context.json")
+	if e := writeNew(path, profile{Version: 1, Server: server.URL, DevHTTP: true, Tenant: identifier.New(), User: identifier.New(), Cookie: "surveyscan_session=s", CSRF: "csrf", Expires: time.Now().Add(time.Hour)}); e != nil {
+		t.Fatal(e)
+	}
+	code, out, _ := invoke(context.Background(), "device", "install", "--context-file", path, "--network", network, "--ips", "10.0.0.10", "--output", "table")
+	if code != 0 || !strings.Contains(out, "QUEUED") || !strings.Contains(out, install) {
+		t.Fatal("device install", code, out)
+	}
+	code, out, _ = invoke(context.Background(), "install", "list", "--context-file", path, "--output", "table")
+	if code != 0 || query.Get("state") != "" || !strings.Contains(out, "10.0.0.10") {
+		t.Fatal("install list", code, out, query)
+	}
+	if code, out, _ = invoke(context.Background(), "install", "cancel", "--context-file", path, "--id", install); code != 0 || !strings.Contains(out, "cancelled") {
+		t.Fatal("install cancel", code, out)
+	}
+	if code, _, _ = invoke(context.Background(), "install", "cancel", "--context-file", path, "--id", "x"); code != 2 {
+		t.Fatal("invalid id", code)
+	}
+}

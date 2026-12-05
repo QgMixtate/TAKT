@@ -169,6 +169,7 @@ type DeviceOutcome struct {
 	Code    string  `json:"code,omitempty"`
 	Target  *string `json:"target_id,omitempty"`
 	Asset   *string `json:"asset_uid,omitempty"`
+	Install *string `json:"install_id,omitempty"` // C58.05
 }
 
 // ValidRefs — 1…500 различных узлов.

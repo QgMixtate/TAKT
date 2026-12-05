@@ -518,6 +518,35 @@ surveyscanctl device collect --context-file CTX --network SEGMENT --ips 10.0.0.1
 surveyscanctl device ignore  --context-file CTX --network SEGMENT --ips 10.0.0.12 --reason "гостевой принтер"
 ```
 
+## 25. «Установить агент» с коллектора (C58.05) [CI: unit (SSH/WinRM — поддельные узлы), integration, mTLS; на живых узлах и стенде — не проверено]
+Решение пользователя 04.12: **отдельные учётки «для установки»** (`purpose=install`, только SSH/WinRM, область
+обязательна — collector и/или сегменты; права sudo/администратора на узлах). Учётки сбора для установки не используются.
+- `POST /api/v1/discovery/devices/install` (`sources:admin`, `{"items":[…],"kind"?,"credential_id"?}`): способ по
+  портам — WinRM **только HTTPS 5986**, иначе SSH 22; учётка — заданная или первая «для установки» в области. Пропуск с
+  кодом: `NO_METHOD`, `NO_CREDENTIAL`, `IGNORED`, `AGENT_PRESENT` (у актива узла уже есть агент), `INSTALL_RUNNING`
+  (одна незавершённая установка на адрес). Задания — `GET /api/v1/discovery/installs` (фильтры, сортировка, страницы),
+  отмена ожидающего — `POST …/installs/{id}/cancel`.
+- Collector (Linux) раз в 30 с берёт задание (`POST /api/v1/machine/agent-installs`): **одноразовый код регистрации**
+  агента этого collector (1 установка, 1 ч; при неудаче отзывается), секрет учётки (выдача — в аудит), отпечаток центра,
+  пакеты агента из **подписанного выпуска** (collector скачивает по mTLS и сверяет SHA-256).
+- Linux (SSH; ключ хоста — закреплённый у цели сбора/прошлой установки или при первом подключении с отчётом):
+  `uname -m` (x86_64), deb или rpm, пакет и `register.env` (COLLECTOR_URL — адрес collector, видимый узлу, CENTER_FINGERPRINT,
+  REG_CODE) — во временные файлы 0600, затем от root (`root`; пароль — `sudo -S`; ключ — `sudo -n`): `register.env` в
+  `/etc/surveyscan-agent/` и установка пакета (`dpkg -i` / `rpm -U`) — служба регистрации ставит агент через этот
+  collector; проверка `systemctl is-active surveyscan-agent` (до 2 мин).
+- Windows (WinRM HTTPS 5986, NTLM; сертификат — закреплённый или при первом подключении): 64-бит, MSI частями,
+  сверка SHA-256, `msiexec /i … /qn COLLECTOR_URL=… CENTER_FINGERPRINT=… REG_CODE=…`, служба `SurveyscanAgent` — Running.
+- Итог — шаг (`connect`, `check`, `download`, `upload`, `install`, `verify`) и код проблемы (`auth_failed`,
+  `host_key_changed`, `unsupported_platform`, `no_package_manager`, `package_unavailable`, `install_failed`,
+  `service_not_started`, …); текст от узла не передаётся. В списке установок — источник агента после регистрации кодом.
+  Аудит: `discovery.agent_install_requested|cancelled`, `discovery.credential_issued`, `installer.downloaded`
+  (collector), `discovery.agent_installed|agent_install_failed`. Удаление агента — не входит.
+```
+surveyscanctl device install --context-file CTX --network SEGMENT --ips 10.0.0.10,10.0.0.11 [--kind ssh --credential ID]
+surveyscanctl install list   --context-file CTX [--state open] [--output table]
+surveyscanctl install cancel --context-file CTX --id INSTALL_ID
+```
+
 ## Что ещё не проверено независимо (C33.04)
 Установка «с нуля» по этому документу оператором, не писавшим его; восстановление на стенде пользователя;
 реальный AD; Windows 10/11; дистрибутивы кроме Debian 12/Ubuntu 24.04.

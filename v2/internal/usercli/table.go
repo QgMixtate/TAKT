@@ -74,13 +74,24 @@ func render(w io.Writer, raw []byte, operation, format string) error {
 			}
 		}
 	case strings.HasPrefix(operation, "device "):
-		write("IP", "RESULT", "CODE", "TARGET", "ASSET")
+		write("IP", "RESULT", "CODE", "TARGET", "ASSET", "INSTALL")
 		items, _ := object["items"].([]any)
 		for _, item := range items {
 			if row, ok := item.(map[string]any); ok {
-				write(row["ip"], row["result"], row["code"], row["target_id"], row["asset_uid"])
+				write(row["ip"], row["result"], row["code"], row["target_id"], row["asset_uid"], row["install_id"])
 			}
 		}
+	case operation == "install list":
+		write("INSTALL_ID", "IP", "KIND", "SITE", "STATE", "STEP", "PROBLEM", "AGENT_SOURCE", "REQUESTED_AT")
+		items, _ := object["items"].([]any)
+		for _, item := range items {
+			if row, ok := item.(map[string]any); ok {
+				write(row["install_id"], row["ip"], row["kind"], row["site_name"], row["state"], row["step"], row["problem"], row["agent_source_id"], row["requested_at"])
+			}
+		}
+	case operation == "install cancel":
+		write("INSTALL_ID", "STATE")
+		write(object["install_id"], object["state"])
 	case operation == "discovery runs":
 		write("RUN_ID", "CIDR", "RANGE", "SITE", "TRIGGER", "STATE", "REQUESTED_AT", "FOUND", "NEW", "MISSING")
 		items, _ := object["items"].([]any)

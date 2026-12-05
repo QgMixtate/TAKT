@@ -190,3 +190,13 @@ NetworksReport { major, report_id, tenant_id, source_id, generation_id, collecte
   collect/install (install — только с областью, для C58.05). Миграция 0088 (update_smoke — 0089), `surveyscanctl device`,
   OPERATIONS §24. Проверено: unit (наблюдение по C03, CLI), integration (весь `internal/...`), web build; smoke с
   настоящим collector дополнен («Взять в учёт» через spool) — CI. Не сделано: экраны — по макетам 3b; стенд — заданием.
+- 2026-12-05: «ДА» — **C58.05 сделано**: «Установить агент» группой (`POST /api/v1/discovery/devices/install`), задания
+  с фильтрами и отменой; collector (Linux, `internal/agentinstall`) берёт задание с одноразовым кодом регистрации
+  (1 установка, 1 ч, отзывается при неудаче) и секретом учётки «для установки» (только в области), скачивает пакет
+  агента из подписанного выпуска по mTLS, ставит фиксированными командами: Linux — deb/rpm + `register.env` (sudo -S /
+  sudo -n / root), Windows — MSI с REG_CODE только по WinRM HTTPS 5986; проверяет службу, сообщает шаг и код проблемы;
+  ключ хоста/сертификат — закреплённые или при первом подключении (запоминаются). Миграция 0089 (update_smoke — 0090),
+  `surveyscanctl device install`, `install list|cancel`, OPERATIONS §25. Проверено: unit (поддельные SSH/WinRM: deb, rpm,
+  отказы, MSI частями, Tick), integration (центр, регистрация кодом, отмена, отзыв кода, mTLS-канал с секретом),
+  web build. Не проверено: на живых Linux/Windows (нужен стенд); Windows-collector установку не выполняет (как и
+  удалённый сбор — только Linux-collector).

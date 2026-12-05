@@ -54,6 +54,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 			mux.HandleFunc("POST /api/v1/machine/discovery-results", registry[0].Machine.discoveryMachine)
 			mux.HandleFunc("POST /api/v1/machine/networks", registry[0].Machine.networksMachine)   // C58.02
 			mux.HandleFunc("POST /api/v1/machine/discovery-take", registry[0].Machine.takeMachine) // C58.04
+			mux.HandleFunc("POST /api/v1/machine/agent-installs", registry[0].installMachine)      // C58.05
+			mux.HandleFunc("POST /api/v1/machine/agent-installs/{install_id}/report", registry[0].installMachine)
+			mux.HandleFunc("GET /api/v1/machine/installers/{name}", registry[0].installMachine)
 			mux.HandleFunc("POST /api/v1/machine/platform-snapshots", registry[0].platformMachine)
 			mux.HandleFunc("POST /api/v1/machine/metrics", registry[0].metricsMachine)
 			mux.HandleFunc("POST /api/v1/machine/probe-targets", registry[0].probeMachine)
@@ -88,6 +91,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
 		for route, d := range registry[0].segmentHandlers() { // C58.02
+			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
+		}
+		for route, d := range registry[0].installHandlers() { // C58.05
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
 		for route, d := range registry[0].warehouseHandlers() {

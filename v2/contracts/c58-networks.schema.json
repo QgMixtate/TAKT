@@ -1374,7 +1374,7 @@
     "items"
    ],
    "additionalProperties": false,
-   "description": "POST /api/v1/discovery/devices/{ignore|unignore} (jobs:write; ignore — reason обязательна), /collect (sources:admin; kind, credential_id, interval_seconds), /take (assets:write; component_id — необязательно), /bind (assets:write; component_id обязателен)"
+   "description": "POST /api/v1/discovery/devices/{ignore|unignore} (jobs:write; ignore — reason обязательна), /collect (sources:admin; kind, credential_id, interval_seconds), /take (assets:write; component_id — необязательно), /bind (assets:write; component_id обязателен); /install (sources:admin; kind auto|ssh|winrm, credential_id — учётка «для установки» в области) — C58.05"
   },
   "DeviceOutcome": {
    "type": "object",
@@ -1406,7 +1406,10 @@
       "TAKE_PENDING",
       "IN_REGISTRY",
       "REQUESTED",
-      "BOUND"
+      "BOUND",
+      "QUEUED",
+      "AGENT_PRESENT",
+      "INSTALL_RUNNING"
      ]
     },
     "target_id": {
@@ -1414,6 +1417,10 @@
      "format": "uuid"
     },
     "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "install_id": {
      "type": "string",
      "format": "uuid"
     }
@@ -1514,6 +1521,239 @@
   "DeviceListQuery": {
    "description": "GET /api/v1/discovery/devices (sources:read): site, collector, network (uuid), q (адрес, диапазон a-b, подсеть — по адресу; иначе часть имени DNS или MAC), kind (windows|linux|network|web|unknown — по открытым портам), disposition (new|taken|ignored), state (present|missing), port (открыт), in_registry, bound (true|false), seen_from (последний ответ не раньше), seen_to (впервые найден не позже) — RFC 3339; sort (ip|ptr|first_seen|last_seen|network|site|disposition|kind), order, offset, limit (1..500)",
    "type": "object"
+  },
+  "Install": {
+   "type": "object",
+   "properties": {
+    "install_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "network_name": {
+     "type": "string"
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "ip": {
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "ssh",
+      "winrm"
+     ]
+    },
+    "port": {
+     "type": "integer"
+    },
+    "credential_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "credential_name": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "queued",
+      "running",
+      "done",
+      "failed",
+      "cancelled"
+     ]
+    },
+    "step": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "problem": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "agent_source_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "requested_by": {
+     "type": "string"
+    },
+    "requested_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "finished_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "install_id",
+    "collector_id",
+    "network_id",
+    "network_name",
+    "site_id",
+    "site_name",
+    "ip",
+    "kind",
+    "port",
+    "credential_id",
+    "credential_name",
+    "state",
+    "step",
+    "problem",
+    "agent_source_id",
+    "requested_by",
+    "requested_at",
+    "finished_at"
+   ],
+   "additionalProperties": false
+  },
+  "InstallPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Install"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false,
+   "description": "GET /api/v1/discovery/installs (sources:read): site, collector, network, state (queued|running|done|failed|cancelled|open), q (адрес/диапазон/подсеть), sort (requested_at|ip|state|finished_at), order, offset, limit. POST …/installs/{id}/cancel — только ожидающую (sources:admin)"
+  },
+  "InstallJob": {
+   "type": "object",
+   "properties": {
+    "job": {
+     "oneOf": [
+      {
+       "type": "object",
+       "properties": {
+        "install_id": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "ip": {
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "ssh",
+          "winrm"
+         ]
+        },
+        "port": {
+         "type": "integer"
+        },
+        "username": {
+         "type": "string"
+        },
+        "registration_code": {
+         "type": "string"
+        },
+        "host_key_sha256": {
+         "oneOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "tls_cert_sha256": {
+         "oneOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "install_id",
+        "ip",
+        "kind",
+        "port",
+        "username",
+        "registration_code",
+        "host_key_sha256",
+        "tls_cert_sha256"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "secret": {
+     "type": "object"
+    },
+    "center_fingerprint": {
+     "type": "string"
+    },
+    "packages": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     }
+    }
+   },
+   "required": [
+    "job"
+   ],
+   "additionalProperties": false,
+   "description": "POST /api/v1/machine/agent-installs (mTLS collector, тело {}): задание с одноразовым кодом регистрации агента (1 установка, 1 ч), секретом учётки «для установки» (выдача — в аудит), отпечатком центра и пакетами агента выпуска; GET /api/v1/machine/installers/{name} — пакет (SHA-256 в X-Installer-SHA256); POST …/{install_id}/report {ok, step, problem?, host_key_sha256?, tls_cert_sha256?}"
   }
  }
 }

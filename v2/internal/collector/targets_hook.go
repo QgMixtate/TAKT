@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
@@ -26,6 +28,24 @@ func (c *Collector) syncTargets(run, task context.Context) error {
 // MachinePost — запрос к центру по mTLS личности collector (для крючков вроде collecttargets).
 func (c *Collector) MachinePost(ctx context.Context, path string, raw []byte) (int, []byte, error) {
 	return c.post(ctx, path, raw, "")
+}
+
+// MachineGet — GET к центру по mTLS collector с пределом размера ответа (C58.05: пакет агента до limit байт).
+func (c *Collector) MachineGet(ctx context.Context, path string, limit int64) (int, []byte, string, error) {
+	req, e := http.NewRequestWithContext(ctx, "GET", c.Config.CenterURL+path, nil)
+	if e != nil {
+		return 0, nil, "", e
+	}
+	response, e := c.client.Do(req)
+	if e != nil {
+		return 0, nil, "", e
+	}
+	defer response.Body.Close()
+	b, e := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if e != nil || int64(len(b)) > limit {
+		return response.StatusCode, nil, "", errors.New("center response too large")
+	}
+	return response.StatusCode, b, response.Header.Get("X-Installer-SHA256"), nil
 }
 
 // SubmitPlatform — C57: подписывает снимок платформы ключом collector (личность — его) и отправляет центру.

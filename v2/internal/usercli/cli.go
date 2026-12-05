@@ -260,14 +260,14 @@ func read(path string) (profile, error) {
 }
 func execute(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json", "site list --context-file PRIVATE [--q TEXT --has collectors|agents|assets|networks|infra_objects|empty|deletable --sort name|fallback|collectors|agents|assets|networks|infra_objects --order asc|desc --limit 1..500]", "site create --context-file PRIVATE --name NAME --fallback TEAM_SUBJECT_UUID", "site rename --context-file PRIVATE --id SITE_UUID --revision REV --name NAME [--fallback TEAM_SUBJECT_UUID]", "site delete --context-file PRIVATE --id SITE_UUID --revision REV", "segment list --context-file PRIVATE [--site ID --collector ID --origin manual|reported --state active|inactive --stale --q TEXT|IP|CIDR --sort name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at --order asc|desc --limit 1..500]", "segment proposals --context-file PRIVATE [--site ID --collector ID --reason routed|too_wide|other_collector --state proposed|accepted|rejected|all --q IP|CIDR]", "segment accept --context-file PRIVATE --id PROPOSAL_UUID --revision REV [--cidrs A/22,B/22] [--name NAME]", "segment reject --context-file PRIVATE --id PROPOSAL_UUID --revision REV", "discovery scan --context-file PRIVATE --target IP|IP-IP|IP-N|CIDR [--collector ID] [--probes tcp,arp,icmp]", "discovery scan-all --context-file PRIVATE [--site ID | --collector ID]", "discovery runs --context-file PRIVATE [--site ID --collector ID --state queued|running|done|failed|open --trigger manual|schedule|all|site_schedule|scan --limit 1..500]", "discovery schedule --context-file PRIVATE --site ID --revision REV --minutes 60..10080|off", "device list --context-file PRIVATE [--site ID --collector ID --network ID --q IP|RANGE|CIDR|NAME --kind windows|linux|network|web|unknown --disposition new|taken|ignored --port N --in-registry true|false --bound true|false --sort ip|ptr|first_seen|last_seen --limit 1..500]", "device ignore|unignore|collect|take|bind --context-file PRIVATE --network SEGMENT_ID --ips IP,IP,... [--reason TEXT] [--kind auto|ssh|winrm|snmp --credential ID] [--component COMPONENT_ID]"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
+		return emit(out, map[string]any{"commands": []string{"login --server URL --username USER --password-file PRIVATE --context-file PRIVATE [--ca-file CA]", "context show --context-file PRIVATE", "assets list --context-file PRIVATE [--limit 1..200 --cursor CURSOR]", "assets get --context-file PRIVATE --id UUID", "sources list|get|status --context-file PRIVATE [--id UUID]", "profiles get --context-file PRIVATE --id UUID", "profiles set --context-file PRIVATE --id UUID --revision REV --profile-file JSON", "sources portable-import --context-file PRIVATE --id SOURCE_UUID --package FILE", "reconciliation list --context-file PRIVATE [--state open|resolved|dismissed]", "reconciliation resolve --context-file PRIVATE --id CONFLICT_UUID --action attach|create_asset|confirm|dismiss [--asset ASSET_UUID] [--revision REV]", "diagnostics --context-file PRIVATE", "local-status --diagnostics-file PRIVATE", "status --context-file PRIVATE", "logout --context-file PRIVATE", "version", "warehouse units|stock|movements|verify --context-file PRIVATE [--state S --holder ID --asset ID]", "warehouse act --context-file PRIVATE --id MOVEMENT", "warehouse move --context-file PRIVATE --operation-file OPERATION.json", "site list --context-file PRIVATE [--q TEXT --has collectors|agents|assets|networks|infra_objects|empty|deletable --sort name|fallback|collectors|agents|assets|networks|infra_objects --order asc|desc --limit 1..500]", "site create --context-file PRIVATE --name NAME --fallback TEAM_SUBJECT_UUID", "site rename --context-file PRIVATE --id SITE_UUID --revision REV --name NAME [--fallback TEAM_SUBJECT_UUID]", "site delete --context-file PRIVATE --id SITE_UUID --revision REV", "segment list --context-file PRIVATE [--site ID --collector ID --origin manual|reported --state active|inactive --stale --q TEXT|IP|CIDR --sort name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at --order asc|desc --limit 1..500]", "segment proposals --context-file PRIVATE [--site ID --collector ID --reason routed|too_wide|other_collector --state proposed|accepted|rejected|all --q IP|CIDR]", "segment accept --context-file PRIVATE --id PROPOSAL_UUID --revision REV [--cidrs A/22,B/22] [--name NAME]", "segment reject --context-file PRIVATE --id PROPOSAL_UUID --revision REV", "discovery scan --context-file PRIVATE --target IP|IP-IP|IP-N|CIDR [--collector ID] [--probes tcp,arp,icmp]", "discovery scan-all --context-file PRIVATE [--site ID | --collector ID]", "discovery runs --context-file PRIVATE [--site ID --collector ID --state queued|running|done|failed|open --trigger manual|schedule|all|site_schedule|scan --limit 1..500]", "discovery schedule --context-file PRIVATE --site ID --revision REV --minutes 60..10080|off", "device list --context-file PRIVATE [--site ID --collector ID --network ID --q IP|RANGE|CIDR|NAME --kind windows|linux|network|web|unknown --disposition new|taken|ignored --port N --in-registry true|false --bound true|false --sort ip|ptr|first_seen|last_seen --limit 1..500]", "device ignore|unignore|collect|take|bind|install --context-file PRIVATE --network SEGMENT_ID --ips IP,IP,... [--reason TEXT] [--kind auto|ssh|winrm|snmp --credential ID] [--component COMPONENT_ID]", "install list --context-file PRIVATE [--site ID --collector ID --state queued|running|done|failed|cancelled|open --q IP|CIDR]", "install cancel --context-file PRIVATE --id INSTALL_UUID"}, "output": "JSON by default; --output table for resource commands", "exit_codes": map[string]int{"success": 0, "arguments_or_private_context": 2, "authentication_or_policy": 3, "not_found": 4, "network_tls_timeout_or_dependency": 5, "other_api_failure": 6}})
 	}
 	if len(args) == 0 {
 		return fail(2, "COMMAND_REQUIRED")
 	}
 	operation := args[0]
 	args = args[1:]
-	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" || operation == "site" || operation == "segment" || operation == "discovery" || operation == "device" {
+	if operation == "assets" || operation == "sources" || operation == "context" || operation == "profiles" || operation == "reconciliation" || operation == "warehouse" || operation == "site" || operation == "segment" || operation == "discovery" || operation == "device" || operation == "install" {
 		if len(args) == 0 {
 			return fail(2, "SUBCOMMAND_REQUIRED")
 		}
@@ -720,6 +720,49 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return nil
 	}
+	if strings.HasPrefix(operation, "install ") {
+		// C58.05: задания «Установить агент» — список и отмена ожидающего.
+		for _, v := range []string{*siteID, *collectorID} {
+			if v != "" && !identifier.Valid(v) {
+				return fail(2, "INVALID_RESOURCE_ID")
+			}
+		}
+		method, path := "GET", ""
+		var body any
+		switch operation {
+		case "install list":
+			if *limit < 1 || *limit > 500 {
+				return fail(2, "INVALID_PAGINATION")
+			}
+			v := url.Values{"limit": []string{fmt.Sprint(*limit)}}
+			for k, x := range map[string]string{"site": *siteID, "collector": *collectorID, "q": *q, "sort": *sortBy, "order": *order} {
+				if x != "" {
+					v.Set(k, x)
+				}
+			}
+			f.Visit(func(x *flag.Flag) {
+				if x.Name == "state" {
+					v.Set("state", *state)
+				}
+			})
+			path = "/api/v1/discovery/installs?" + v.Encode()
+		case "install cancel":
+			if !identifier.Valid(*id) {
+				return fail(2, "INVALID_RESOURCE_ID")
+			}
+			method, path, body = "POST", "/api/v1/discovery/installs/"+*id+"/cancel", map[string]string{}
+		default:
+			return fail(2, "UNKNOWN_COMMAND")
+		}
+		raw, _, e := call(ctx, c, p, method, path, body)
+		if e != nil {
+			return e
+		}
+		if e = render(out, raw, operation, *format); e != nil {
+			return fail(5, "OUTPUT_UNAVAILABLE")
+		}
+		return nil
+	}
 	if strings.HasPrefix(operation, "device ") {
 		// C58.04: «Обнаруженные устройства» — список с фильтрами и групповые действия.
 		for _, v := range []string{*siteID, *collectorID, *networkID, *credential, *component} {
@@ -746,7 +789,7 @@ func execute(ctx context.Context, args []string, out io.Writer) error {
 			method, path = "GET", "/api/v1/discovery/devices?"+v.Encode()
 		} else {
 			action := strings.TrimPrefix(operation, "device ")
-			if action != "ignore" && action != "unignore" && action != "collect" && action != "take" && action != "bind" {
+			if action != "ignore" && action != "unignore" && action != "collect" && action != "take" && action != "bind" && action != "install" {
 				return fail(2, "UNKNOWN_COMMAND")
 			}
 			if !identifier.Valid(*networkID) || *ips == "" {
