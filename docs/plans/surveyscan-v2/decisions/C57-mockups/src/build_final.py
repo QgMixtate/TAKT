@@ -32,7 +32,8 @@ CSS = f'''<style>
 .ttl{{background:#fff;padding:14px 20px 4px;flex:none}}.ttl h1{{font-family:Manrope;font-size:21px;font-weight:700;display:flex;align-items:baseline;gap:8px}}.ttl h1 small{{font:400 13px Inter;color:var(--muted)}}
 .inp{{color:var(--muted)}}
 .body{{position:relative}}.side-r.drawer{{position:absolute;top:0;right:0;bottom:0;z-index:5}}
-td{{white-space:normal}}td.mono{{white-space:nowrap}}.card{{overflow-x:auto}}
+td{{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}}.side-r td,td.wrap{{white-space:normal;max-width:none}}
+@media (max-width:1400px){{td,th{{padding:7px 8px}}td{{max-width:150px}}div[style*='width:260px;flex:none']{{display:none!important}}}}.card{{overflow-x:auto}}
 .seg{{flex:none}}.seg span{{white-space:nowrap}}.toolbar{{flex-wrap:wrap}}.card h3{{flex-wrap:wrap;row-gap:6px}}.card h3 .r{{flex-wrap:wrap;justify-content:flex-end}}
 td.mono,td[style*="text-align:right"]{{white-space:nowrap}}
 </style>'''
