@@ -241,6 +241,7 @@ type Segment struct {
 	ReportedAt  *time.Time `json:"reported_at"`
 	Stale       bool       `json:"stale"` // collector прислал отчёт позже и этой сети в нём не было
 	Present     int        `json:"present_hosts"`
+	New         int        `json:"new_hosts"` // C58.06: в сети и не разобраны (не в учёте и не игнорированы)
 	Missing     int        `json:"missing_hosts"`
 	LastRunAt   *time.Time `json:"last_run_at"`
 	LastRunDone *string    `json:"last_run_state"`
@@ -256,7 +257,7 @@ type SegmentQuery struct {
 	Offset, Limit                     int
 }
 
-var segmentSorts = map[string]bool{"": true, "name": true, "cidr": true, "site": true, "origin": true, "reported_at": true, "created_at": true, "present_hosts": true, "last_run_at": true}
+var segmentSorts = map[string]bool{"": true, "name": true, "cidr": true, "site": true, "origin": true, "reported_at": true, "created_at": true, "present_hosts": true, "new_hosts": true, "last_run_at": true}
 
 // ValidSegmentQuery — известные значения фильтров.
 func ValidSegmentQuery(q SegmentQuery) bool {
@@ -284,6 +285,7 @@ SELECT n.network_id::text AS id,n.site_id::text AS site,COALESCE(st.name,'') AS 
  (n.origin='reported' AND r.collected_at IS NOT NULL AND (n.reported_at IS NULL OR n.reported_at < r.received_at)) AS stale,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present')::int AS present,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='missing')::int AS missing,
+ (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present' AND h.disposition='new')::int AS new_hosts,
  lr.requested_at AS last_run_at,lr.state AS last_run_state,n.revision::text AS revision,n.created_at
 FROM sources.discovery_networks n
 LEFT JOIN scope.sites st ON st.tenant_id=n.tenant_id AND st.site_id=n.site_id
@@ -292,7 +294,7 @@ LEFT JOIN LATERAL (SELECT x.requested_at,x.state FROM sources.discovery_runs x W
 WHERE n.tenant_id=$1 AND ($2='' OR n.site_id::text=$2) AND ($3='' OR n.collector_id::text=$3) AND ($4='' OR n.origin=$4)
  AND ($5='' OR n.active=($5='active')) AND ($6='' OR n.cidr >>= NULLIF($6,'')::inet) AND ($7='' OR n.cidr <<= NULLIF($7,'')::cidr)
  AND ($8='' OR position($8 in lower(n.name))>0 OR position($8 in lower(COALESCE(st.name,'')))>0))
-SELECT id,site,site_name,collector,name,cidr_text,origin,interface,active,probes,schedule_minutes,reported_at,stale,present,missing,last_run_at,last_run_state,revision,created_at,count(*) OVER()
+SELECT id,site,site_name,collector,name,cidr_text,origin,interface,active,probes,schedule_minutes,reported_at,stale,present,missing,new_hosts,last_run_at,last_run_state,revision,created_at,count(*) OVER()
 FROM s WHERE (NOT $9 OR stale)
 ORDER BY
  CASE WHEN $10='name' AND NOT $11 THEN lower(name) END, CASE WHEN $10='name' AND $11 THEN lower(name) END DESC,
@@ -302,6 +304,7 @@ ORDER BY
  CASE WHEN $10='reported_at' AND NOT $11 THEN reported_at END, CASE WHEN $10='reported_at' AND $11 THEN reported_at END DESC NULLS LAST,
  CASE WHEN $10='created_at' AND NOT $11 THEN created_at END, CASE WHEN $10='created_at' AND $11 THEN created_at END DESC,
  CASE WHEN $10='present_hosts' AND NOT $11 THEN present END, CASE WHEN $10='present_hosts' AND $11 THEN present END DESC,
+ CASE WHEN $10='new_hosts' AND NOT $11 THEN new_hosts END, CASE WHEN $10='new_hosts' AND $11 THEN new_hosts END DESC,
  CASE WHEN $10='last_run_at' AND NOT $11 THEN last_run_at END, CASE WHEN $10='last_run_at' AND $11 THEN last_run_at END DESC NULLS LAST,
  cidr,id
 OFFSET $12 LIMIT $13`, tenant, q.Site, q.Collector, q.Origin, q.State, ip, net, text, q.Stale, q.Sort, q.Desc, q.Offset, q.Limit)
@@ -314,7 +317,7 @@ OFFSET $12 LIMIT $13`, tenant, q.Site, q.Collector, q.Origin, q.State, ip, net, 
 		var s Segment
 		var sched *int32
 		if e = rows.Scan(&s.ID, &s.Site, &s.SiteName, &s.Collector, &s.Name, &s.CIDR, &s.Origin, &s.Interface, &s.Active, &s.Probes, &sched, &s.ReportedAt, &s.Stale,
-			&s.Present, &s.Missing, &s.LastRunAt, &s.LastRunDone, &s.Revision, &s.CreatedAt, &total); e != nil {
+			&s.Present, &s.Missing, &s.New, &s.LastRunAt, &s.LastRunDone, &s.Revision, &s.CreatedAt, &total); e != nil {
 			return nil, 0, e
 		}
 		if sched != nil {

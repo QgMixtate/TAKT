@@ -248,4 +248,22 @@ func TestC58CollectorNetworksSegments(t *testing.T) {
 		t.Fatalf("collector networks %+v", nets)
 	}
 	view("GET", "/api/v1/collectors/"+identifier.New()+"/networks", "", 404, "")
+	var cols struct {
+		Items []sources.Collector `json:"items"`
+		Total int                 `json:"total"`
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/collectors?site="+siteID+"&sort=name", "", 200, "CollectorPage"), &cols)
+	if cols.Total != 2 {
+		t.Fatalf("collectors %+v", cols)
+	}
+	for _, c := range cols.Items {
+		if c.ID == a.source && (c.Address == nil || *c.Address != "10.170.108.15" || c.Platform == nil || c.Segments != 2 || c.Proposals != 1) {
+			t.Fatalf("collector a %+v", c)
+		}
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/collectors?q=10.170.108.15", "", 200, "CollectorPage"), &cols)
+	if cols.Total != 1 || cols.Items[0].ID != a.source {
+		t.Fatalf("collector by address %+v", cols)
+	}
+	view("GET", "/api/v1/collectors?online=maybe", "", 400, "")
 }

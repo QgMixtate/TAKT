@@ -412,3 +412,41 @@ export async function checkCompatibility(){
  if(version.wire?.major!==1||version.wire?.minor!==0||version.c09_version!=='1.0'||version.openapi_sha256!==await digest(contract)||version.c09_sha256!==await digest(extension))throw new Error();
  }catch{throw new ApiError(0,'CONTRACT_MISMATCH')}
 }
+
+// C58 — площадки, сегменты, коллекторы, обнаруженные устройства, установка агента (contracts/c58-*.schema.json)
+export type Site={site_id:string;name:string;fallback_subject_id:string;fallback_name:string;revision:string;collectors:number;agents:number;assets:number;networks:number;infra_objects:number;blockers:string[]};
+export type C58Collector={collector_id:string;name:string;site_id:string;site_name:string;state:'pending'|'active'|'disabled';online:boolean;last_contact_at:string|null;address:string|null;platform:'linux'|'windows'|null;networks_reported_at:string|null;segments:number;devices:number;new_hosts:number;proposals:number;last_run_at:string|null};
+export type Segment={network_id:string;site_id:string;site_name:string;collector_id:string;name:string;cidr:string;origin:'manual'|'reported';interface:string|null;active:boolean;probes:DiscoveryProbe[];schedule_minutes:number|null;reported_at:string|null;stale:boolean;present_hosts:number;missing_hosts:number;new_hosts:number;last_run_at:string|null;last_run_state:DiscoveryRun['state']|null;revision:string;created_at:string};
+export type SegmentProposal={proposal_id:string;collector_id:string;site_id:string;site_name:string;cidr:string;reason:'routed'|'too_wide'|'other_collector';via:string;state:'proposed'|'accepted'|'rejected';first_reported:string;last_reported:string;decided_by:string|null;decided_at:string|null;network_ids:string[];holder_collector_id:string|null;revision:string};
+export type CollectorNetworks={collector_id:string;report_id:string;platform:'linux'|'windows';collected_at:string;received_at:string;interfaces:{name:string;mac:string;addresses:string[];up:boolean;kind:string}[];routes:{prefix:string;gateway:string;interface:string;metric:number}[];neighbors:{ip:string;mac:string;interface:string}[];ignored:{cidr:string;interface:string;via:string;reason:string}[]};
+export type DeviceKind='windows'|'linux'|'network'|'web'|'unknown';
+export type Device={network_id:string;network_name:string;cidr:string;site_id:string;site_name:string;collector_id:string;ip:string;mac:string|null;ptr_name:string|null;ports:number[];icmp:boolean;kind:DeviceKind;state:'present'|'missing';first_seen:string;last_seen:string;disposition:'new'|'taken'|'ignored';disposition_reason:string|null;disposition_by:string|null;disposition_at:string|null;take_state:'requested'|'observed'|null;asset_uid:string|null;systems:string[];bind_component_id:string|null;collect_targets:number};
+export type DeviceRef={network_id:string;ip:string};
+export type DeviceOutcome={network_id:string;ip:string;result:'done'|'skipped'|'failed';code?:string;target_id?:string;asset_uid?:string;install_id?:string};
+export type DeviceQuery={site?:string;collector?:string;network?:string;q?:string;kind?:DeviceKind|'';disposition?:Device['disposition']|'';state?:Device['state']|'';port?:number;in_registry?:'true'|'false'|'';bound?:'true'|'false'|'';seen_from?:string;sort?:string;order?:'asc'|'desc';offset?:number;limit?:number};
+export type ScanResult={run_id:string;network_id:string;network_name:string;collector_id:string;cidr:string;range_from:string;range_to:string;addresses:number;state:'queued'};
+export type SiteSchedule={site_id:string;site_name:string;schedule_minutes:number|null;active:boolean;segments:number;changed_by:string|null;changed_at:string|null;last_run_at:string|null;revision:string};
+export type RunRow=DiscoveryRun&{network_name:string;cidr:string;site_id:string;site_name:string;collector_id:string;range_from:string|null;range_to:string|null};
+export type Install={install_id:string;collector_id:string;network_id:string;network_name:string;site_id:string;site_name:string;ip:string;kind:'ssh'|'winrm';port:number;credential_id:string;credential_name:string;state:'queued'|'running'|'done'|'failed'|'cancelled';step:string|null;problem:string|null;agent_source_id:string|null;requested_by:string;requested_at:string;finished_at:string|null};
+const qs=(o:Record<string,string|number|undefined|null>)=>{const q=new URLSearchParams();for(const [k,v] of Object.entries(o))if(v!==undefined&&v!==null&&v!=='')q.set(k,String(v));const s=q.toString();return s?'?'+s:''};
+const send=(csrf:string,method:string,body:unknown):RequestInit=>({method,body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}});
+export const c58={
+ sites:(q:{q?:string;has?:string;sort?:string;order?:string}={})=>call<{items:Site[];total:number}>('/api/v1/sites'+qs({...q,limit:500}),'SiteList'),
+ createSite:(csrf:string,name:string,fallback:string)=>call<Site>('/api/v1/sites','Site',send(csrf,'POST',{name,fallback_subject_id:fallback})),
+ patchSite:(csrf:string,id:string,revision:string,patch:{name?:string;fallback_subject_id?:string})=>call<Site>('/api/v1/sites/'+encodeURIComponent(id),'Site',send(csrf,'PATCH',{revision,...patch})),
+ deleteSite:(csrf:string,id:string,revision:string)=>call<{done:boolean}>('/api/v1/sites/'+encodeURIComponent(id)+'/delete',undefined,send(csrf,'POST',{revision})),
+ collectors:(q:{site?:string;q?:string;online?:string;sort?:string}={})=>call<{items:C58Collector[];total:number}>('/api/v1/collectors'+qs({...q,limit:500}),'CollectorPage'),
+ collectorNetworks:(id:string)=>call<CollectorNetworks>('/api/v1/collectors/'+encodeURIComponent(id)+'/networks','CollectorNetworks'),
+ segments:(q:{site?:string;collector?:string;state?:string;q?:string;sort?:string}={})=>call<{items:Segment[];total:number}>('/api/v1/segments'+qs({...q,limit:500}),'SegmentPage'),
+ proposals:(q:{site?:string;collector?:string;state?:string}={})=>call<{items:SegmentProposal[];total:number}>('/api/v1/segments/proposals'+qs({...q,limit:500}),'ProposalPage'),
+ acceptProposal:(csrf:string,id:string,revision:string,cidrs?:string[])=>call<{network_ids:string[]}>('/api/v1/segments/proposals/'+encodeURIComponent(id)+'/accept','AcceptResult',send(csrf,'POST',{revision,...(cidrs?.length?{cidrs}:{})})),
+ rejectProposal:(csrf:string,id:string,revision:string)=>call<{done:boolean}>('/api/v1/segments/proposals/'+encodeURIComponent(id)+'/reject',undefined,send(csrf,'POST',{revision})),
+ devices:(q:DeviceQuery)=>call<{items:Device[];total:number}>('/api/v1/discovery/devices'+qs({...q,limit:q.limit??100}),'DevicePage'),
+ deviceAction:(csrf:string,action:'take'|'bind'|'collect'|'ignore'|'unignore'|'install',items:DeviceRef[],extra:{reason?:string;component_id?:string;kind?:string;credential_id?:string}={})=>call<{items:DeviceOutcome[];done:number}>('/api/v1/discovery/devices/'+action,'DeviceActionResult',send(csrf,'POST',{items,...extra})),
+ scan:(csrf:string,target:string,collector?:string)=>call<ScanResult>('/api/v1/discovery/scan','ScanResult',send(csrf,'POST',{target,...(collector?{collector_id:collector}:{})})),
+ scanAll:(csrf:string,scope:{site_id?:string;collector_id?:string}={})=>call<{segments:number;queued:number;busy:number;run_ids:string[]}>('/api/v1/discovery/scan-all','ScanAllResult',send(csrf,'POST',scope)),
+ siteSchedules:(site?:string)=>call<{items:SiteSchedule[]}>('/api/v1/discovery/site-schedules'+qs({site}),'SiteScheduleList'),
+ setSiteSchedule:(csrf:string,site:string,revision:string,minutes:number|null)=>call<SiteSchedule>('/api/v1/discovery/site-schedules/'+encodeURIComponent(site),'SiteSchedule',send(csrf,'PUT',{revision,schedule_minutes:minutes})),
+ runs:(q:{site?:string;collector?:string;state?:string;limit?:number}={})=>call<{items:RunRow[];total:number}>('/api/v1/discovery/runs'+qs({...q,limit:q.limit??20}),'RunPage'),
+ installs:(q:{site?:string;state?:string;limit?:number}={})=>call<{items:Install[];total:number}>('/api/v1/discovery/installs'+qs({...q,limit:q.limit??50}),'InstallPage'),
+};

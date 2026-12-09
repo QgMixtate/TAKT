@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {PageTabs,Panel,Split,Strip} from './ui';
+import {DevicesTab} from './devices';
 import {api,ApiError,errorMessage,type CollectCredential,type CollectKind,type CollectSecret,type DiscoveryHost,type DiscoveryHostEvent,type DiscoveryNetwork,type DiscoveryNetworkPage,type DiscoveryProbe,type DiscoveryRun,type RemoteTarget,type Source,type WinRMTrust} from './api';
 
 // C51 — «Обнаружение» (ADR D13): вкладки «Подсети», «Учётки сбора», «Цели сбора». Подсети и учётки заводит
@@ -16,17 +17,18 @@ const sshErr=(c:string)=>c.startsWith('unsupported_platform:windows')?'по SSH 
 const winrmErr=(c:string)=>c.startsWith('kerberos_login:')?'вход учётки в домен не удался ('+c.slice(15)+'): пароль, блокировка, часы коллектора/DC, DNS домена':c.startsWith('kerberos_ticket:')?'нет билета Kerberos для ПК ('+c.slice(16)+'): проверьте полное имя ПК и SPN HTTP/<имя>':c==='kerberos_refused'?'ПК отклонил Kerberos: права учётки (группа «Пользователи удалённого управления»), имя ПК':c==='kerberos_mutual'?'ПК не подтвердил свою подлинность (взаимная проверка Kerberos)':c==='kerberos_unencrypted'?'ПК ответил без шифрования — сбор остановлен':c==='kerberos_etype'?'учётка или ПК без шифрования AES (RC4 не поддерживается)':c==='host_unreachable'?'ПК недоступен по сети: выключен, порт WinRM закрыт или брандмауэр':c==='auth_failed'?'вход отклонён: логин или пароль учётки сбора':c==='access_denied'?'вход прошёл, но не хватает прав: группа «Пользователи удалённого управления», права WMI (скрипт подготовки)':c==='tls_unknown_ca'?'сертификат ПК выдан не тем CA, что указан в цели (самоподписанный или другой CA): загрузите нужный «CA домена» или перевыпустите прослушиватель скриптом подготовки':c==='tls_name_mismatch'?'имя в сертификате ПК не совпадает с «Именем ПК в сертификате» цели: укажите полное имя, как в сертификате':c==='tls_expired'?'сертификат ПК просрочен или ещё не действует (проверьте часы)':c==='tls_failed'?'проверка сертификата ПК не прошла (CA, имя ПК или запомненный сертификат)':c.startsWith('kerberos_http_')?'WinRM ответил HTTP '+c.slice(14)+' на вход Kerberos':'WinRM: '+c;
 const schedName=(m:number|null)=>!m?'вручную':m%1440===0?(m===1440?'раз в сутки':m===10080?'раз в неделю':'раз в '+m/1440+' сут.'):m%60===0?(m===60?'раз в час':'раз в '+m/60+' ч'):'раз в '+m+' мин';
 
-type Tab='networks'|'credentials'|'targets';
+type Tab='devices'|'networks'|'credentials'|'targets';
 
 export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void}){
- const [tab,setTab]=useState<Tab>('networks'),[version,setVersion]=useState(0);
+ const [tab,setTab]=useState<Tab>('devices'),[version,setVersion]=useState(0);
  const [cnt,setCnt]=useState<{n?:number;c?:number;t?:number}>({}),[nets,setNets]=useState<DiscoveryNetwork[]|null>(null);
  useEffect(()=>{api.discoveryNetworks().then(p=>{setNets(p.items);setCnt(x=>({...x,n:p.items.length}))}).catch(()=>{});api.remoteTargets().then(p=>setCnt(x=>({...x,t:p.items.length}))).catch(()=>{});if(isAdmin)api.collectCredentials().then(p=>setCnt(x=>({...x,c:p.items.length}))).catch(()=>{})},[version,tab,isAdmin]);
  const cn=(n?:number)=>n===undefined?'':' · '+n;
- const tabs:[Tab,string][]=[['networks','Подсети'+cn(cnt.n)],['targets','Цели сбора'+cn(cnt.t)],...(isAdmin?[['credentials','Учётки сбора'+cn(cnt.c)] as [Tab,string]]:[])];
+ const tabs:[Tab,string][]=[['devices','Обнаруженные устройства'],['networks','Сегменты'+cn(cnt.n)],['targets','Цели сбора'+cn(cnt.t)],...(isAdmin?[['credentials','Учётки сбора'+cn(cnt.c)] as [Tab,string]]:[])];
  return <div className="discovery">
-  {nets?(()=>{const h=nets.reduce((x,n)=>x+n.present_hosts,0),m=nets.reduce((x,n)=>x+n.missing_hosts,0),f=nets.filter(n=>n.last_run?.state==='failed'||(n.last_run?.errors.length??0)>0).length;return <Strip label="Сводка обнаружений" items={[{key:'n',n:nets.length,label:'подсети',active:tab==='networks',onClick:()=>setTab('networks')},{key:'h',n:h,label:'узлов в сети'},{key:'m',n:m,label:'пропали',tone:m?'warn':'muted'},{key:'f',n:f,label:'запусков с ошибкой',tone:f?'warn':'muted'}]}/>})():null}
+  {nets&&tab!=='devices'?(()=>{const h=nets.reduce((x,n)=>x+n.present_hosts,0),m=nets.reduce((x,n)=>x+n.missing_hosts,0),f=nets.filter(n=>n.last_run?.state==='failed'||(n.last_run?.errors.length??0)>0).length;return <Strip label="Сводка обнаружений" items={[{key:'n',n:nets.length,label:'подсети',active:tab==='networks',onClick:()=>setTab('networks')},{key:'h',n:h,label:'узлов в сети'},{key:'m',n:m,label:'пропали',tone:m?'warn':'muted'},{key:'f',n:f,label:'запусков с ошибкой',tone:f?'warn':'muted'}]}/>})():null}
   <PageTabs label="Разделы обнаружений" tabs={tabs} value={tab} onChange={setTab}/>
+  {tab==='devices'?<DevicesTab csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset}/>:null}
   {tab==='networks'?<NetworksTab csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset} onTargetCreated={()=>{setVersion(v=>v+1);setTab('targets')}}/>:null}
   {tab==='credentials'&&isAdmin?<CredentialsTab csrf={csrf} onExpired={onExpired}/>:null}
   {tab==='targets'?<TargetsTab csrf={csrf} isAdmin={isAdmin} canRun={canRun} version={version} onExpired={onExpired}/>:null}

@@ -1038,3 +1038,61 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .net-tree .tree-item.child{padding-left:30px}
 .net-tree .tree-item.warn .mono{color:var(--magenta)}
 .topo-node.group .tile{fill:#F3F5F9;stroke:var(--blue);stroke-dasharray:3 2}.topo-node.group text{font-weight:600}
+/* C58.06 — «Обнаружение» (макет 22) и «Площадки» (макет 23) */
+.discovery-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.discovery-main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.scan-form{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;padding:14px 16px}
+.scan-form .field.grow{flex:1 1 260px}
+.scan-form .field{flex:0 1 220px}
+.kind-badge{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;background:var(--panel);color:var(--text-2);font-size:11px;font-weight:600;margin-right:4px}
+.collectors-panel{padding:14px 14px 10px;display:flex;flex-direction:column;gap:6px;position:sticky;top:12px;max-height:calc(100vh - 40px);overflow:auto}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.panel-head h2{font-size:15px;margin:0}
+.site-block{border-top:1px solid var(--line-2);padding-top:6px}
+.site-head{display:flex;gap:8px;align-items:center;width:100%}
+.site-head .muted{margin-left:auto;font-size:12px}
+.collector-block{padding:2px 0 6px 6px}
+.collector-row{display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 0}
+.collector-row .spacer,.proposal-row .spacer{flex:1}
+.segment-row{display:flex;justify-content:space-between;gap:8px;width:100%;font-size:12px}
+.proposal-row{display:flex;align-items:flex-start;gap:8px;font-size:12px;padding:6px 8px;background:#FFF8E6;border-radius:6px;margin:4px 0}
+.amber-text{color:#A8780A}
+.bind-dialog{position:fixed;top:18vh;left:50%;transform:translateX(-50%);width:420px;max-width:calc(100vw - 32px);padding:18px;gap:12px}
+.bind-dialog h3{margin:0;font-size:16px}
+.form-actions{display:flex;justify-content:flex-end;gap:10px}
+.discovery-devices .bulk-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.popover.menu{min-width:220px;gap:2px;padding:6px}
+.sites-screen{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
+.sites-list{padding:12px;display:flex;flex-direction:column;gap:8px}
+.sites-list .site-item{display:flex;justify-content:space-between;gap:8px;text-align:left;width:100%;border:0;background:none;padding:8px;border-radius:6px;cursor:pointer}
+.sites-list .site-item.active{background:#EAF3FA}
+.sites-list .site-item small{display:block;color:var(--muted);font-size:11px}
+.site-card{display:flex;flex-direction:column;gap:14px;min-width:0}
+.site-card-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.site-card-head h1{font-size:24px;margin:0}
+.site-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.site-facts span{display:block;font-size:11px;color:var(--muted)}
+.site-columns{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+.segments-table .collector-line td{background:var(--panel);font-weight:600}
+.segments-table .proposal-line td{background:#FFF8E6}
+@media (max-width:1100px){.discovery-grid,.sites-screen,.site-columns{grid-template-columns:1fr}.collectors-panel{position:static;max-height:none}}
+.discovery-devices{display:flex;flex-direction:column;gap:14px}
+.discovery-devices>.count-strip{margin:0 0 0;border:1px solid var(--line);border-radius:8px;padding:0 16px;align-items:center}
+.discovery-devices>.count-strip select{align-self:center}
+.discovery-devices>.count-strip .button{align-self:center}
+.discovery-main .toolbar-search{flex:1 1 240px;min-width:200px}
+.collector-row{flex-wrap:wrap;row-gap:0}
+.collector-row b{white-space:nowrap}
+.collector-row .status{flex-basis:100%;padding-left:14px;font-size:11px}
+.site-head{justify-content:flex-start}
+.site-head b{white-space:nowrap}
+.segment-row span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.segment-row span:last-child{white-space:nowrap}
+.proposal-actions{display:flex;gap:6px;flex-wrap:wrap}
+.sites-list input[type=search]{border:1px solid var(--line);border-radius:6px;padding:8px 12px;font-size:13px;background:#fff;width:100%}
+.sites-list .site-item>span:first-child{min-width:0}
+.site-card-head .spacer{flex:1}
+.segments-table td:last-child{white-space:nowrap}
+.site-head b{flex:0 1 auto;text-align:left}
+.site-head .muted{margin-left:auto}
+.segments-table .proposal-line td:last-child{white-space:normal}

@@ -159,6 +159,27 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 				return map[string]bool{"done": true}, e
 			})
 		})},
+		// C58.06: коллекторы для «Обнаружения» и «Площадок» (имя, адрес, связь, сегменты, новые устройства)
+		"GET /api/v1/collectors": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			v, ok := queryOnly(w, req, "site", "q", "online", "sort", "order", "offset", "limit")
+			if !ok {
+				return
+			}
+			offset, limit, ok := offsetLimit(w, v)
+			if !ok {
+				return
+			}
+			desc, ok2 := orderParam(v)
+			q := sources.CollectorQuery{Site: v.Get("site"), Q: v.Get("q"), Online: v.Get("online"), Sort: v.Get("sort"), Desc: desc, Offset: offset, Limit: limit}
+			if !ok2 || !sources.ValidCollectorQuery(q) {
+				access.APIError(w, 400, "INVALID_QUERY")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:read", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				items, total, e := src51.Collectors(ctx, tx, id.TenantID, q)
+				return map[string]any{"items": items, "total": total}, e
+			})
+		})},
 		"GET /api/v1/collectors/{collector_id}/networks": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if _, ok := queryOnly(w, req); !ok {
 				return

@@ -450,6 +450,10 @@
     "created_at": {
      "type": "string",
      "format": "date-time"
+    },
+    "new_hosts": {
+     "type": "integer",
+     "minimum": 0
     }
    },
    "required": [
@@ -471,7 +475,8 @@
     "last_run_at",
     "last_run_state",
     "revision",
-    "created_at"
+    "created_at",
+    "new_hosts"
    ],
    "additionalProperties": false
   },
@@ -1754,6 +1759,146 @@
    ],
    "additionalProperties": false,
    "description": "POST /api/v1/machine/agent-installs (mTLS collector, тело {}): задание с одноразовым кодом регистрации агента (1 установка, 1 ч), секретом учётки «для установки» (выдача — в аудит), отпечатком центра и пакетами агента выпуска; GET /api/v1/machine/installers/{name} — пакет (SHA-256 в X-Installer-SHA256); POST …/{install_id}/report {ok, step, problem?, host_key_sha256?, tls_cert_sha256?}"
+  },
+  "Collector": {
+   "type": "object",
+   "properties": {
+    "collector_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string"
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "pending",
+      "active",
+      "disabled"
+     ]
+    },
+    "online": {
+     "type": "boolean"
+    },
+    "last_contact_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "address": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "platform": {
+     "oneOf": [
+      {
+       "enum": [
+        "linux",
+        "windows"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "networks_reported_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "segments": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "devices": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "new_hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "proposals": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "last_run_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "collector_id",
+    "name",
+    "site_id",
+    "site_name",
+    "state",
+    "online",
+    "last_contact_at",
+    "address",
+    "platform",
+    "networks_reported_at",
+    "segments",
+    "devices",
+    "new_hosts",
+    "proposals",
+    "last_run_at"
+   ],
+   "additionalProperties": false
+  },
+  "CollectorPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Collector"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false,
+   "description": "GET /api/v1/collectors (sources:read): site, q (имя или адрес), online (true|false — контакт не старше 5 мин), sort (name|site|last_contact|new_hosts|segments), order, offset, limit"
   }
  }
 }
