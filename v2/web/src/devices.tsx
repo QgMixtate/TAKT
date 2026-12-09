@@ -94,7 +94,7 @@ export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset}:{csrf:str
      </div>:null}</span>
      <button className="link" onClick={()=>setSel([])}>Снять выбор</button>
     </div>:null}
-    {bind?<BindDialog csrf={csrf} count={sel.length} newCount={items.filter(d=>isSel(d)&&!d.asset_uid).length} onClose={()=>setBind(false)} onDone={(text)=>{setBind(false);setSel([]);setNote(text);setN(x=>x+1)}} items={sel} onExpired={onExpired}/>:null}
+    {bind?<BindDialog isAdmin={isAdmin} csrf={csrf} count={sel.length} newCount={items.filter(d=>isSel(d)&&!d.asset_uid).length} onClose={()=>setBind(false)} onDone={(text)=>{setBind(false);setSel([]);setNote(text);setN(x=>x+1)}} items={sel} onExpired={onExpired}/>:null}
     <div className="table-panel dense"><div className="table-scroll"><table className="systems-table devices-table"><thead><tr>
      {canRun?<th className="check"><input type="checkbox" aria-label="Выбрать все на странице" checked={!!items.length&&items.every(isSel)} onChange={e=>setSel(e.target.checked?items.map(d=>({network_id:d.network_id,ip:d.ip})):[])}/></th>:null}
      {th('ip','Адрес')}{th('ptr','Имя')}{th('kind','ОС / устройство')}<th>Порты</th>{th('network','Сегмент')}{th('first_seen','Впервые')}{th('disposition','Учёт')}</tr></thead>
@@ -137,14 +137,14 @@ export function CollectorsPanel({onClose,csrf,isAdmin,collectors,segments,propos
 }
 
 // «Привязать N устройств»: система → среда → компонент; новые сначала берутся в учёт (актив — наблюдением коллектора).
-function BindDialog({csrf,count,newCount,items,onClose,onDone,onExpired}:{csrf:string;count:number;newCount:number;items:DeviceRef[];onClose:()=>void;onDone:(t:string)=>void;onExpired:()=>void}){
- const [q,setQ]=useState(''),[comp,setComp]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+function BindDialog({isAdmin,csrf,count,newCount,items,onClose,onDone,onExpired}:{isAdmin:boolean;csrf:string;count:number;newCount:number;items:DeviceRef[];onClose:()=>void;onDone:(t:string)=>void;onExpired:()=>void}){
+ const [q,setQ]=useState(''),[comp,setComp]=useState(''),[detail,setDetail]=useState(false),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
  const [list]=useLoad(()=>api.rsmComponents(q,0),[q],onExpired);
  const systems=useMemo(()=>{const m=new Map<string,{name:string;envs:Map<string,RSMComponentRow[]>}>();for(const c of list?.items??[]){const s=m.get(c.service_uid)??{name:c.system_name,envs:new Map()};s.envs.set(c.environment_name,[...(s.envs.get(c.environment_name)??[]),c]);m.set(c.service_uid,s)}return m},[list]);
  const [sys,setSys]=useState(''),[env,setEnv]=useState('');
  const envs=sys?[...(systems.get(sys)?.envs.keys()??[])]:[],comps=sys&&env?systems.get(sys)?.envs.get(env)??[]:[];
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[]);
- async function go(){setBusy(true);setErr(null);try{const r=await c58.deviceAction(csrf,'bind',items,{component_id:comp});onDone('Привязка: '+summary(r.items))}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
+ async function go(){setBusy(true);setErr(null);try{const r=await c58.deviceAction(csrf,'bind',items,{component_id:comp});let t='Привязка: '+summary(r.items);if(detail){const d=await c58.deviceAction(csrf,'collect',items);t+=' · собрать подробно: '+summary(d.items)}onDone(t)}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  return <div className="drawer-shade" onClick={onClose}><section className="popover bind-dialog" role="dialog" aria-modal="true" aria-label={'Привязать '+count+' устройств'} onClick={e=>e.stopPropagation()}>
   <h3>Привязать {count} устройств{count===1?'о':count<5?'а':''}</h3>
   <label className="field"><span>Найти компонент или систему</span><input aria-label="Найти компонент" value={q} onChange={e=>setQ(e.target.value)} placeholder="1С, СУБД, веб…"/></label>
@@ -152,6 +152,7 @@ function BindDialog({csrf,count,newCount,items,onClose,onDone,onExpired}:{csrf:s
   <div className="form-row"><label className="field"><span>Среда</span><select aria-label="Среда" value={env} disabled={!sys} onChange={e=>{setEnv(e.target.value);setComp('')}}><option value="">выберите…</option>{envs.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
    <label className="field"><span>Компонент</span><select aria-label="Компонент" value={comp} disabled={!env} onChange={e=>setComp(e.target.value)}><option value="">выберите…</option>{comps.map(c=><option key={c.component_id} value={c.component_id}>{c.name}</option>)}</select></label></div>
   {newCount?<p className="muted small">Сначала будут взяты в учёт ({newCount} не в учёте): актив создаёт наблюдение коллектора, привязка — сразу после него.</p>:null}
+  {isAdmin?<label className="inline-check"><input type="checkbox" checked={detail} onChange={e=>setDetail(e.target.checked)}/> собрать подробно (учётки сбора в области коллектора)</label>:null}
   {err?<div className="error" role="alert">{errorMessage(err)}</div>:null}
   <div className="form-actions"><button className="button" onClick={onClose}>Отмена</button><button className="button primary" disabled={busy||!comp} onClick={()=>void go()}>Привязать</button></div>
  </section></div>;

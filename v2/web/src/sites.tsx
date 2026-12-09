@@ -25,7 +25,7 @@ export function SitesView({csrf,isAdmin,canRun,onExpired,onOpenInstall}:{csrf:st
  async function act(fn:()=>Promise<string>){setBusy(true);setErr(null);try{setNote(await fn());setN(x=>x+1)}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  return <div className="sites-screen">
   <aside className="panel sites-list" aria-label="Площадки">
-   <div className="panel-head"><h2>Площадки · {sites?fmt(sites.total):'…'}</h2>{isAdmin?<button className="button primary small" onClick={()=>setCreating(true)}>+ Площадка</button>:null}</div>
+   <div className="panel-head"><h2>Площадки · {sites?fmt(sites.total):'…'}</h2>{isAdmin?<button className="button small" onClick={()=>setCreating(true)}>+ Площадка</button>:null}</div>
    <input type="search" aria-label="Поиск площадки" placeholder="Поиск: площадка, ответственная группа" value={q} onChange={e=>setQ(e.target.value)}/>
    <div className="systems-toolbar"><button className={'chip'+(noCollector?'':' add')} aria-pressed={noCollector} onClick={()=>setNoCollector(!noCollector)}>без коллектора</button>
     <button className="link small" onClick={()=>setSortAssets(!sortAssets)}>{sortAssets?'по числу хостов ↓':'по имени ↑'}</button></div>
@@ -65,6 +65,7 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,collectors,act,onOpenInstall,on
  const s=sched?.items[0],online=collectors.filter(c=>c.online).length,waiting=(props?.items??[]).length;
  const match=(g:Segment)=>(!filter||(g.name+' '+g.cidr).toLowerCase().includes(filter.toLowerCase()))&&(!onlyNew||g.new_hosts>0);
  const decide=(p:SegmentProposal,accept:boolean)=>act(async()=>{if(accept){let parts:string[]|undefined;if(p.reason==='too_wide'){const v=window.prompt('Сеть '+p.cidr+' шире /22. Какие части включить (через запятую, каждая не шире /22)?','');if(!v)return 'Отменено';parts=v.split(',').map(x=>x.trim()).filter(Boolean)}await c58.acceptProposal(csrf,p.proposal_id,p.revision,parts);return 'Сеть '+p.cidr+' включена'}await c58.rejectProposal(csrf,p.proposal_id,p.revision);return 'Сеть '+p.cidr+' не сканируется'});
+ const [tab,setTab]=useState<'segments'|'rooms'>('segments');
  const rooms=(infra?.items??[]).filter(x=>x.kind==='room'||x.kind==='rack');
  const ignored=Object.values(nets).flatMap(x=>x?.ignored??[]);
  return <>
@@ -84,7 +85,9 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,collectors,act,onOpenInstall,on
    <div><span>Хостов · агентов</span>{fmt(site.assets)} · {fmt(site.agents)}</div>
    {site.blockers.length&&isAdmin?<div><span>Удалить нельзя</span><small className="muted">{site.blockers.map(b=>blockerName[b]??b).join(', ')}</small></div>:null}
   </div>
+  <div className="card-tabs-bar site-tabs" role="tablist" aria-label="Разделы площадки"><button role="tab" aria-selected={tab==='segments'} className={tab==='segments'?'active':''} onClick={()=>setTab('segments')}>Коллекторы и сегменты</button><button role="tab" aria-selected={tab==='rooms'} className={tab==='rooms'?'active':''} onClick={()=>setTab('rooms')}>Помещения и стойки · {site.infra_objects}</button></div>
   <div className="site-columns">
+   {tab==='segments'?<>
    <div className="table-panel dense"><div className="systems-toolbar" style={{padding:'10px 12px'}}><b>Коллекторы → сегменты</b><span className="spacer"/>
     <button className={'chip'+(onlyNew?'':' add')} aria-pressed={onlyNew} onClick={()=>setOnlyNew(!onlyNew)}>с новыми</button>
     <input className="toolbar-search" aria-label="Поиск сегмента" placeholder="Поиск: сеть, имя" value={filter} onChange={e=>setFilter(e.target.value)}/></div>
@@ -100,9 +103,9 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,collectors,act,onOpenInstall,on
      </tbody></table></div>
     {!collectors.length?<div className="empty"><span>⌁</span><h3>На площадке нет коллектора</h3><p>Установите коллектор — он сам сообщит свои сети, и центр заведёт сегменты.</p></div>:null}
    </div>
-   <section className="panel collectors-panel rooms-panel" aria-label="Помещения и стойки"><div className="panel-head"><h2>Помещения и стойки</h2></div>
+   </>:<section className="panel collectors-panel rooms-panel" aria-label="Помещения и стойки"><div className="panel-head"><h2>Помещения и стойки</h2></div>
     {rooms.length?rooms.map((x,i)=><div key={i} className={x.kind==='room'?'collector-row':'segment-row'} style={x.kind==='rack'?{paddingLeft:14}:undefined}>{x.kind==='room'?<b>{x.name}</b>:<><span><span className={'hdot h-'+(x.color==='red'?'red':x.color==='yellow'?'yellow':x.color==='green'?'green':'grey')}/> {x.name}</span><span className="muted">{x.units||x.detail}</span></>}</div>):<p className="muted small">Помещений нет — «Состояние» → ось «Инфраструктура» → «+ Помещение».</p>}
-   </section>
+   </section>}
   </div>
  </>;
 }
