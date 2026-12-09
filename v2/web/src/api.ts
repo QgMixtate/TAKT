@@ -204,6 +204,7 @@ export type TicketRequest={catalog_item_id:string;catalog_name:string;form_value
 export type AssetPresence={asset_uid:string;miss_after:number;state:'present'|'missing'|'unknown';items:{network_id:string;network_name:string;ip:string;state:'present'|'missing';misses:number;first_seen:string;last_seen:string;missing_since:string|null}[]};
 export type DiscoveryHostEvent={ip:string;kind:'appeared'|'missing'|'returned';run_id:string;at:string};
 export type CollectKind='ssh'|'winrm'|'snmp'|'vsphere'|'ovirt'|'proxmox'|'redfish';
+export type CredentialScope={all:boolean;collector_ids:string[];network_ids:string[]};
 export type CollectCredential={credential_id:string;name:string;kind:CollectKind;username:string;active:boolean;revision:string;secret_changed_at:string;targets:number;public_key:string|null;purpose:'collect'|'install';scope:{all:boolean;collector_ids:string[];network_ids:string[]}};
 export type CollectSecret={password?:string;private_key?:string;passphrase?:string;auth_protocol?:string;auth_key?:string;priv_protocol?:string;priv_key?:string;generate?:boolean};
 export type WinRMTrust={configured:boolean;revision:string;updated_at:string|null;certificates:{subject:string;issuer:string;not_after:string;sha256:string}[];targets:number};
@@ -355,7 +356,7 @@ export const api={
  winrmTrust:()=>call<WinRMTrust>('/api/v1/discovery/winrm-ca','WinRMTrust'),
  setWinrmTrust:(csrf:string,revision:string,ca_pem:string|null)=>call<WinRMTrust>('/api/v1/discovery/winrm-ca','WinRMTrust',{method:'PUT',body:JSON.stringify({revision,ca_pem}),headers:{'X-CSRF-Token':csrf}}),
  collectCredentials:()=>call<{items:CollectCredential[];secrets_available:boolean}>('/api/v1/discovery/credentials','CollectCredentialPage'),
- createCollectCredential:(csrf:string,body:{name:string;kind:CollectKind;username:string;secret:CollectSecret})=>call<CollectCredential>('/api/v1/discovery/credentials','CollectCredential',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
+ createCollectCredential:(csrf:string,body:{name:string;kind:CollectKind;username:string;secret:CollectSecret;purpose?:'collect'|'install';scope?:CredentialScope})=>call<CollectCredential>('/api/v1/discovery/credentials','CollectCredential',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  patchCollectCredential:(id:string,csrf:string,body:{revision:string;active?:boolean;secret?:CollectSecret})=>call<CollectCredential>('/api/v1/discovery/credentials/'+encodeURIComponent(id),'CollectCredential',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  remoteTargets:()=>call<{items:RemoteTarget[]}>('/api/v1/discovery/targets','RemoteTargetPage'),
  createRemoteTarget:(csrf:string,body:{collector_id:string;network_id?:string;address:string;kind:CollectKind;port?:number;credential_id:string;host_key_sha256?:string;tls_ca_pem?:string;tls_server_name?:string;tls_trust?:'first_use'|'domain_ca';winrm_transport?:'https'|'http_kerberos';interval_seconds?:number})=>call<RemoteTarget>('/api/v1/discovery/targets','RemoteTarget',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
@@ -448,5 +449,6 @@ export const c58={
  siteSchedules:(site?:string)=>call<{items:SiteSchedule[]}>('/api/v1/discovery/site-schedules'+qs({site}),'SiteScheduleList'),
  setSiteSchedule:(csrf:string,site:string,revision:string,minutes:number|null)=>call<SiteSchedule>('/api/v1/discovery/site-schedules/'+encodeURIComponent(site),'SiteSchedule',send(csrf,'PUT',{revision,schedule_minutes:minutes})),
  runs:(q:{site?:string;collector?:string;state?:string;limit?:number}={})=>call<{items:RunRow[];total:number}>('/api/v1/discovery/runs'+qs({...q,limit:q.limit??20}),'RunPage'),
+ setCredentialScope:(csrf:string,id:string,revision:string,scope:CredentialScope)=>call<CollectCredential>('/api/v1/discovery/credentials/'+encodeURIComponent(id)+'/scope','CollectCredential',send(csrf,'PUT',{revision,...scope})),
  installs:(q:{site?:string;state?:string;limit?:number}={})=>call<{items:Install[];total:number}>('/api/v1/discovery/installs'+qs({...q,limit:q.limit??50}),'InstallPage'),
 };

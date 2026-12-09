@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {PageTabs,Panel,Split,Strip} from './ui';
 import {DevicesTab} from './devices';
+import {c58,type CredentialScope} from './api';
 import {api,ApiError,errorMessage,type CollectCredential,type CollectKind,type CollectSecret,type DiscoveryHost,type DiscoveryHostEvent,type DiscoveryNetwork,type DiscoveryNetworkPage,type DiscoveryProbe,type DiscoveryRun,type RemoteTarget,type Source,type WinRMTrust} from './api';
 
 // C51 — «Обнаружение» (ADR D13): вкладки «Подсети», «Учётки сбора», «Цели сбора». Подсети и учётки заводит
@@ -115,7 +116,7 @@ function NetworkForm({busy,onCreate,onExpired}:{busy:boolean;onExpired:()=>void;
 }
 
 function CredentialsTab({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
- const [items,setItems]=useState<CollectCredential[]>([]),[note,setNote]=useState<string|null>(null),[available,setAvailable]=useState(true),[error,setError]=useState<unknown>(null),[busy,setBusy]=useState(false),[creating,setCreating]=useState(false);
+ const [items,setItems]=useState<CollectCredential[]>([]),[scoping,setScoping]=useState<CollectCredential|null>(null),[note,setNote]=useState<string|null>(null),[available,setAvailable]=useState(true),[error,setError]=useState<unknown>(null),[busy,setBusy]=useState(false),[creating,setCreating]=useState(false);
  const load=()=>{api.collectCredentials().then(p=>{setItems(p.items);setAvailable(p.secrets_available)}).catch(e=>{setError(e);expired(e,onExpired)})};
  useEffect(load,[]);
  return <div className="stack">
@@ -124,7 +125,7 @@ function CredentialsTab({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
   {note?<div className="map-notice ok" role="status">{note}</div>:null}
   <div className="table-panel"><div className="table-toolbar"><h2>Учётки сбора <span>{items.length}</span></h2><button className="button small" disabled={!available} onClick={()=>setCreating(true)}>+ Новая учётка</button></div>
    {items.length===0?<div className="empty"><span>⚿</span><h3>Учёток пока нет</h3><p>Учётка нужна, чтобы собирать данные с найденных узлов по SSH, WinRM или SNMPv3. Пароли и ключи хранятся в хранилище секретов центра и больше нигде не показываются.</p></div>:
-   <div className="table-scroll"><table><thead><tr><th>Название</th><th>Способ</th><th>Логин</th><th>Целей</th><th>Секрет сменён</th><th/></tr></thead><tbody>{items.map(c=><tr key={c.credential_id} className={c.active?'':'muted'}><td><strong>{c.name}</strong>{c.public_key?<small className="pubkey"><span className="mono" title={c.public_key}>{c.public_key.slice(0,32)}…</span> <button className="text-link" onClick={()=>{const k=c.public_key!;if(navigator.clipboard&&window.isSecureContext)void navigator.clipboard.writeText(k).then(()=>setNote('Открытый ключ «'+c.name+'» скопирован: добавьте его в authorized_keys на узлах'),()=>window.prompt('Открытый ключ для authorized_keys:',k));else window.prompt('Открытый ключ для authorized_keys (скопируйте):',k)}}>копировать открытый ключ</button></small>:null}</td><td>{kindName[c.kind]}</td><td className="mono">{c.username}</td><td>{c.targets}</td><td className="time">{time(c.secret_changed_at)}</td><td className="actions"><span className={'badge '+(c.active?'state-ok':'state-unavailable')}><i/>{c.active?'включена':'отключена'}</span> <button className="text-link" disabled={busy} onClick={()=>{
+   <div className="table-scroll"><table><thead><tr><th>Название</th><th>Способ</th><th>Логин</th><th>Целей</th><th>Секрет сменён</th><th/></tr></thead><tbody>{items.map(c=><tr key={c.credential_id} className={c.active?'':'muted'}><td><strong>{c.name}</strong>{c.public_key?<small className="pubkey"><span className="mono" title={c.public_key}>{c.public_key.slice(0,32)}…</span> <button className="text-link" onClick={()=>{const k=c.public_key!;if(navigator.clipboard&&window.isSecureContext)void navigator.clipboard.writeText(k).then(()=>setNote('Открытый ключ «'+c.name+'» скопирован: добавьте его в authorized_keys на узлах'),()=>window.prompt('Открытый ключ для authorized_keys:',k));else window.prompt('Открытый ключ для authorized_keys (скопируйте):',k)}}>копировать открытый ключ</button></small>:null}</td><td>{kindName[c.kind]}</td><td className="mono">{c.username}</td><td>{c.targets}</td><td className="time">{time(c.secret_changed_at)}</td><td className="actions">{c.purpose==='install'?<span className="badge state-pending"><i/>для установки</span>:null} <span className="muted small" title="Область: где центр выдаёт эту учётку коллектору">{c.scope.all?'все коллекторы':'область: '+(c.scope.collector_ids.length?c.scope.collector_ids.length+' колл.':'')+(c.scope.network_ids.length?' '+c.scope.network_ids.length+' сегм.':'')}</span> <button className="text-link" onClick={()=>setScoping(c)}>Область…</button> <span className={'badge '+(c.active?'state-ok':'state-unavailable')}><i/>{c.active?'включена':'отключена'}</span> <button className="text-link" disabled={busy} onClick={()=>{
      // стенд №13: переключатель без подтверждения незаметно возвращался двойным щелчком — подтверждение в обе стороны,
      // кнопка заблокирована до ответа центра и ещё на секунду после него
      const q=c.active?'Отключить учётку «'+c.name+'»?'+(c.targets?' Её цели ('+c.targets+') перестанут собираться, пока учётка выключена.':''):'Включить учётку «'+c.name+'»?'+(c.targets?' Её цели ('+c.targets+') снова начнут собираться.':'');
@@ -132,6 +133,7 @@ function CredentialsTab({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
    <p className="panel-note">Сборщик получает учётку у центра по защищённому каналу перед каждым сбором и держит её только в памяти.</p>
   </div>
   <DomainCAPanel csrf={csrf} onExpired={onExpired}/>
+  {scoping?<Drawer eyebrow="Учётные данные" title={'Область: '+scoping.name} onClose={()=>setScoping(null)}><ScopeEditor csrf={csrf} cred={scoping} onDone={t=>{setScoping(null);setNote(t);load()}} onExpired={onExpired}/></Drawer>:null}
   {creating?<Drawer eyebrow="Учётки сбора" title="Новая учётка" onClose={()=>setCreating(false)}><CredentialForm busy={busy} onSave={b=>{setBusy(true);setError(null);api.createCollectCredential(csrf,b).then(()=>{setCreating(false);load()}).catch(e=>{setError(e);expired(e,onExpired)}).finally(()=>setBusy(false))}}/>{error?<div className="error" role="alert">{errorMessage(error)}</div>:null}</Drawer>:null}
  </div>;
 }
@@ -153,11 +155,12 @@ function DomainCAPanel({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  </div>;
 }
 
-function CredentialForm({busy,onSave}:{busy:boolean;onSave:(b:{name:string;kind:CollectKind;username:string;secret:CollectSecret})=>void}){
+function CredentialForm({busy,onSave}:{busy:boolean;onSave:(b:{name:string;kind:CollectKind;username:string;secret:CollectSecret;purpose?:'collect'|'install';scope?:CredentialScope})=>void}){
+ const [purpose,setPurpose]=useState<'collect'|'install'>('collect'),[scope,setScope]=useState<CredentialScope>({all:true,collector_ids:[],network_ids:[]});
  const [name,setName]=useState(''),[kind,setKind]=useState<CollectKind>('ssh'),[username,setUsername]=useState(''),[mode,setMode]=useState<'password'|'key'|'generate'>('generate'),[password,setPassword]=useState(''),[key,setKey]=useState('');
  const [authProto,setAuthProto]=useState('SHA256'),[authKey,setAuthKey]=useState(''),[privProto,setPrivProto]=useState('AES'),[privKey,setPrivKey]=useState('');
  const secret=():CollectSecret=>kind==='snmp'?{auth_protocol:authProto,auth_key:authKey,priv_protocol:privProto,priv_key:privKey}:kind==='ssh'&&mode==='key'?{private_key:key}:kind==='ssh'&&mode==='generate'?{generate:true}:{password};
- return <form className="form-stack" autoComplete="off" onSubmit={e=>{e.preventDefault();onSave({name:name.trim(),kind,username:username.trim(),secret:secret()})}}>
+ return <form className="form-stack" autoComplete="off" onSubmit={e=>{e.preventDefault();if((purpose==='install'||!scope.all)&&!scope.collector_ids.length&&!scope.network_ids.length){alert('Выберите коллекторы или сегменты области');return}onSave({name:name.trim(),kind,username:username.trim(),secret:secret(),purpose,...(purpose==='install'||!scope.all?{scope:{...scope,all:purpose==='install'?false:scope.all}}:{})})}}>
   <Field label="Название" hint="Имя в списке учётных данных"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Linux только чтение" required maxLength={128}/></Field>
   <Field label="Способ"><select value={kind} onChange={e=>setKind(e.target.value as CollectKind)}>{(['ssh','winrm','snmp','vsphere','ovirt','proxmox','redfish'] as CollectKind[]).map(k=><option key={k} value={k}>{kindName[k]}</option>)}</select></Field>
   <Field label={kind==='snmp'?'Пользователь SNMPv3':'Логин'} hint={kind==='winrm'?'Доменная учётка: AWM\\scanwinrm':kind==='vsphere'?'Учётка vCenter или ESXi с ролью «Только чтение» (Read-only), назначенной на корень с распространением на дочерние объекты':kind==='ovirt'?'Учётка engine с ролью ReadOnlyAdmin на уровне системы: ro-takt@internal или доменная user@домен':kind==='proxmox'?'Идентификатор API-токена: пользователь@realm!имя_токена; токену — роль PVEAuditor на «/» (Datacenter → Permissions)':kind==='redfish'?'Учётка BMC (iDRAC, iLO, XCC…) только на чтение (роль ReadOnly / Operator)':undefined}><input value={username} onChange={e=>setUsername(e.target.value)} placeholder={kind==='winrm'?'AWM\\scanwinrm':kind==='snmp'?'surveyscan':kind==='vsphere'?'ro-takt@vsphere.local':kind==='ovirt'?'ro-takt@internal':kind==='proxmox'?'ro-takt@pve!takt':kind==='redfish'?'takt-ro':'scanprobe'} required/></Field>
@@ -172,6 +175,8 @@ function CredentialForm({busy,onSave}:{busy:boolean;onSave:(b:{name:string;kind:
     kind==='ssh'&&mode==='generate'?<p className="panel-note">Центр создаст пару ключей ed25519: закрытый ключ сразу уйдёт в хранилище секретов и никуда не выдаётся, открытый появится в списке учёток — добавьте его в <span className="mono">~/.ssh/authorized_keys</span> учётки сбора на узлах.</p>:
     <Field label={kind==='proxmox'?'Секрет токена':'Пароль'}><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="new-password"/></Field>}
   </>}
+  {kind==='ssh'||kind==='winrm'?<Field label="Назначение" hint={purpose==='install'?'Права sudo (Linux) или администратора (Windows) на узлах. Используется только для «Установить агент» и только в выбранной области.':'Сбор только на чтение.'}><select aria-label="Назначение учётки" value={purpose} onChange={e=>setPurpose(e.target.value as 'collect'|'install')}><option value="collect">сбор данных (только чтение)</option><option value="install">установка агента</option></select></Field>:null}
+  <ScopePicker value={scope} required={purpose==='install'} onChange={setScope}/>
   <p className="panel-note">После сохранения пароль и ключ не показываются: сменить их можно, только введя заново.</p>
   <button className="button primary" disabled={busy}>Сохранить учётку <span>→</span></button>
  </form>;
@@ -236,5 +241,29 @@ function TargetsTab({csrf,isAdmin,canRun,version,onExpired}:{csrf:string;isAdmin
      {isAdmin?<button className="text-link" onClick={()=>act(t,{disabled:t.state!=='disabled'})}>{t.state==='disabled'?'Включить':'Отключить'}</button>:null}</td>:null}
    </tr>})}</tbody></table></div>}
   </div>
+ </div>;
+}
+
+// C58.04: область учётки — «этот коллектор, эти сети»; центр выдаёт секрет коллектору только для цели в области.
+function ScopePicker({value,required,onChange}:{value:CredentialScope;required:boolean;onChange:(s:CredentialScope)=>void}){
+ const [cols,setCols]=useState<{collector_id:string;name:string;site_name:string}[]>([]),[segs,setSegs]=useState<{network_id:string;name:string;cidr:string;collector_id:string}[]>([]);
+ useEffect(()=>{c58.collectors().then(p=>setCols(p.items)).catch(()=>{});c58.segments({state:'active'}).then(p=>setSegs(p.items)).catch(()=>{})},[]);
+ const all=value.all&&!required;
+ const toggle=(k:'collector_ids'|'network_ids',id:string)=>onChange({...value,all:false,[k]:value[k].includes(id)?value[k].filter(x=>x!==id):[...value[k],id]});
+ return <fieldset className="field"><span>Область{required?' (обязательна)':''}</span>
+  {!required?<label className="inline-check"><input type="checkbox" checked={all} onChange={e=>onChange({...value,all:e.target.checked,...(e.target.checked?{collector_ids:[],network_ids:[]}:{})})}/> все коллекторы</label>:null}
+  {!all?<div className="scope-list">{cols.map(c=><div key={c.collector_id}><label className="inline-check"><input type="checkbox" checked={value.collector_ids.includes(c.collector_id)} onChange={()=>toggle('collector_ids',c.collector_id)}/> <b>{c.name}</b> <span className="muted">· {c.site_name} · все его сегменты</span></label>
+   {segs.filter(g=>g.collector_id===c.collector_id).map(g=><label key={g.network_id} className="inline-check" style={{paddingLeft:22}}><input type="checkbox" checked={value.network_ids.includes(g.network_id)} disabled={value.collector_ids.includes(c.collector_id)} onChange={()=>toggle('network_ids',g.network_id)}/> {g.name} <span className="muted mono">{g.cidr}</span></label>)}</div>)}
+   {!cols.length?<small>Коллекторов нет.</small>:null}</div>:null}
+ </fieldset>;
+}
+
+function ScopeEditor({csrf,cred,onDone,onExpired}:{csrf:string;cred:CollectCredential;onDone:(t:string)=>void;onExpired:()=>void}){
+ const [scope,setScope]=useState<CredentialScope>(cred.scope),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ const empty=!scope.all&&!scope.collector_ids.length&&!scope.network_ids.length;
+ return <div className="form-stack"><p className="panel-note">{cred.purpose==='install'?'Учётка для установки агента: область обязательна, «все коллекторы» нельзя.':'Учётка сбора: центр выдаст её коллектору только для целей внутри области.'}</p>
+  <ScopePicker value={scope} required={cred.purpose==='install'} onChange={setScope}/>
+  {err?<div className="error" role="alert">{errorMessage(err)}</div>:null}
+  <button className="button primary" disabled={busy||empty} onClick={()=>{setBusy(true);setErr(null);c58.setCredentialScope(csrf,cred.credential_id,cred.revision,{...scope,...(scope.all?{collector_ids:[],network_ids:[]}:{})}).then(()=>onDone('Область учётки «'+cred.name+'» сохранена')).catch(e=>{setErr(e);expired(e,onExpired)}).finally(()=>setBusy(false))}}>Сохранить область</button>
  </div>;
 }
