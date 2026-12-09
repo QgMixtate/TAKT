@@ -31,6 +31,10 @@ CSS = f'''<style>
 .qv .on{{border-bottom:2px solid var(--magenta);color:var(--text);font-weight:600}}
 .ttl{{background:#fff;padding:14px 20px 4px;flex:none}}.ttl h1{{font-family:Manrope;font-size:21px;font-weight:700;display:flex;align-items:baseline;gap:8px}}.ttl h1 small{{font:400 13px Inter;color:var(--muted)}}
 .inp{{color:var(--muted)}}
+.body{{position:relative}}.side-r.drawer{{position:absolute;top:0;right:0;bottom:0;z-index:5}}
+td{{white-space:normal}}td.mono{{white-space:nowrap}}.card{{overflow-x:auto}}
+.seg{{flex:none}}.seg span{{white-space:nowrap}}.toolbar{{flex-wrap:wrap}}.card h3{{flex-wrap:wrap;row-gap:6px}}.card h3 .r{{flex-wrap:wrap;justify-content:flex-end}}
+td.mono,td[style*="text-align:right"]{{white-space:nowrap}}
 </style>'''
 
 # итоговые имена в порядке меню; "пред" — предложения из анализа ITAM (ждут выбора)
@@ -79,7 +83,18 @@ def recolor_attr(m):
     a = a.replace("#8792A2", MUTED)
     return a
 
-def fix(html, title, count, is_card=False):
+def drop_side(html):
+    i = html.find('<div class="side-r"')
+    if i < 0: return html
+    depth, j = 0, i
+    for m in re.finditer(r'<div\b|</div>', html[i:]):
+        depth += 1 if m.group(0) == '<div' else -1
+        if depth == 0:
+            j = i + m.end(); break
+    return html[:i] + html[j:]
+
+def fix(html, title, count, is_card=False, no_side=False):
+    if no_side: html = drop_side(html)
     html = html.replace(SRT_ON, PH)
     html = re.sub(r'style="[^"]*"|(?:fill|stroke)="#[0-9A-Fa-f]{6}"', recolor_attr, html)
     html = html.replace(PH, SRT_ON)
@@ -87,6 +102,7 @@ def fix(html, title, count, is_card=False):
     html = re.sub(r'<span class="tag m"([^>]*)>(критичность высокая|высокая)</span>', r'<span class="tag crit"\1>\2</span>', html)
     # проценты: «88 %»
     html = re.sub(r'>([^<>]*)<', lambda m: '>' + re.sub(r'(\d)%', r'\1 %', m.group(1)) + '<', html)
+    html = html.replace('<td class="mono">135 445 1540 1541 3389 5985</td>', '<td>135, 445, 1540, 1541, 3389, 5985</td>')
     for a, b in NUM:
         html = html.replace(a, b)
     html = re.sub(r'<text[^>]*>порог [^<]*</text>', '', html)
@@ -106,7 +122,7 @@ def fix(html, title, count, is_card=False):
         html = re.sub(r'(<span[^>]*?)class="btn (s )?p"([^>]*)>' + re.escape(lab) + '<', lambda m: f'{m.group(1)}class="btn {m.group(2) or ""}"{m.group(3)} {SEC}>{lab}<', html)
     # боковая панель — выезжающая, с «×»
     if not is_card:
-        html = re.sub(r'(<div class="side-r"[^>]*>)', r'\1<span class="drawer-x">×</span>', html)
+        html = re.sub(r'<div class="side-r"([^>]*)>', r'<div class="side-r drawer"\1><span class="drawer-x">×</span>', html)
     # шапка: заголовок, если его нет
     if title and "<h1" not in html:
         html = html.replace('<div class="ava">АИ</div></div>', f'<div class="ava">АИ</div></div><div class="ttl"><h1>{title}' + (f' <small>{count}</small>' if count else '') + '</h1></div>', 1)
@@ -118,6 +134,6 @@ if OUT.exists():
 names = []
 for src, dst, title, count in FILES:
     h = (D / src).read_text()
-    (D / f"F-{dst}.html").write_text(fix(h, title, count, dst.split("-",1)[1].startswith(("karta", "monitoring"))))
+    (D / f"F-{dst}.html").write_text(fix(h, title, count, dst.split("-",1)[1].startswith(("karta", "monitoring")), dst == "13-ploshchadki"))
     names.append(dst)
 print("\n".join(names))

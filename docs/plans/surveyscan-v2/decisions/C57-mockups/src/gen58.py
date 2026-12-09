@@ -140,7 +140,7 @@ for cls, n, d, sub, h in sites:
 
 inner23 = top('Сбор данных / Площадки / <b>ЦОД-1 · Москва</b>') + '''
 <div class="body">
-<div style="width:250px;background:#fff;border-right:1px solid var(--line);flex:none;display:flex;flex-direction:column">
+<div style="width:310px;background:#fff;border-right:1px solid var(--line);flex:none;display:flex;flex-direction:column">
  <div style="padding:12px 14px;display:flex;gap:8px;align-items:center"><b style="font-size:14px">Площадки · 6</b><span class="btn s p" style="margin-left:auto">+ Площадка</span></div>
  <div style="padding:0 14px 6px"><div class="inp">Поиск: площадка, код, адрес</div></div>
  <div style="padding:0 14px 10px;display:flex;gap:5px;flex-wrap:wrap"><span class="chip" style="padding:2px 8px;font-size:11.5px">Состояние ▾</span><span class="chip" style="padding:2px 8px;font-size:11.5px">Ответственный ▾</span><span class="chip d" style="padding:2px 8px;font-size:11.5px">без коллектора</span></div>
