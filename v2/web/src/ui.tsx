@@ -21,7 +21,7 @@ export function Panel({title,right,children,flush}:{title:ReactNode;right?:React
 export type Tone='red'|'amber'|'green'|'blue'|'grey';
 export function Pill({tone='grey',children}:{tone?:Tone;children:ReactNode}){return <span className={'pill pill-'+({red:'bad',amber:'warn',green:'ok',blue:'blue',grey:'grey'} as const)[tone]}>{children}</span>}
 export function StateDot({tone,children}:{tone:Tone;children?:ReactNode}){return <span className="state-dot"><span className={'hdot h-'+({red:'red',amber:'yellow',green:'green',blue:'blue',grey:'grey'} as const)[tone]}/>{children}</span>}
-export function Pct({value}:{value:number}){const v=Math.max(0,Math.min(100,Math.round(value)));return <span className="fresh"><i className={v>=95?'ok':v>=85?'warn':'bad'}><b style={{width:v+'%'}}/></i>{v}%</span>}
+export function Pct({value}:{value:number}){const v=Math.max(0,Math.min(100,Math.round(value)));return <span className="fresh"><i className={v>=95?'ok':v>=85?'warn':'bad'}><b style={{width:v+'%'}}/></i>{v}&nbsp;%</span>}
 export const Err=({e}:{e:unknown})=>e?<div className="error" role="alert">{errorMessage(e)}</div>:null;
 export const when=(v:string|null|undefined)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).replace(',',''):'—';
 export function useLoad<T>(load:()=>Promise<T>,deps:unknown[],onExpired:()=>void):[T|null,unknown,()=>void]{

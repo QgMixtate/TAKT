@@ -20,7 +20,7 @@ function useLive<T>(load:()=>Promise<T>,deps:unknown[],onExpired:()=>void):[T|nu
  return [data,error,()=>setN(x=>x+1)];
 }
 export function CritBadge({value}:{value:string}){return <span className={'crit crit-'+value}>{critLabel[value]??value}</span>}
-function Fresh({s}:{s:RSMNodeState}){if(!s.hosts||s.computed_at.startsWith('1970'))return <span className="muted">—</span>;const p=Math.round(s.fresh*100/s.hosts);return <span className="fresh"><i className={p>=95?'ok':p>=85?'warn':'bad'}><b style={{width:p+'%'}}/></i>{p}%</span>}
+function Fresh({s}:{s:RSMNodeState}){if(!s.hosts||s.computed_at.startsWith('1970'))return <span className="muted">—</span>;const p=Math.round(s.fresh*100/s.hosts);return <span className="fresh"><i className={p>=95?'ok':p>=85?'warn':'bad'}><b style={{width:p+'%'}}/></i>{p}&nbsp;%</span>}
 
 type Preset='all'|'problems'|'critical'|'no_owner';
 type Filters={env:string;criticality:string[];direction:string;color:string;problems:boolean;no_owner:boolean;label:string};
@@ -35,7 +35,8 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
  const [columns,setColumns]=useState<Column[]>(savedColumns),[menu,setMenu]=useState<''|'filter'|'columns'>(''),[selected,setSelected]=useState<string|null>(null),[offset,setOffset]=useState(0);
  const query:RSMSystemQuery={...f,offset,limit:500};
  const [page,error]=useLive<RSMSystemPage>(()=>api.rsmSystems(query),[JSON.stringify(query),overview?.state?.computed_at],onExpired); // после пересчёта — свежие цвета
- useEffect(()=>{if(page&&!selected&&page.items.length)setSelected(page.items[0].service_uid)},[page]);
+ // итоговые макеты: панель состава — только по выбору строки, поверх списка; «×» и Esc закрывают
+ useEffect(()=>{if(!selected)return;const h=(e:KeyboardEvent)=>{if(e.key==='Escape')setSelected(null)};window.addEventListener('keydown',h);return()=>window.removeEventListener('keydown',h)},[selected]);
  const dirName=(uid:string|null)=>uid?overview?.directions.find(d=>d.direction_uid===uid)?.name??'Направление':'Без направления';
  const groups=useMemo(()=>{const items=page?.items??[];if(group==='none')return [['',items] as [string,RSMSystemState[]]];const m=new Map<string,RSMSystemState[]>();for(const s of items){const k=group==='direction'?dirName(s.direction_uid):group==='label'?(s.labels[0]?.name??'Без меток'):critLabel[s.criticality]??s.criticality;m.set(k,[...(m.get(k)??[]),s])}return [...m.entries()].sort((a,b)=>a[0]==='Без направления'?1:b[0]==='Без направления'?-1:a[0].localeCompare(b[0],'ru'))},[page,group,overview]);
  const labels=useLabels();
@@ -89,7 +90,7 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
     </div>
     <div className="systems-footer">Показаны {fmt(page?.items.length??0)} из {fmt(c?.systems??0)} систем по фильтру · хостов вне систем: {fmt(overview?.unassigned??0)} — <button className="link" onClick={onUnassigned}>разобрать</button>{page?.next_offset!=null?<> · <button className="link" onClick={()=>setOffset(page.next_offset!)}>следующие 500</button></>:null}{offset>0?<> · <button className="link" onClick={()=>setOffset(Math.max(0,offset-500))}>предыдущие</button></>:null}</div>
    </section>
-   {selected&&page?.items.find(x=>x.service_uid===selected)?.platform?<PlatformPanel key={selected} system={page.items.find(x=>x.service_uid===selected)!} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:selected?<CompositionPanel key={selected+(overview?.state?.computed_at??'')} uid={selected} onOpenSystem={onOpenSystem} onOpenComponent={onOpenComponent} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<aside className="composition empty-panel"><p className="muted">Выберите систему — здесь появится её состав.</p></aside>}
+   {selected?<div className="side-overlay" role="dialog" aria-label="Состав системы"><button className="side-close" aria-label="Закрыть" onClick={()=>setSelected(null)}>×</button>{page?.items.find(x=>x.service_uid===selected)?.platform?<PlatformPanel key={selected} system={page.items.find(x=>x.service_uid===selected)!} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<CompositionPanel key={selected+(overview?.state?.computed_at??'')} uid={selected} onOpenSystem={onOpenSystem} onOpenComponent={onOpenComponent} onOpenAsset={onOpenAsset} onExpired={onExpired}/>}</div>:null}
   </div>
  </div>;
 }

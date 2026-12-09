@@ -38,6 +38,8 @@ const statuses:Record<string,string>={ok:'Полные данные',partial:'Ч
 const time=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'Нет сведений';
 function Badge({value}:{value:string}){return <span className={'badge state-'+value}><i/>{statuses[value]??value}</span>}
 function ErrorBox({error}:{error:unknown}){return error?<div className="error" role="alert">{errorMessage(error)}{error instanceof ApiError&&error.requestId&&<small>Запрос: {error.requestId}</small>}</div>:null}
+// Итоговые макеты: обрезанный многоточием текст ячейки — полностью при наведении (одна подсказка на всё приложение).
+if(typeof document!=='undefined')document.addEventListener('mouseover',e=>{const td=(e.target as Element|null)?.closest?.('td,th');if(td instanceof HTMLElement&&!td.title&&td.scrollWidth>td.clientWidth+1)td.title=td.innerText.trim()},{passive:true});
 function App(){
  const [compatible,setCompatible]=useState(false),[compatError,setCompatError]=useState<unknown>(null),[session,setSession]=useState<Session|null>(null);
  const [portal,setPortal]=useState<string|null>(null); // портал заявителя (вход по AD): CSRF сессии

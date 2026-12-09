@@ -6,7 +6,7 @@ import {HostAlarms} from './alarms';
 // C55.01 (макет 16): вкладка «Мониторинг» карточки хоста — графики ЦП, памяти, дисков и сети из VictoriaMetrics
 // (точка 5 мин от агента). Пороги, тревоги и доступность — C55.02 (правая панель макета появится с ними).
 const ranges:[MetricRange,string][]=[['1h','1 ч'],['24h','24 ч'],['7d','7 дн'],['30d','30 дн'],['13mo','13 мес.']];
-const palette=['#1E7BB0','#D9A21B','#1E9E62','#8a5cd0','#D6157A','#4A5566'];
+const palette=['#1E7BB0','#D9A21B','#1E9E62','#8a5cd0','#C4251A','#4A5566']; // итоговые макеты: розовый — только бренд
 
 const ago=(iso:string|null)=>{if(!iso)return '—';const s=Math.max(0,Math.round((Date.now()-Date.parse(iso))/1000));return s<90?s+' с назад':s<5400?Math.round(s/60)+' мин назад':s<172800?Math.round(s/3600)+' ч назад':Math.round(s/86400)+' дн назад'};
 const pct=(v:number|null|undefined)=>v==null?'—':Math.round(v)+' %';
@@ -56,7 +56,7 @@ export function MonitoringTab({asset,onExpired}:{asset:string;onExpired:()=>void
   {d&&any?<div className="mon-grid2">
    <section className="panel"><header><h3>ЦП, загрузка</h3><span className="muted">мин / сред / макс за {d.step_seconds/60>=60?d.step_seconds/3600+' ч':d.step_seconds/60+' мин'}</span></header>
     <div className="pad"><div className="mon-big">{pct(last(cpu))}</div>
-     <Chart range={range} from={from} to={now} max={100} fmt={pct} lines={[...(get('cpu_pct','max')?[{s:get('cpu_pct','max')!,color:'#D6157A',dash:true}]:[]),...(cpu?[{s:cpu,color:palette[0]}]:[])]}/></div></section>
+     <Chart range={range} from={from} to={now} max={100} fmt={pct} lines={[...(get('cpu_pct','max')?[{s:get('cpu_pct','max')!,color:'#C4251A',dash:true}]:[]),...(cpu?[{s:cpu,color:palette[0]}]:[])]}/></div></section>
    <section className="panel"><header><h3>Память</h3><span className="muted">{d.memory_total_mb!=null?'из '+(d.memory_total_mb>=1024?Math.round(d.memory_total_mb/1024)+' ГБ':Math.round(d.memory_total_mb)+' МБ'):''}</span></header>
     <div className="pad"><div className="mon-big">{pct(last(mem))}</div><Chart range={range} from={from} to={now} max={100} fmt={pct} lines={mem?[{s:mem,color:palette[0]}]:[]}/></div></section>
    <section className="panel"><header><h3>Диски, заполнение</h3><span className="muted">по томам</span></header>

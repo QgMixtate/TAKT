@@ -58,7 +58,7 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
    <dt>Состав</dt><dd>{[...byType].map(([k,n])=>fmt(n)+' '+(deviceNames[k]??k)).join(' · ')||'—'}</dd>
    <dt>Хостов</dt><dd>{fmt(cur.hosts.length)}{sysCount.size?' · '+sysCount.size+' систем':''}</dd>
    <dt>Системы</dt><dd>{[...sysCount].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k])=>k).join(', ')||'вне систем'}{sysCount.size>3?' и ещё '+(sysCount.size-3):''}</dd>
-   <dt>Данные</dt><dd>{fresh===null?'нет сведений':fresh+'% актуальны'}</dd></dl>
+   <dt>Данные</dt><dd>{fresh===null?'нет сведений':fresh+'\u00a0% актуальны'}</dd></dl>
   <h4>Аномалии · {anomalies.length}</h4>{anomalies.length?<ul className="plain-list">{anomalies.map((a,i)=><li key={i} className="problem-text">{a}</li>)}</ul>:<p className="muted">Не найдено.</p>}</div></aside>:overview;
  return <div className="network">
   <PageTabs label="Уровень схемы" tabs={[['sites','Площадки'],['l3','L3 — подсети'],['l2','L2 — коммутаторы'],['systems','Системы']]} value={level} onChange={setLevel}/>
