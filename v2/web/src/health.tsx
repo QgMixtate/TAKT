@@ -83,8 +83,8 @@ function HealthSide({sel,company,csrf,canWrite,nav}:{sel:Sel|null;company:RSMCol
    {me.level==='хост'?<p className="muted">Актуальность инвентаризации: {age===null?'нет сведений':age<1?'сегодня':age+' дн'}</p>:null}
    {sel.reasons.length?<ul className="side-list">{sel.reasons.map((r,i)=><li key={i}>{dot(me.color)} {reasonText(r)}</li>)}</ul>:<p className="muted">Причин отклонения нет.</p>}
    <p className="muted small">Метрики CPU, диск, службы и их график — после подключения мониторинга (C55).</p></div></section>
-  <section className="panel"><header><h3>Как цвет поднимается вверх</h3></header><ul className="side-list pad">{chain.map((x,i)=><li key={i}>{dot(x.c)} {x.text}</li>)}</ul></section>
-  <section className="panel"><header><h3>Что делать</h3></header><div className="pad side-actions">
+  <section className="panel"><header><h3>Распространение состояния</h3></header><ul className="side-list pad">{chain.map((x,i)=><li key={i}>{dot(x.c)} {x.text}</li>)}</ul></section>
+  <section className="panel"><header><h3>Действия</h3></header><div className="pad side-actions">
    {sel.asset_uid?<button className="link" onClick={()=>nav.onOpenAsset(sel.asset_uid!)}>Открыть хост</button>:null}
    {sel.component_id&&sel.service_uid?<button className="link" onClick={()=>nav.onOpenComponent(sel.component_id!,sel.service_uid!)}>Карточка компонента</button>:null}
    {sel.service_uid?<button className="link" onClick={()=>nav.onOpenSystem(sel.service_uid!)}>Карточка системы{system?' '+system.name:''}</button>:null}

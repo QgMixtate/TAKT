@@ -54,7 +54,7 @@ function InfraSide({id,csrf,canWrite,onOpenAsset,onChanged,onExpired}:{id:string
   <div className="infra-side-grid">
    {o.kind==='rack'?<RackView card={card} onOpenAsset={onOpenAsset} onRemove={canWrite?(pid=>act(api.infraUnplace(pid,csrf))):undefined}/>:null}
    <div className="infra-side-col">
-    {o.kind==='rack'||o.kind==='room'?<Panel title={'Если '+(o.kind==='rack'?'стойка':'помещение')+' отключится'}>
+    {o.kind==='rack'||o.kind==='room'?<Panel title={'Влияние при отключении '+(o.kind==='rack'?'стойки':'помещения')}>
      {imp.hosts_total===0?<p className="muted">Хостов нет.</p>:<p>затронуты <b>{plural(imp.hosts_total,'хост','хоста','хостов')}</b> ({imp.physical_hosts} физ.{imp.vms?' + '+imp.vms+' ВМ на гипервизорах':''})</p>}
      {imp.systems.length?<p>системы: {imp.systems.map((s,i)=><span key={s.system_uid}>{i?', ':''}<b className={s.criticality==='high'||s.criticality==='critical'?'problem-text':''}>{s.system_name}</b> <span className="muted">({critWord[s.criticality]})</span></span>)}</p>:null}
     </Panel>:null}
@@ -64,7 +64,7 @@ function InfraSide({id,csrf,canWrite,onOpenAsset,onChanged,onExpired}:{id:string
   </div>
   {canWrite&&o.kind==='rack'?<Panel title="Поставить в стойку">
    <form className="form-grid" onSubmit={e=>{e.preventDefault();act(doPlace())}}>
-    <label>Что <select aria-label="Что поставить" value={place.kind} onChange={e=>setPlace({...place,kind:e.target.value as 'host'|'object'})}><option value="host">хост реестра</option><option value="object">устройство (СХД, ИБП, коммутатор…)</option></select></label>
+    <label>Объект <select aria-label="Объект размещения" value={place.kind} onChange={e=>setPlace({...place,kind:e.target.value as 'host'|'object'})}><option value="host">хост реестра</option><option value="object">устройство (СХД, ИБП, коммутатор…)</option></select></label>
     {place.kind==='host'?<label>Хост <input aria-label="Хост" placeholder="имя или IP" value={place.q} onChange={e=>search(e.target.value)}/>
      {found.length&&!place.item?<span className="pick-list">{found.map(h=><button type="button" key={h.asset_uid} className="text-link" onClick={()=>{setPlace({...place,q:h.name,item:h.asset_uid});setFound([])}}>{h.name} <span className="muted">{h.ip}</span></button>)}</span>:null}</label>
     :<><label>Вид <select aria-label="Вид устройства" value={place.devKind} onChange={e=>setPlace({...place,devKind:e.target.value as InfraKind})}>{deviceKinds.map(k=><option key={k} value={k}>{infraKindName[k]}</option>)}</select></label>

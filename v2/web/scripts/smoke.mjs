@@ -58,7 +58,7 @@ try{
  checks.push('C53.07 new-system wizard creates system, environments, component with role and rule through the real API');
  // C53.06: «Состояние» — дерево направление → система → среда → компонент → хост с причинами цвета; разрез по площадкам
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await expect(page.getByRole('heading',{name:/Компания:/})).toBeVisible();await page.getByRole('combobox',{name:'Показывать'}).selectOption('all');await expect(page.locator('.health-table')).toContainText('CRM Web');
- await page.locator('.health-table tr.h-row',{hasText:'CRM Web'}).first().click();await expect(page.locator('.health-side')).toContainText('Как цвет поднимается вверх');await expect(page.locator('.health-side')).toContainText('Карточка системы');
+ await page.locator('.health-table tr.h-row',{hasText:'CRM Web'}).first().click();await expect(page.locator('.health-side')).toContainText('Распространение состояния поднимается вверх');await expect(page.locator('.health-side')).toContainText('Карточка системы');
  await page.getByRole('combobox',{name:'Разрез дерева'}).selectOption('site');await expect(page.locator('.health-table')).toContainText('площадка');await page.screenshot({path:'../.local/c53-health.png'});
  checks.push('C53.06 health tree: direction and site views down to hosts and reasons, side panel with colour path');
  // C53.05: «Схема сети» — уровни, дерево подсетей, паспорт подсети с аномалиями
@@ -154,7 +154,7 @@ try{
  await page.getByRole('tab',{name:'Экземпляры'}).click();await expect(page.locator('.warehouse table')).toContainText('выдан');checks.push('W2 warehouse in the Web: location and item created, serial unit received and issued, acts shown for printing');
  await page.getByRole('tab',{name:'Журнал и акты'}).click();page.once('dialog',d=>void d.accept('Ошибочная выдача smoke'));await page.getByRole('button',{name:'Сторно'}).first().click();
  await expect(page.getByRole('dialog',{name:/Акт/})).toContainText('Сторно');await page.getByRole('dialog',{name:/Акт/}).getByRole('button',{name:'Закрыть'}).click();
- await page.getByRole('tab',{name:'Резервы'}).click();await page.getByLabel('Что резервировать').selectOption({label:'Ноутбук smoke · SMOKE-SN-1'});await page.getByLabel('За кем').selectOption({index:1});
+ await page.getByRole('tab',{name:'Резервы'}).click();await page.getByLabel('Позиция резерва').selectOption({label:'Ноутбук smoke · SMOKE-SN-1'});await page.getByLabel('За кем').selectOption({index:1});
  await page.getByLabel('Основание резерва').fill('Новый сотрудник smoke');await page.getByRole('button',{name:'Зарезервировать'}).click();await expect(page.locator('.warehouse table')).toContainText('Новый сотрудник smoke');
  checks.push('W2 warehouse: issue reversed from the journal (reverse act), unit reserved for an employee');
  await page.getByRole('tab',{name:'Инвентаризация'}).click();await page.getByLabel('Место инвентаризации').selectOption({label:'Склад smoke'});await page.getByLabel('Основание инвентаризации').fill('Плановая smoke');

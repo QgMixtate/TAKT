@@ -52,7 +52,7 @@ export function SystemWizard({csrf,onDone,onCancel,onExpired}:{csrf:string;onDon
  const sysName=(uid:string)=>systems?.items.find(s=>s.service_uid===uid)?.name??uid.slice(0,8);
  const subj=(id:string)=>people.find(p=>p.subject_id===id)?.name??'не задан';
  const side=<>
-  <div><h2>Что получится</h2><p className="sub">Проверьте перед созданием</p></div>
+  <div><h2>Результат</h2><p className="sub">Проверьте перед созданием</p></div>
   <Panel title={name.trim()||'Новая система'} right={<Pill tone={crit==='high'||crit==='critical'?'red':crit==='medium'?'amber':'grey'}>{critNames.find(c=>c[0]===crit)?.[1]}</Pill>}>
    <dl className="kv"><dt>Направление</dt><dd>{ov?.directions.find(d=>d.direction_uid===dir)?.name??'не задано'}</dd><dt>Среды</dt><dd>{envs.map(envName).join(', ')||'—'}</dd><dt>Компонентов</dt><dd>{comps.filter(c=>c.name.trim()).length}</dd><dt>Правил</dt><dd>{comps.filter(c=>c.ruleKind&&c.rule.trim()).length}</dd></dl></Panel>
   <Panel title="Зависимости">{deps.length?<div className="form-row">{deps.map(d=><Pill key={d} tone="blue">{sysName(d)}</Pill>)}</div>:<p className="muted">Не заданы</p>}</Panel>

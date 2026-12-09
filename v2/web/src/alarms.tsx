@@ -130,7 +130,7 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
   </>}>
   <Err e={lerr}/><Err e={error}/>{saved?<p className="ok-text" role="status">{saved}</p>:null}
   <Panel title="Пороги" right={<span className="muted">по умолчанию + переопределения на компонент или метку</span>} flush>
-   <table className="panel-table"><thead><tr><th>Метрика</th><th>Внимание (жёлтый)</th><th>Авария (красный)</th><th>Где действует</th><th/></tr></thead><tbody>
+   <table className="panel-table"><thead><tr><th>Метрика</th><th>Внимание (жёлтый)</th><th>Авария (красный)</th><th>Область действия</th><th/></tr></thead><tbody>
     {(data?.items??[]).map((t,i)=><tr key={(t.rule_id??'builtin')+i}><td>{metricName[t.metric]}</td><td className="amber-text">{thresholdText(t,'warn')}</td><td className="problem-text">{thresholdText(t,'crit')}</td>
      <td>{t.scope_kind==='default'?'по умолчанию'+(t.built_in?'':' (изменено)'):(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»'}</td>
      <td className="actions"><button className="text-link" onClick={()=>edit(t)}>Изменить</button>{t.rule_id?<button className="text-link" disabled={busy} onClick={()=>act(api.retireThreshold(t.rule_id!,csrf),t.scope_kind==='default'?'Порог возвращён к встроенному.':'Переопределение убрано.')}>{t.scope_kind==='default'?'Сбросить':'Убрать'}</button>:null}</td></tr>)}
@@ -139,7 +139,7 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
   <Panel title="Задать порог">
    <form className="filter-row threshold-form" onSubmit={e=>{e.preventDefault();submit()}}>
     <label>Метрика <select aria-label="Метрика" value={form.metric} onChange={e=>setForm({...form,metric:e.target.value as AlarmMetric})}>{(Object.keys(metricName) as AlarmMetric[]).map(m=><option key={m} value={m}>{metricName[m]}</option>)}</select></label>
-    <label>Где <select aria-label="Где действует" value={form.scope} onChange={e=>setForm({...form,scope:e.target.value,scope_id:''})}><option value="default">по умолчанию</option><option value="component">компонент</option><option value="label">метка</option></select></label>
+    <label>Область <select aria-label="Область действия" value={form.scope} onChange={e=>setForm({...form,scope:e.target.value,scope_id:''})}><option value="default">по умолчанию</option><option value="component">компонент</option><option value="label">метка</option></select></label>
     {form.scope==='component'?<label>Компонент <select aria-label="Компонент" value={form.scope_id} onChange={e=>setForm({...form,scope_id:e.target.value})}><option value="">—</option>{(comps?.items??[]).map((c:RSMComponentRow)=><option key={c.component_id} value={c.component_id}>{c.system_name} · {c.environment_name} · {c.name}</option>)}</select></label>:null}
     {form.scope==='label'?<label>Метка <select aria-label="Метка" value={form.scope_id} onChange={e=>setForm({...form,scope_id:e.target.value})}><option value="">—</option>{(labels?.items??[]).map((l:Label)=><option key={l.label_id} value={l.label_id}>{l.name}</option>)}</select></label>:null}
     {!state?<><label>Внимание, % <input aria-label="Внимание, %" type="number" min={0} max={100} value={form.warn} onChange={e=>setForm({...form,warn:e.target.value})}/></label>

@@ -38,7 +38,7 @@ export function PortablePanel({csrf,tenant,sources,onChanged,onExpired}:{csrf:st
  return <div className="portable-page">
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}{note?<div className="map-notice ok" role="status">{note}</div>:null}
   <div className="two-col portable-top">
-   <Panel title="Как провести аудит без установки"><ol className="steps">
+   <Panel title="Порядок автономного аудита"><ol className="steps">
     <li><span className="n">1</span><div><b>Подготовить носитель</b><p className="muted">Площадка и сегмент: <select aria-label="Площадка и сегмент" value={scope} onChange={e=>setScope(e.target.value)}>{scopes.map(s=><option key={s.scope_id} value={s.scope_id}>{s.site_name} · {s.namespace}</option>)}</select></p>
      {chosen?<div className="prep"><p className="muted">Строка подготовки — вставьте в мастер на носителе (двойной щелчок по <span className="mono">surveyscan-portable….exe</span>, шаг 1); секретов в ней нет:</p>
       <textarea id="prep-line" className="mono" aria-label="Строка подготовки носителя" readOnly rows={3} value={prep} onFocus={e=>e.currentTarget.select()}/>

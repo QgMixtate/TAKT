@@ -96,7 +96,7 @@ function LoginPanel({person,csrf,onExpired,onChanged}:{person:Subject;csrf:strin
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
   {!d?<p className="muted">Загрузка…</p>:l?<>
    <dl className="kv">
-    <dt>{l.auth_source==='directory'?'Как входит':'Логин'}</dt><dd>{l.auth_source==='directory'?<>логин <b className="mono">{person.directory_login}</b> и пароль AD — проверяет каталог</>:<b className="mono">{l.username}</b>}</dd>
+    <dt>{l.auth_source==='directory'?'Способ входа':'Логин'}</dt><dd>{l.auth_source==='directory'?<>логин <b className="mono">{person.directory_login}</b> и пароль AD — проверяет каталог</>:<b className="mono">{l.username}</b>}</dd>
     <dt>Роль</dt><dd><select aria-label="Роль входа" value={l.role} disabled={busy} onChange={e=>void run(()=>api.patchSubjectLogin(person.subject_id,csrf,{revision:l.revision,role:e.target.value as LoginRole,enabled:l.enabled}),'изменить роль «'+person.name+'» на «'+loginRoleNames[e.target.value as LoginRole]+'» (его сессии завершатся)')}>{(Object.keys(loginRoleNames) as LoginRole[]).filter(r=>r!=='requester'||l.auth_source==='directory').map(r=><option key={r} value={r}>{loginRoleNames[r]}</option>)}</select></dd>
     <dt>Вход</dt><dd><label className="inline-check"><input type="checkbox" checked={l.enabled} disabled={busy} onChange={e=>void run(()=>api.patchSubjectLogin(person.subject_id,csrf,{revision:l.revision,role:l.role,enabled:e.target.checked}),(e.target.checked?'разрешить':'запретить')+' вход «'+person.name+'»')}/> {l.enabled?'разрешён':'запрещён'}</label></dd>
     {l.password_change_required?<><dt>Пароль</dt><dd><Pill tone="amber">разовый · ждёт смены при первом входе</Pill></dd></>:null}

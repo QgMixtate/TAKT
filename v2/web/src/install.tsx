@@ -32,7 +32,7 @@ export function InstallPanel({csrf,sources,onExpired,embedded}:{csrf:string;sour
    <DownloadsPanel onExpired={onExpired}/>
    <p className="panel-note">Отпечаток центра (проверяется при установке): <span className="mono">{fp||'—'}</span></p>
    <div className="wh-form" aria-label="Новый код регистрации">
-    <label>Что ставим<select aria-label="Вид установки" value={kind} onChange={e=>setKind(e.target.value as 'collector'|'agent')}><option value="collector">коллектор площадки</option><option value="agent">агент на ПК/сервер</option></select></label>
+    <label>Вид установки<select aria-label="Вид установки" value={kind} onChange={e=>setKind(e.target.value as 'collector'|'agent')}><option value="collector">коллектор площадки</option><option value="agent">агент на ПК/сервер</option></select></label>
     <label>Площадка<select aria-label="Площадка установки" value={site} onChange={e=>setSite(e.target.value)}>{[...new Map(sites.map(s=>[s.site_id,s])).values()].map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select></label>
     {kind==='agent'?<><label>Через коллектор<select aria-label="Коллектор площадки" value={collector} onChange={e=>setCollector(e.target.value)}>{collectors.length?collectors.map(c=><option key={c.source_id} value={c.source_id}>{c.source_id.slice(0,8)}</option>):<option value="">нет активного коллектора</option>}</select></label>
      <label>ОС агента<select aria-label="ОС агента" value={platform} onChange={e=>setPlatform(e.target.value as 'windows/amd64'|'linux/amd64')}><option value="windows/amd64">Windows</option><option value="linux/amd64">Linux</option></select></label></>:null}
@@ -45,7 +45,7 @@ export function InstallPanel({csrf,sources,onExpired,embedded}:{csrf:string;sour
     {created.source_kind==='collector'?<label>Адрес центра для коллектора<input aria-label="Адрес центра" className="mono" value={centerURL} onChange={e=>setCenterURL(e.target.value)}/></label>:<label>Адрес коллектора площадки<input aria-label="Адрес коллектора" className="mono" value={collectorURL} onChange={e=>setCollectorURL(e.target.value)}/></label>}
     {commands.map(([t,c])=><div key={t}><p className="panel-note">{t}:</p><pre className="mono cmd">{c}</pre></div>)}
     <button className="text-link" onClick={()=>setCreated(null)}>Скрыть код</button></div>:null}
-   <div className="table-scroll"><table aria-label="Коды регистрации"><thead><tr><th>Создан</th><th>Что</th><th>Площадка</th><th>Установок</th><th>Действует до</th><th>Состояние</th><th>Комментарий</th><th><span className="sr-only">Действия</span></th></tr></thead><tbody>{items.map(c=><tr key={c.code_id}>
+   <div className="table-scroll"><table aria-label="Коды регистрации"><thead><tr><th>Создан</th><th>Вид</th><th>Площадка</th><th>Установок</th><th>Действует до</th><th>Состояние</th><th>Комментарий</th><th><span className="sr-only">Действия</span></th></tr></thead><tbody>{items.map(c=><tr key={c.code_id}>
     <td className="time">{time(c.created_at)}</td><td>{c.source_kind==='collector'?'collector':'агент'+(c.inventory_platform?(c.inventory_platform.startsWith('windows')?' (Windows)':' (Linux)'):'')}</td><td>{siteName(c.site_id)}</td>
     <td><button className="text-link" onClick={()=>void api.registrationUses(c.code_id).then(p=>setUsesOf({id:c.code_id,items:p.items})).catch(fail)}>{c.used} из {c.max_uses}</button></td>
     <td className="time">{time(c.expires_at)}</td><td><span className={'badge '+stateName[c.state][1]}><i/>{stateName[c.state][0]}</span></td><td>{c.comment||'—'}</td>
@@ -88,7 +88,7 @@ export function DownloadsPanel({onExpired}:{onExpired:()=>void}){
    <div className="seg-tabs" style={{marginBottom:0,marginLeft:"auto"}} role="group" aria-label="ОС">{(['windows','linux'] as const).map(o=><button key={o} className={os===o?'active':''} aria-pressed={os===o} onClick={()=>setOs(o)}>{o==='windows'?'Windows':'Linux'}</button>)}</div></div>
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
   {list&&!list.available?<p className="panel-note">{reasonText[list.reason??'NO_INSTALLERS_IN_RELEASE']}</p>:null}
-  {files.length?<div className="table-scroll"><table><thead><tr><th>Что</th><th>Формат</th><th>Размер</th><th>SHA-256</th><th><span className="sr-only">Скачать</span></th></tr></thead><tbody>{files.map(f=><tr key={f.name}>
+  {files.length?<div className="table-scroll"><table><thead><tr><th>Файл</th><th>Формат</th><th>Размер</th><th>SHA-256</th><th><span className="sr-only">Скачать</span></th></tr></thead><tbody>{files.map(f=><tr key={f.name}>
    <td>{componentName[f.component]}</td><td>{f.format.toUpperCase()} <span className="muted">· {formatHint[f.format]}</span></td><td>{size(f.bytes)}</td>
    <td className="mono" title={f.sha256}>{f.sha256.slice(0,12)}…{f.sha256.slice(-6)}</td>
    <td><button className="button small" onClick={()=>void download(f)}>Скачать</button>{state[f.name]?<div className={state[f.name].includes('совпал')?'state-ok':'muted'} role="status">{state[f.name]}</div>:null}</td></tr>)}</tbody></table></div>:null}
