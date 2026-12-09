@@ -128,9 +128,9 @@ def fix(html, title, count, is_card=False, no_side=False):
         html = html.replace('<div class="ava">АИ</div></div>', f'<div class="ava">АИ</div></div><div class="ttl"><h1>{title}' + (f' <small>{count}</small>' if count else '') + '</h1></div>', 1)
     return html.replace("</head>", CSS + "</head>", 1)
 
-if OUT.exists():
-    shutil.rmtree(OUT)
-(OUT / "1280").mkdir(parents=True)
+(OUT / "1280").mkdir(parents=True, exist_ok=True)
+for f in list(OUT.glob("*.png")) + list((OUT / "1280").glob("*.png")):
+    f.unlink()
 names = []
 for src, dst, title, count in FILES:
     h = (D / src).read_text()
