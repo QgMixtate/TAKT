@@ -11,7 +11,18 @@ spec2 = importlib.util.spec_from_file_location("g58v2", D / "gen58v2.py"); g2 = 
 spec2.loader.exec_module(g2)
 side, top, S, SO = g58.side, g58.top, g58.SRT, g58.SRT_ON
 EXTRA = g58.EXTRA + g2.EXTRA + "<style>th{white-space:nowrap}</style>"
-g58.fline = g2.fline
+def _fline(views, chips, search):
+    # общий шаблон (макет 26): быстрые представления полосой, ниже «Представление ▾ · поиск · Сохранить» и чипы
+    import re as _re
+    q = ""
+    if views:
+        def it(i, x):
+            m = _re.match(r"(.*?) · ([\d ]+)$", x)
+            body = f"<b>{m.group(2)}</b>{m.group(1)}" if m else x
+            return f'<span class="{"on" if i == 0 else ""}">{body}</span>'
+        q = '<div class="qv">' + "".join(it(i, x) for i, x in enumerate(views)) + '</div>'
+    return q + g58.fbar(views[0].split(" · ")[0] if views else "Все", chips, search)
+g58.fline = _fline
 
 # Глоссарий: разговорные, устаревшие и сокращённые подписи → термины
 TERMS = [("Обследования сети", "Обнаружение"), ("Обследование сети", "Обнаружение"), ("Portable-аудит", "Автономный аудит"),
@@ -119,15 +130,15 @@ hosts = [("msk1-app-0412", "10.10.4.12", "Windows Server 2022", "ba", "4 дн", 
          ("msk1-mon-01", "10.10.14.10", "RED OS 8", "wa", "25 ч", "агент", "ИТ-инфраструктура", "Мониторинг"),
          ("msk1-git-01", "10.10.9.1", "RED OS 8", "ba", "4 дн", "агент", "", "")]
 ht = "".join(f'<tr><td><span class="cb"></span></td><td><a>{a}</a></td><td class="mono">{b}</td><td>{c}</td><td><span class="dot {d}"></span>{e}</td><td class="t2">{f}</td><td>{g or "<span style=color:#9A7110>не назначен</span>"}</td><td>{h or "<span class=muted>вне систем</span>"}</td></tr>' for a, b, c, d, e, f, g, h in hosts)
-tree = [("▾ Все площадки", "1 024 318", 0, ""), ("▾ ЦОД-1 · Москва", "210 330", 1, ""), ("app-prod", "65 210", 2, "sel"), ("db-prod", "1 912", 2, ""), ("vdi", "143 208", 2, ""),
-        ("▸ ЦОД-2 · Москва", "188 004", 1, ""), ("▸ Офис СПб", "201 772", 1, ""), ("▸ Филиал Казань", "41 230", 1, ""), ("▸ Без площадки", "2 318", 1, "")]
+tree = [("▾ Все площадки", "1 024 318", 0, ""), ("▾ ЦОД-1 · Москва", "412 600", 1, "sel"), ("app-prod", "212", 2, ""), ("db-prod", "64", 2, ""), ("vdi", "454", 2, ""), ("ещё 37 сегментов", "411 870", 2, ""),
+        ("▸ ЦОД-2 · Москва", "188 004", 1, ""), ("▸ Офис СПб", "201 772", 1, ""), ("▸ Филиал Казань", "141 230", 1, ""), ("▸ Склад Подольск", "22 400", 1, ""), ("▸ Офис Новосибирск", "55 994", 1, ""), ("▸ Без площадки", "2 318", 1, "")]
 tt = "".join(f'<tr class="{c}"><td style="padding-left:{12 + l * 16}px">{n}</td><td class="mono t2" {R}>{k}</td></tr>' for n, k, l, c in tree)
 page("05-hosty.html", "Хосты", top('Реестр / <b>Хосты</b>') + f'''<div class="page" style="flex-direction:row;gap:14px;padding:16px 20px">
  <div style="width:260px;flex:none;display:flex;flex-direction:column;gap:10px"><span class="sel-in">Дерево: площадка → сегмент ▾</span>
   <div class="card" style="overflow:hidden"><table style="font-size:12.5px">{tt}</table></div></div>
  <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
   <div class="ph"><h1>Хосты</h1><span class="muted" style="font-size:13px">4 812 по фильтру из 1 024 318</span></div>
-  {g58.fline(["Все", "Устарели", "Вне систем"], ["Площадка: ЦОД-1", "Сегмент: app-prod"], "Имя, IP, MAC, ПО")}
+  {g58.fline(["Все", "Устарели", "Вне систем"], ["Площадка: ЦОД-1", "Актуальность: устарели"], "Имя, IP, MAC, ПО")}
   <div class="toolbar" style="background:#E6F1F8;border:1px solid #CFE2EF;border-radius:6px;padding:6px 10px"><b style="font-size:12.5px">Выбрано: все 4 812 по фильтру</b><span class="btn s">Назначить ответственного</span><span class="btn s">Привязать к системе</span><span class="btn s p">Собрать сейчас</span><span class="btn s">Ещё ▾</span></div>
   <div class="card" style="overflow:hidden"><table><thead><tr><th style="width:30px"><span class="cb"></span></th><th>Хост{S}</th><th>IP{S}</th><th>ОС{S}</th><th>Актуальность{SO}</th><th>Источник{S}</th><th>Ответственный{S}</th><th>Система{S}</th></tr></thead><tbody>{ht}</tbody></table>
   <div class="t2" style="padding:8px 12px;font-size:12px;display:flex">1–100 из 4 812<span style="margin-left:auto">100 на странице ▾ · <a>Далее →</a></span></div></div></div>

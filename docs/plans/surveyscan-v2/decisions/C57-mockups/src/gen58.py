@@ -128,12 +128,12 @@ calls22 = (co(214, 140, 0, 1, "Одна форма: <b>адрес, диапаз�
 page("22-obnaruzhenie.html", "Обнаружение", inner22, calls22)
 
 # 23 — «Площадки»
-sites = [("sel", "ЦОД-1 · Москва", "ok", "2 коллектора · 9 сегментов", "4 812"),
-         ("", "ЦОД-2 · Москва (резерв)", "ok", "1 · 4", "1 206"),
-         ("", "Офис СПб", "ba", "1 · 3 · нет связи 3 ч", "642"),
-         ("", "Филиал Казань", "wa", "1 · 2", "318"),
-         ("", "Склад Подольск", "ok", "1 · 1", "57"),
-         ("", "Офис Новосибирск", "gr", "нет коллектора", "0")]
+sites = [("sel", "ЦОД-1 · Москва", "ok", "2 коллектора · 9 сегментов", "412 600"),
+         ("", "ЦОД-2 · Москва (резерв)", "ok", "1 · 4", "188 004"),
+         ("", "Офис СПб", "ba", "1 · 3 · нет связи 3 ч", "201 772"),
+         ("", "Филиал Казань", "wa", "1 · 2", "141 230"),
+         ("", "Склад Подольск", "ok", "1 · 1", "22 400"),
+         ("", "Офис Новосибирск", "gr", "нет коллектора", "55 994")]
 sl = ""
 for cls, n, d, sub, h in sites:
     sl += f'<tr class="{cls}"><td><span class="dot {d}"></span><b style="font-weight:{600 if cls else 500}">{n}</b><div class="muted" style="font-size:11.5px;margin-left:13px">{sub}</div></td><td class="mono t2" style="text-align:right;vertical-align:top">{h}</td></tr>'
@@ -150,7 +150,7 @@ inner23 = top('Сбор данных / Площадки / <b>ЦОД-1 · Мос�
 <div style="flex:1;display:flex;flex-direction:column;min-width:0">
 <div class="hdr"><div class="path">Площадка · компания «Демо»</div>
  <h1>ЦОД-1 · Москва <span class="tag g">состояние: норма</span><span class="acts"><span class="btn">Переименовать</span><span class="btn">Установить коллектор…</span><span class="btn p">Обнаружить на площадке</span></span></h1>
- <div class="facts"><div><small>Адрес</small>Москва, ул. Электродная, 2</div><div><small>Ответственная группа</small>ИТ-инфраструктура</div><div><small>Коллекторы</small>2 · оба в сети</div><div><small>Сегменты</small>9 · 1 ждёт решения</div><div><small>Помещения / стойки</small>2 / 14</div><div><small>Хостов · систем</small>4 812 · 61</div></div>
+ <div class="facts"><div><small>Адрес</small>Москва, ул. Электродная, 2</div><div><small>Ответственная группа</small>ИТ-инфраструктура</div><div><small>Коллекторы</small>2 · оба в сети</div><div><small>Сегменты</small>9 · 1 ждёт решения</div><div><small>Помещения / стойки</small>2 / 14</div><div><small>Хостов · систем</small>412 600 · 61</div></div>
  <div class="tabs"><span class="on">Коллекторы и сегменты</span><span>Помещения и стойки · 14</span><span>Системы · 61</span><span>История</span></div></div>
 <div class="body"><div class="content">
  <div class="card" style="overflow:hidden"><h3>Коллекторы → сегменты''' + mini(['Коллектор ▾', 'Учётные данные ▾', 'с новыми', 'Поиск: сеть, имя']) + '''</h3>

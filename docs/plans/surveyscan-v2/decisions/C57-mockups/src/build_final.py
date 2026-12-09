@@ -1,0 +1,123 @@
+# Итоговый набор макетов (чат 3b, 09.12): прогон всех генераторов + единый проход оформления.
+# Розовый — только бренд (главная кнопка, выбранное), авария — красный; серый текст и жёлтый — по контрасту ≥ 4,5:1;
+# одна шапка (заголовок → вкладки → полоса счётчиков), один шаблон фильтров (макет 26), единые демо-цифры,
+# «88 %» с пробелом, одна главная кнопка на экран, боковая панель — выезжающая, с «×».
+# Запуск: python3 build_final.py → ../../final-mockups/*.png (+ 1280/)
+import pathlib, subprocess, re, importlib.util, builtins, shutil
+D = pathlib.Path(__file__).parent
+OUT = D.parent.parent / "final-mockups"
+PY = "python3"
+
+def run(script):
+    subprocess.run([PY, script], cwd=D, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+# порядок важен: gen28 удаляет 22–26 и 27m, genv3 перезаписывает 22–26 версией 2, gen58 — последним
+run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py")
+
+spec = importlib.util.spec_from_file_location("g58", D / "gen58.py"); g58 = importlib.util.module_from_spec(spec)
+_p = builtins.print; builtins.print = lambda *a, **k: None
+spec.loader.exec_module(g58); builtins.print = _p
+fbar = g58.fbar
+
+BAD, BAD_SOFT, WARN, OK, MUTED = "#C4251A", "#FDECEA", "#86600A", "#147A4A", "#5E6A7B"
+CSS = f'''<style>
+:root{{--muted:{MUTED};--bad:{BAD};--bad-soft:{BAD_SOFT};--ok:{OK};--warn:#D9A21B}}
+.tag.m{{background:var(--bad-soft);color:var(--bad)}}.kpi.m b{{color:var(--bad)}}.kpi.w b,.tag.y{{color:{WARN}}}
+.tag.crit{{background:#E8ECF4;color:#1F2E48;font-weight:600}}.tag.g{{color:{OK}}}
+.side-r{{position:relative;box-shadow:-10px 0 28px rgba(15,26,43,.10)}}
+.drawer-x{{position:absolute;top:12px;right:12px;width:26px;height:26px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;color:var(--text-2);background:#fff;font-size:14px;z-index:3}}
+.side-r>*:first-child+*{{padding-right:30px}}
+.qv{{display:flex;gap:22px;font-size:13px;border-bottom:1px solid var(--line)}}.qv span{{padding:2px 0 8px;color:var(--text-2)}}.qv span b{{font-weight:600;color:var(--text);margin-right:4px}}
+.qv .on{{border-bottom:2px solid var(--magenta);color:var(--text);font-weight:600}}
+.ttl{{background:#fff;padding:14px 20px 4px;flex:none}}.ttl h1{{font-family:Manrope;font-size:21px;font-weight:700;display:flex;align-items:baseline;gap:8px}}.ttl h1 small{{font:400 13px Inter;color:var(--muted)}}
+.inp{{color:var(--muted)}}
+</style>'''
+
+# итоговые имена в порядке меню; "пред" — предложения из анализа ITAM (ждут выбора)
+FILES = [
+ ("v3-12-sostoyanie.html", "01-sostoyanie", "Состояние", ""),
+ ("v3-17-zdorove-infrastruktura.html", "02-sostoyanie-infrastruktura", "Состояние", ""),
+ ("v3-06-sistemy.html", "03-sistemy", "Системы", "486"),
+ ("v3-13-sistemy-platformy.html", "04-sistemy-platformy", "Системы", "486"),
+ ("24-karta-sistemy-prostaya.html", "05-karta-sistemy", "", ""),
+ ("v3-08-karta-komponenta.html", "06-karta-komponenta", "", ""),
+ ("v3-05-hosty.html", "07-hosty", "", ""),
+ ("25-karta-hosta-prostaya.html", "08-karta-hosta", "", ""),
+ ("v3-14-karta-gipervizora.html", "09-karta-gipervizora", "", ""),
+ ("v3-15-karta-vm-i-sistemy.html", "10-karta-vm", "", ""),
+ ("v3-16-monitoring-hosta.html", "11-monitoring-hosta", "", ""),
+ ("27m-b-zagruzka.html", "12-shema-seti", "", ""),
+ ("23-ploshchadki.html", "13-ploshchadki", "", ""),
+ ("22-obnaruzhenie.html", "14-obnaruzhenie", "Обнаружение", "1 284"),
+ ("v3-18-trevogi.html", "15-trevogi", "Тревоги", "7"),
+ ("v3-19-admin-monitoring.html", "16-admin-monitoring", "Мониторинг", ""),
+ ("v3-20-vhod-v-takt-ad.html", "17-orgstruktura-vhod-ad", "Оргструктура", "214"),
+ ("v3-21-vhod-v-takt-lokalnaya.html", "18-orgstruktura-lokalnaya", "Оргструктура", "214"),
+ ("26-panel-filtrov.html", "19-panel-filtrov", "Хосты", "1 024 318"),
+ ("28-pokrytie.html", "20-pred-hosty-pokrytie", "", ""),
+ ("29-gotovye-predstavleniya.html", "21-pred-gotovye-predstavleniya", "", ""),
+ ("30a-podderzhka-spisok.html", "22-pred-hosty-podderzhka", "", ""),
+ ("30b-podderzhka-vybran-host.html", "23-pred-hosty-podderzhka-vybran", "", ""),
+ ("31-shema-bez-svyazey.html", "24-pred-shema-bez-svyazey", "", ""),
+ ("32-kachestvo-dannyh.html", "25-pred-kachestvo-dannyh", "", ""),
+]
+
+NUM = [  # единые демо-цифры: 6 площадок, 1 024 318 хостов, 486 систем
+ ("<b>490</b>систем", "<b>486</b>систем"), ("<b>38</b>с проблемами", "<b>37</b>с проблемами"),
+ ("4 812 хостов · коллектор", "412 600 хостов · коллектор"), ("210 330 хостов · 184 системы", "412 600 хостов · 184 системы"),
+ ("ещё 36 в норме", "ещё 3 в норме"), ("Новосибирск, Казань, филиалы", "Казань, Подольск, Новосибирск"),
+ ("Санкт-Петербург", "Офис СПб"), ("2 площадки из 40", "2 площадки из 6"),
+]
+
+SRT_ON = g58.SRT_ON
+PH = "@@SRTON@@"
+
+def recolor_attr(m):
+    a = m.group(0)
+    a = a.replace("var(--magenta)", "var(--bad)").replace("#D6157A", BAD).replace("#d6157a", BAD)
+    a = a.replace("#B7860F", WARN).replace("#9A7110", WARN).replace("#FBE7F1", BAD_SOFT)
+    a = a.replace("#8792A2", MUTED)
+    return a
+
+def fix(html, title, count, is_card=False):
+    html = html.replace(SRT_ON, PH)
+    html = re.sub(r'style="[^"]*"|(?:fill|stroke)="#[0-9A-Fa-f]{6}"', recolor_attr, html)
+    html = html.replace(PH, SRT_ON)
+    # критичность — не авария: свой нейтральный ярлык
+    html = re.sub(r'<span class="tag m"([^>]*)>(критичность высокая|высокая)</span>', r'<span class="tag crit"\1>\2</span>', html)
+    # проценты: «88 %»
+    html = re.sub(r'>([^<>]*)<', lambda m: '>' + re.sub(r'(\d)%', r'\1 %', m.group(1)) + '<', html)
+    for a, b in NUM:
+        html = html.replace(a, b)
+    html = re.sub(r'<text[^>]*>порог [^<]*</text>', '', html)
+    html = html.replace("#FCE8F2", BAD_SOFT)
+    # порог на графиках — справа, с белой подложкой
+    html = re.sub(r'<text x="4" y="([\d.]+)" font-size="11" fill="[^"]+">порог ([^<]+)</text>',
+                  rf'<text x="516" y="\1" text-anchor="end" font-size="11" fill="{BAD}" stroke="#fff" stroke-width="4" paint-order="stroke">порог \2</text>', html)
+    # фильтры — общий шаблон 26
+    html = html.replace('<div class="toolbar"><span class="sel-in">Представление: Все системы ▾</span><span class="chip">Критичность: высокая, средняя ×</span><span class="chip d">+ Фильтр</span><span style="margin-left:auto" class="sel-in">Группировать: направление ▾</span><span class="btn">Колонки</span></div>',
+                        fbar("Все системы", ["Критичность: высокая, средняя"], "Система, владелец", '<span class="sel-in">Группировать: направление ▾</span><span class="btn s">Колонки</span>'))
+    html = html.replace('<div class="toolbar"><span class="sel-in">Представление: Открытые ▾</span><span class="chip">Критичность системы: высокая ×</span><span class="chip">Площадка: Москва ×</span><span class="chip d">+ Фильтр</span><span style="margin-left:auto" class="sel-in">Группировать: система ▾</span></div>',
+                        fbar("Открытые", ["Критичность системы: высокая", "Площадка: Москва"], "Тревога, объект, система", '<span class="sel-in">Группировать: система ▾</span>'))
+    # одна главная кнопка на экран
+    html = html.replace('<span style="margin-left:12px" class="btn s p">Взять в учёт</span>', '<span style="margin-left:12px;border-color:var(--blue);color:var(--blue);font-weight:600" class="btn s">Взять в учёт</span>')
+    SEC = 'style="border-color:var(--blue);color:var(--blue)"'
+    for lab in ("Проверить по WinRM", "+ Площадка", "Включить", "Сканировать сейчас"):
+        html = re.sub(r'(<span[^>]*?)class="btn (s )?p"([^>]*)>' + re.escape(lab) + '<', lambda m: f'{m.group(1)}class="btn {m.group(2) or ""}"{m.group(3)} {SEC}>{lab}<', html)
+    # боковая панель — выезжающая, с «×»
+    if not is_card:
+        html = re.sub(r'(<div class="side-r"[^>]*>)', r'\1<span class="drawer-x">×</span>', html)
+    # шапка: заголовок, если его нет
+    if title and "<h1" not in html:
+        html = html.replace('<div class="ava">АИ</div></div>', f'<div class="ava">АИ</div></div><div class="ttl"><h1>{title}' + (f' <small>{count}</small>' if count else '') + '</h1></div>', 1)
+    return html.replace("</head>", CSS + "</head>", 1)
+
+if OUT.exists():
+    shutil.rmtree(OUT)
+(OUT / "1280").mkdir(parents=True)
+names = []
+for src, dst, title, count in FILES:
+    h = (D / src).read_text()
+    (D / f"F-{dst}.html").write_text(fix(h, title, count, dst.split("-",1)[1].startswith(("karta", "monitoring"))))
+    names.append(dst)
+print("\n".join(names))
