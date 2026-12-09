@@ -108,7 +108,7 @@ try{
  // C51: «Обнаружение» — вкладки, подсеть из боковой панели, запуск, результат настоящего collector
  await page.getByRole('button',{name:/Обнаружение/}).click();await expect(page.getByRole('heading',{name:'Обнаружение.'})).toBeVisible();
  // C58.06 (макет 22): по умолчанию — «Обнаруженные устройства»: сводка, «Сканировать сейчас», справа коллекторы и сегменты
- await expect(page.getByRole('toolbar',{name:'Сводка обнаружения'})).toContainText('обнаружено');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toBeVisible();
+ await expect(page.getByRole('toolbar',{name:'Сводка обнаружения'})).toContainText('обнаружено');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);await page.getByRole('button',{name:/коллекторов/}).click();await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);
  await page.getByRole('tab',{name:/^Сегменты/}).click();
  await page.getByRole('button',{name:'+ Новая подсеть'}).click();let drawer=page.getByRole('dialog',{name:'Новая подсеть'});
  await drawer.getByLabel('Название').fill('Loopback');await drawer.getByLabel('Подсеть (CIDR)').fill('10.0.0.0/16');await drawer.getByRole('button',{name:/Добавить подсеть/}).click();await expect(drawer.getByRole('alert')).toBeVisible();

@@ -1039,7 +1039,10 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .net-tree .tree-item.warn .mono{color:var(--magenta)}
 .topo-node.group .tile{fill:#F3F5F9;stroke:var(--blue);stroke-dasharray:3 2}.topo-node.group text{font-weight:600}
 /* C58.06 — «Обнаружение» (макет 22) и «Площадки» (макет 23) */
-.discovery-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.discovery-grid{display:block}
+.side-drawer{width:400px;max-width:100%;height:100%;background:#fff;box-shadow:-10px 0 60px #102e271a;overflow:auto}
+.side-drawer .collectors-panel{position:static;max-height:none;border:0;border-radius:0;box-shadow:none;min-height:100%}
+.collectors-panel .panel-head{display:flex;justify-content:space-between;align-items:center}
 .discovery-main{display:flex;flex-direction:column;gap:12px;min-width:0}
 .scan-form{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;padding:14px 16px}
 .scan-form .field.grow{flex:1 1 260px}
@@ -1072,7 +1075,8 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .site-card-head h1{font-size:24px;margin:0}
 .site-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .site-facts span{display:block;font-size:11px;color:var(--muted)}
-.site-columns{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+.site-columns{display:flex;flex-direction:column;gap:18px}
+.site-columns>.rooms-panel{position:static;max-height:none}
 .segments-table .collector-line td{background:var(--panel);font-weight:600}
 .segments-table .proposal-line td{background:#FFF8E6}
 @media (max-width:1100px){.discovery-grid,.sites-screen,.site-columns{grid-template-columns:1fr}.collectors-panel{position:static;max-height:none}}
@@ -1098,3 +1102,4 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .segments-table .proposal-line td:last-child{white-space:normal}
 .scope-list{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px}
 .inline-check{display:flex;align-items:center;gap:6px;font-size:13px}
+.tree-item.site-head span.caret{flex:0 0 14px}

@@ -19,7 +19,7 @@ const reasonName:Record<SegmentProposal['reason'],string>={routed:'найден�
 export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void}){
  const [view,setView]=useState('new'),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[site,setSite]=useState(''),[kind,setKind]=useState<DeviceKind|''>(''),[seen,setSeen]=useState(''),[port,setPort]=useState(''),[network,setNetwork]=useState(''),[addMenu,setAddMenu]=useState(false);
  const [sort,setSort]=useState('ip'),[desc,setDesc]=useState(false),[offset,setOffset]=useState(0),[n,setN]=useState(0);
- const [sel,setSel]=useState<DeviceRef[]>([]),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[err,setErr]=useState<unknown>(null),[bind,setBind]=useState(false),[more,setMore]=useState(false);
+ const [sel,setSel]=useState<DeviceRef[]>([]),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[err,setErr]=useState<unknown>(null),[bind,setBind]=useState(false),[more,setMore]=useState(false),[side,setSide]=useState(false);
  const [target,setTarget]=useState(''),[scanCollector,setScanCollector]=useState('');
  useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
  const v=views.find(x=>x[0]===view)!;
@@ -55,7 +55,7 @@ export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset}:{csrf:str
   <div className="count-strip" role="toolbar" aria-label="Сводка обнаружения">
    <button className={'count'+(view==='all'?' active':'')} onClick={()=>{setView('all');setOffset(0)}}><b>{all?fmt(all.total):'…'}</b> обнаружено</button>
    <button className={'count'+(view==='new'?' active':'')+(fresh?.total?' warn':'')} onClick={()=>{setView('new');setOffset(0)}}><b>{fresh?fmt(fresh.total):'…'}</b> не в учёте</button>
-   <span className="count"><b>{cols?fmt(cols.total):'…'}</b> коллекторов{offline?<span className="problem-text"> · {offline} без связи</span>:null}</span>
+   <button className="count" aria-expanded={side} onClick={()=>setSide(true)}><b>{cols?fmt(cols.total):'…'}</b> коллекторов{offline?<span className="problem-text"> · {offline} без связи</span>:null}{props?.items.length?<span className="amber-text"> · {props.items.length} сет. ждут</span>:null} ›</button>
    <span className={'count'+(props?.total?' amber':'')}><b>{props?fmt(props.total):'…'}</b> сети ждут решения</span>
    <span className="spacer"/>
    {canRun?<><select aria-label="Расписание обнаружения" value={schedNow===undefined?'mixed':String(schedNow)} disabled={busy||!targetScheds.length} onChange={e=>{if(e.target.value!=='mixed')void setSchedule(e.target.value==='null'?null:Number(e.target.value))}}>
@@ -112,17 +112,18 @@ export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset}:{csrf:str
     <div className="systems-footer"><span>Показаны {page&&items.length?fmt(offset+1)+'–'+fmt(offset+items.length):'0'} из {fmt(page?.total??0)} · 100 на странице</span><span className="spacer"/>
      <button className="button small" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-100))}>← Назад</button><button className="button small" disabled={!page||offset+items.length>=page.total} onClick={()=>setOffset(offset+100)}>Дальше →</button></div>
    </section>
-   <CollectorsPanel csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} schedules={scheds?.items??[]} network={network} onNetwork={id=>{setNetwork(id);setOffset(0)}} onChanged={(t)=>{setNote(t);setN(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/>
+   {side?<div className="drawer-shade" onClick={()=>setSide(false)}><div className="side-drawer" onClick={e=>e.stopPropagation()}><CollectorsPanel onClose={()=>setSide(false)} csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} schedules={scheds?.items??[]} network={network} onNetwork={id=>{setNetwork(id);setOffset(0);setSide(false)}} onChanged={(t)=>{setNote(t);setN(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/></div></div>:null}
   </div>
  </div>;
 }
 
-// Справа — коллекторы и сегменты по площадкам; сети, ждущие решения, — «Включить · Нет».
-export function CollectorsPanel({csrf,isAdmin,collectors,segments,proposals,schedules,network,onNetwork,onChanged,onError,title='Коллекторы и сегменты'}:{csrf:string;isAdmin:boolean;collectors:C58Collector[];segments:Segment[];proposals:SegmentProposal[];schedules:SiteSchedule[];network?:string;onNetwork?:(id:string)=>void;onChanged:(note:string)=>void;onError:(e:unknown)=>void;title?:string}){
+// Выезжает справа по «N коллекторов» (×/Esc) — коллекторы и сегменты по площадкам; сети, ждущие решения, — «Включить · Нет».
+export function CollectorsPanel({onClose,csrf,isAdmin,collectors,segments,proposals,schedules,network,onNetwork,onChanged,onError,title='Коллекторы и сегменты'}:{onClose?:()=>void;csrf:string;isAdmin:boolean;collectors:C58Collector[];segments:Segment[];proposals:SegmentProposal[];schedules:SiteSchedule[];network?:string;onNetwork?:(id:string)=>void;onChanged:(note:string)=>void;onError:(e:unknown)=>void;title?:string}){
  const [open,setOpen]=useState<Record<string,boolean>>({});
+ useEffect(()=>{if(!onClose)return;const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[onClose]);
  const sites=useMemo(()=>{const m=new Map<string,{name:string;cols:C58Collector[]}>();for(const c of collectors){const s=m.get(c.site_id)??{name:c.site_name,cols:[]};s.cols.push(c);m.set(c.site_id,s)}return [...m.entries()]},[collectors]);
  async function decide(p:SegmentProposal,accept:boolean){try{if(accept){let parts:string[]|undefined;if(p.reason==='too_wide'){const v=window.prompt('Сеть '+p.cidr+' шире /22. Какие части включить (через запятую, каждая не шире /22)?','');if(!v)return;parts=v.split(',').map(x=>x.trim()).filter(Boolean)}await c58.acceptProposal(csrf,p.proposal_id,p.revision,parts);onChanged('Сеть '+p.cidr+' включена')}else{await c58.rejectProposal(csrf,p.proposal_id,p.revision);onChanged('Сеть '+p.cidr+' не сканируется')}}catch(e){onError(e)}}
- return <aside className="panel collectors-panel" aria-label={title}><header className="panel-head"><h2>{title}</h2></header>
+ return <aside className="panel collectors-panel" aria-label={title}><header className="panel-head"><h2>{title}</h2>{onClose?<button className="open-card" aria-label="Закрыть" onClick={onClose}>×</button>:null}</header>
   {!collectors.length?<p className="muted small">Коллекторов нет. Установите коллектор на площадке («Источники» → «Установка»): он сам сообщит свои сети.</p>:null}
   {sites.map(([sid,s])=>{const opened=open[sid]??true,sched=schedules.find(x=>x.site_id===sid);return <div key={sid} className="site-block">
    <button className="tree-item site-head" aria-expanded={opened} onClick={()=>setOpen(o=>({...o,[sid]:!opened}))}><span className="caret">{opened?'▾':'▸'}</span><b>{s.name}</b><span className="muted">{s.cols.length} колл.{sched?.active&&sched.schedule_minutes?' · по расписанию':''}</span></button>

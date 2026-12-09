@@ -100,9 +100,9 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,collectors,act,onOpenInstall,on
      </tbody></table></div>
     {!collectors.length?<div className="empty"><span>⌁</span><h3>На площадке нет коллектора</h3><p>Установите коллектор — он сам сообщит свои сети, и центр заведёт сегменты.</p></div>:null}
    </div>
-   <aside className="panel collectors-panel" aria-label="Помещения и стойки"><div className="panel-head"><h2>Помещения и стойки</h2></div>
+   <section className="panel collectors-panel rooms-panel" aria-label="Помещения и стойки"><div className="panel-head"><h2>Помещения и стойки</h2></div>
     {rooms.length?rooms.map((x,i)=><div key={i} className={x.kind==='room'?'collector-row':'segment-row'} style={x.kind==='rack'?{paddingLeft:14}:undefined}>{x.kind==='room'?<b>{x.name}</b>:<><span><span className={'hdot h-'+(x.color==='red'?'red':x.color==='yellow'?'yellow':x.color==='green'?'green':'grey')}/> {x.name}</span><span className="muted">{x.units||x.detail}</span></>}</div>):<p className="muted small">Помещений нет — «Состояние» → ось «Инфраструктура» → «+ Помещение».</p>}
-   </aside>
+   </section>
   </div>
  </>;
 }
