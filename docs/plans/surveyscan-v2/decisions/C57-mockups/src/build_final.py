@@ -12,7 +12,7 @@ def run(script):
     subprocess.run([PY, script], cwd=D, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 # порядок важен: gen28 удаляет 22–26 и 27m, genv3 перезаписывает 22–26 версией 2, gen58 — последним
-run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py")
+run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py")
 
 spec = importlib.util.spec_from_file_location("g58", D / "gen58.py"); g58 = importlib.util.module_from_spec(spec)
 _p = builtins.print; builtins.print = lambda *a, **k: None
@@ -36,6 +36,7 @@ td{{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}}.
 @media (max-width:1400px){{td,th{{padding:7px 8px}}td{{max-width:150px}}div[style*='width:260px;flex:none']{{display:none!important}}}}.card{{overflow-x:auto}}
 .seg{{flex:none}}.seg span{{white-space:nowrap}}.toolbar{{flex-wrap:wrap}}.card h3{{flex-wrap:wrap;row-gap:6px}}.card h3 .r{{flex-wrap:wrap;justify-content:flex-end}}
 td.mono,td[style*="text-align:right"]{{white-space:nowrap}}
+@media (max-height:820px){{.nav{{padding:4px 8px}}.grp{{margin:9px 8px 3px}}}}
 </style>'''
 
 # итоговые имена в порядке меню; "пред" — предложения из анализа ITAM (ждут выбора)
@@ -65,6 +66,19 @@ FILES = [
  ("30b-podderzhka-vybran-host.html", "23-pred-hosty-podderzhka-vybran", "", ""),
  ("31-shema-bez-svyazey.html", "24-pred-shema-bez-svyazey", "", ""),
  ("32-kachestvo-dannyh.html", "25-pred-kachestvo-dannyh", "", ""),
+ ("ext-26-sklad-inventarizaciya.html", "26-sklad-inventarizaciya", "", ""),
+ ("ext-27-inventarizaciya-telefon.html", "27-inventarizaciya-telefon", "", ""),
+ ("ext-28-sravnenie-dat.html", "28-sravnenie-dat", "", ""),
+ ("ext-29-pravila-predstavleniya.html", "29-pravila-predstavleniya", "", ""),
+ ("ext-30-podpiska.html", "30-podpiska", "", ""),
+ ("ext-31-osnovnoy-polzovatel.html", "31-osnovnoy-polzovatel", "", ""),
+ ("ext-32-sertifikaty.html", "32-sertifikaty", "", ""),
+ ("ext-33-dostup.html", "33-dostup", "", ""),
+ ("ext-34-polya-aktiva.html", "34-polya-aktiva", "", ""),
+ ("ext-35-uyazvimosti.html", "35-uyazvimosti", "", ""),
+ ("ext-36-oblaka.html", "36-oblaka", "", ""),
+ ("ext-37-kubernetes.html", "37-kubernetes", "", ""),
+ ("ext-38-dogovory.html", "38-dogovory", "", ""),
 ]
 
 NUM = [  # единые демо-цифры: 6 площадок, 1 024 318 хостов, 486 систем
