@@ -102,7 +102,22 @@ inner30 = top('Реестр / <b>Хосты</b>') + CSS + '''<div class="hdr" st
   <dt>Ввод в работу</dt><dd>04.2017 · 9 лет</dd>
   <dt>ПО без поддержки</dt><dd>3 · Java 8, 7-Zip 9.20, Office 2013</dd></dl></div>
 </div></div>'''
-page("30-podderzhka.html", "Хосты", inner30)
+# 30a — по умолчанию: список на всю ширину; 30b — выбрана строка: панель выезжает справа поверх списка
+DRAWER_CSS = """<style>.main{position:relative}.drawer{position:absolute;top:48px;right:0;bottom:0;width:380px;background:#fff;border-left:1px solid var(--line);
+box-shadow:-10px 0 28px rgba(15,26,43,.14);padding:14px 16px;display:flex;flex-direction:column;gap:12px;z-index:6}
+.drawer .x{margin-left:auto;width:28px;height:28px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;color:var(--text-2)}
+tr.pick td{background:#EEF5FB}tr.pick td:first-child{box-shadow:inset 3px 0 0 var(--blue)}</style>"""
+i0 = inner30.index('<div class="side-r"'); i1 = inner30.rindex('</div></div>')
+drawer_body = inner30[i0:i1].replace('<div class="side-r" style="width:340px">', '').replace('<b style="font-size:14px">msk1-fs-07</b><span class="t2" style="font-size:12.5px">карточка хоста</span>', '')
+full = inner30[:i0] + '</div>'
+page("30a-podderzhka-spisok.html", "Хосты", DRAWER_CSS + full)
+pick = full.replace('<tr><td><a>msk1-fs-07</a>', '<tr class="pick"><td><a>msk1-fs-07</a>')
+drawer = ('<div class="drawer"><div style="display:flex;align-items:center;gap:8px"><h2 style="font-family:Manrope;font-size:19px">msk1-fs-07</h2>'
+          '<span class="tag m">поддержка закончилась</span><span class="x">×</span></div>'
+          '<div class="t2" style="font-size:12.5px">Windows Server 2012 R2 · 10.10.2.7 · Файловые серверы</div>'
+          + drawer_body +
+          '<div class="toolbar"><span class="btn s p">Открыть карточку</span><span class="btn s">Создать обращение</span></div></div>')
+page("30b-podderzhka-vybran-host.html", "Хосты", DRAWER_CSS + pick + drawer)
 
 # ---------- 31. Схема сети 11b + «Без связей» ----------
 spec2 = importlib.util.spec_from_file_location("m", D / "gen27m.py"); M = importlib.util.module_from_spec(spec2)
