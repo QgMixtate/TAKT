@@ -1270,3 +1270,11 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .meter{display:inline-block;width:80px;height:7px;border-radius:4px;background:var(--line-2);overflow:hidden;vertical-align:1px}
 .mk .meter i{display:block;height:100%}
 .mk td .n{color:var(--magenta);font-weight:700}
+/* «Хосты» → панель основного пользователя (итоговый макет 31) */
+.hosts-table tr.clickable{cursor:pointer}
+.host-user-panel{padding:20px 20px 24px;display:flex;flex-direction:column;gap:14px}
+.hup-head h2{font-family:var(--sans);font-size:22px;font-weight:600;margin:0 0 6px;padding-right:40px}.hup-head p{margin:0;font-size:14px}
+.hup-block{padding:0}.hup-block h3{font-family:var(--sans);font-size:15px;font-weight:600;margin:0;padding:12px 16px;border-bottom:1px solid var(--line-2)}
+.hup-block dl{display:grid;grid-template-columns:auto 1fr;margin:0}.hup-block dt,.hup-block dd{padding:8px 16px;border-bottom:1px solid var(--line-2);margin:0;font-size:14px}.hup-block dd{text-align:right}.hup-block dl>:nth-last-child(-n+2){border-bottom:0}
+.hup-logons{width:100%;border-collapse:collapse;font-size:14px}.hup-logons td{padding:8px 16px;border-bottom:1px solid var(--line-2)}.hup-logons tr:last-child td{border-bottom:0}
+.hup-actions,.hup-pick{display:flex;gap:10px;align-items:center}

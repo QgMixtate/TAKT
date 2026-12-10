@@ -1,6 +1,6 @@
 import {LabelChips,LabelFilter,useLabels} from './labels';
 import {Fragment,useEffect,useMemo,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject} from './api';
+import {api,ApiError,errorMessage,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser} from './api';
 import {TicketDialog} from './cards';
 import {fmt,useLoad} from './ui';
 
@@ -8,10 +8,10 @@ import {fmt,useLoad} from './ui';
 // команда → ответственный, система → компонент, ОС → версия), фильтры-чипы, сортировка по колонкам, выбор колонок,
 // группировка страницы, 100/250/500 строк, выгрузка CSV по фильтру и массовые действия по выбору или по фильтру.
 type TreeBy='site'|'owner'|'system'|'os';
-type Col='ip'|'os'|'class'|'site'|'freshness'|'data'|'sources'|'owner'|'system'|'last';
-const colNames:Record<Col,string>={ip:'IP',os:'ОС',class:'Тип',site:'Площадка',freshness:'Актуальность',data:'Данные',sources:'Источник',owner:'Ответственный',system:'Система',last:'Сбор'};
+type Col='ip'|'os'|'class'|'site'|'freshness'|'data'|'sources'|'owner'|'system'|'last'|'user'|'department';
+const colNames:Record<Col,string>={ip:'IP',os:'ОС',class:'Тип',site:'Площадка',freshness:'Актуальность',data:'Данные',sources:'Источник',owner:'Ответственный',system:'Система',last:'Сбор',user:'Основной пользователь',department:'Подразделение'};
 const defaultCols:Col[]=['ip','os','freshness','sources','owner','system']; // итоговый макет 07
-const sortOf:Partial<Record<Col|'name',string>>={name:'name',ip:'ip',os:'os',freshness:'freshness',owner:'owner',system:'system',last:'last'};
+const sortOf:Partial<Record<Col|'name',string>>={name:'name',ip:'ip',os:'os',freshness:'freshness',owner:'owner',system:'system',last:'last',user:'user',department:'department'};
 const treeNames:Record<TreeBy,string>={site:'Площадка → сегмент',owner:'Команда → ответственный',system:'Система → среда → компонент',os:'ОС → версия'};
 const familyNames:Record<string,string>={windows:'Windows',linux:'Linux',macos:'macOS',network:'Сетевые ОС',other:'Другие',unknown:'ОС не определена'};
 const classNames:Record<string,string>={server:'сервер',workstation:'рабочая станция',virtual_machine:'виртуальная машина',network_device:'сетевое устройство',printer:'принтер',unknown:'не определён'};
@@ -19,12 +19,14 @@ const freshNames:Record<string,[string,string]>={fresh:['актуально','st
 const srcNames:Record<string,string>={agent:'агент',collector:'коллектор',portable:'автономный аудит',ssh:'SSH',winrm:'WinRM',snmp:'SNMP'};
 const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness'] as const;
 type Filter=Partial<Record<typeof filterKeys[number],string>>;
+// «Смирнова Ольга Викторовна» → «Смирнова О. В.» (макет 31)
+const shortName=(n:string)=>{const [f,...r]=n.trim().split(/\s+/);return r.length?f+' '+r.map(x=>x[0]+'.').join(' '):n};
 const when=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const roleNames:Record<string,string>={accountable:'Ответственный',business_owner:'Бизнес-владелец',technical:'Технический ответственный',custodian:'Пользователь (хранитель)'};
 
 // «Представление» (макет 5): готовые наборы фильтров и свои, сохранённые в браузере.
-type View={name:string;filter:Filter;labels?:Record<string,string>};
-const presets:View[]=[{name:'Все хосты',filter:{}},{name:'Серверы без свежего сбора',filter:{class:'server',freshness:'stale'}},{name:'Неполные данные',filter:{freshness:'partial'}},{name:'Без ответственного',filter:{owner:'none'},labels:{owner:'резерв площадки'}},{name:'Вне систем',filter:{system:'none'},labels:{system:'вне систем'}},{name:'Нет сведений о сборе',filter:{freshness:'unknown'}}];
+type View={name:string;filter:Filter;labels?:Record<string,string>;cols?:Col[]};
+const presets:View[]=[{name:'Все',filter:{}},{name:'Устарели',filter:{freshness:'stale'}},{name:'Рабочие места',filter:{class:'workstation'},labels:{class:'рабочее место'},cols:['os','user','department']},{name:'Серверы без свежего сбора',filter:{class:'server',freshness:'stale'}},{name:'Неполные данные',filter:{freshness:'partial'}},{name:'Без ответственного',filter:{owner:'none'},labels:{owner:'резерв площадки'}},{name:'Вне систем',filter:{system:'none'},labels:{system:'вне систем'}},{name:'Нет сведений о сборе',filter:{freshness:'unknown'}}];
 function loadViews():View[]{try{const v=JSON.parse(localStorage.getItem('takt.hosts.views')??'[]');if(Array.isArray(v))return v.filter(x=>x&&typeof x.name==='string'&&x.filter&&typeof x.filter==='object')}catch{/* хранилище недоступно */}return []}
 const sameFilter=(a:Filter,b:Filter)=>{const k=(f:Filter)=>JSON.stringify(Object.entries(f).filter(([x,v])=>x!=='q'&&v).sort());return k(a)===k(b)};
 const age=(v:string|null)=>{if(!v)return '';const h=Math.floor((Date.now()-new Date(v).getTime())/3600000);return h<1?'':h<48?h+' ч':Math.floor(h/24)+' дн'};
@@ -34,7 +36,7 @@ function loadCols():Col[]{try{const v=JSON.parse(localStorage.getItem('takt.host
 export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onExpired}:{onRefresh:()=>void;csrf:string;canWrite:boolean;refresh:number;onOpenAsset:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
  const [filter,setFilter]=useState<Filter>({}),[labels,setLabels]=useState<Record<string,string>>({}),[typed,setTyped]=useState('');
  const [sort,setSort]=useState('name'),[desc,setDesc]=useState(false),[offset,setOffset]=useState(0),[limit,setLimit]=useState<100|250|500>(100);
- const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>('');
+ const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>(''),[viewCols,setViewCols]=useState<Col[]|null>(null),[panel,setPanel]=useState<string|null>(null),[tab,setTab]=useState<'list'|'coverage'|'support'|'vulns'>('list');
  const [sel,setSel]=useState<string[]>([]),[allByFilter,setAllByFilter]=useState(false),[n,setN]=useState(0),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[actError,setActError]=useState<unknown>(null);
  const [views,setViews]=useState<View[]>(loadViews),[addMenu,setAddMenu]=useState(false),[treeQ]=useState('');
  const [assign,setAssign]=useState(false),[role,setRole]=useState('accountable'),[subject,setSubject]=useState(''),[ticket,setTicket]=useState(false);
@@ -55,15 +57,16 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
   if(by==='os'){f.os_family=k1;L.os_family=familyNames[k1]??k1;if(k2)f.os=k2,L.os=l2||'—'}
   setFilter(f);setLabels(L);setOffset(0);
  }
- function applyView(v:View){setFilter({q:filter.q,...v.filter});setLabels(v.labels??{});setOffset(0)}
+ function applyView(v:View){setFilter({q:filter.q,...v.filter});setLabels(v.labels??{});setViewCols(v.cols??null);setOffset(0)}
  function saveViews(next:View[]){setViews(next);try{localStorage.setItem('takt.hosts.views',JSON.stringify(next))}catch{/* хранилище недоступно */}}
  function saveView(){const name=window.prompt('Название представления (сохраняется в этом браузере)')?.trim();if(!name)return;const f=Object.fromEntries(Object.entries(filter).filter(([k,v])=>k!=='q'&&v)) as Filter;saveViews([...views.filter(v=>v.name!==name),{name,filter:f,labels}])}
  const allViews=[...presets,...views];const curView=allViews.find(v=>sameFilter(v.filter,filter));
- function toggleCol(col:Col){const next=cols.includes(col)?cols.filter(x=>x!==col):[...cols,col];setCols(next);try{localStorage.setItem('takt.hosts.cols.v2',JSON.stringify(next))}catch{/* хранилище недоступно */}}
+ function toggleCol(col:Col){const base=viewCols??cols;const next=base.includes(col)?base.filter(x=>x!==col):[...base,col];setViewCols(null);setCols(next);try{localStorage.setItem('takt.hosts.cols.v2',JSON.stringify(next))}catch{/* хранилище недоступно */}}
  function sortBy(key:string){if(sort===key)setDesc(!desc);else{setSort(key);setDesc(false)}setOffset(0)}
  const target=()=>allByFilter?{filter:Object.fromEntries(Object.entries(filter).filter(([,v])=>v)) as Record<string,string>}:{asset_uids:sel};
  async function act(fn:()=>Promise<string>){setBusy(true);setActError(null);try{setNote(await fn());setN(x=>x+1)}catch(e){setActError(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  const items=page?.items??[];
+ const shownCols=viewCols??cols;
  const chosenCount=allByFilter?Math.min(page?.total??0,1000):sel.length;
  const groups=useMemo(()=>{if(!group)return [['',items]] as [string,RegistryHost[]][];const m=new Map<string,RegistryHost[]>();for(const h of items){const k=group==='os'?(h.os||'ОС не определена'):group==='system'?(h.system_name||'вне систем'):(h.site_name||'без площадки');m.set(k,[...(m.get(k)??[]),h])}return [...m.entries()]},[items,group]);
  const orgLabels=useLabels();
@@ -77,7 +80,9 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
   sources:h=>h.sources.length?h.sources.map(s=>srcNames[s]??s).join(', '):<span className="muted">—</span>,
   owner:h=>h.site_fallback?<span className="amber-text" title={'Назначена резервная команда площадки'+(h.accountable_name?': '+h.accountable_name:'')}>не назначен</span>:h.accountable_name||<span className="amber-text">не назначен</span>,
   system:h=><>{h.system_uid?<button className="link plain" onClick={()=>onOpenSystem?.(h.system_uid!)}>{h.system_name}</button>:h.platforms.length?null:<span className="muted">вне систем</span>}{h.platforms.map(x=><button key={x.service_uid} className="chip-mini link plain" title="Система-платформа (не привязка к компоненту)" onClick={e=>{e.stopPropagation();onOpenSystem?.(x.service_uid)}}>◆ {x.name}</button>)}</>,
-  last:h=><span className="time">{when(h.last_inventory_at)}</span>};
+  last:h=><span className="time">{when(h.last_inventory_at)}</span>,
+  user:h=>h.main_user_state==='unmatched'?<span className="amber-text">не определён</span>:h.main_user_state==='none'||!h.main_user_name?<span className="muted">нет входов</span>:shortName(h.main_user_name),
+  department:h=>h.main_user_department||<span className="muted">—</span>};
  return <div className="hosts-screen">
   <div className="hosts-grid">
    <div className="hosts-side">
@@ -95,10 +100,11 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
    </aside></div>
    <section className="hosts-main">
     <div className="screen-head"><h1>Хосты</h1><span className="muted">{page?fmt(page.total)+' по фильтру из '+fmt(c?.total??0):'…'}</span></div>
-    <div className="card-tabs-bar page-tabs" role="tablist" aria-label="Хосты">{([['all','Все'],['stale','Устарели'],['none','Вне систем']] as const).map(([k,l])=>{const on=k==='all'?!filter.freshness&&!filter.system:k==='stale'?filter.freshness==='stale':filter.system==='none';return <button key={k} role="tab" aria-selected={on} className={on?'active':''} onClick={()=>{if(k==='all'){setFilter({q:filter.q});setLabels({})}else if(k==='stale')set('freshness','stale');else set('system','none','вне систем');setOffset(0)}}>{l}</button>})}</div>
+    <div className="card-tabs-bar page-tabs" role="tablist" aria-label="Хосты">{([['list','Список'],['coverage','Покрытие'],['support','Поддержка'],['vulns','Уязвимости']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
+    {tab!=='list'?<div className="empty"><h3>{({coverage:'Покрытие',support:'Поддержка',vulns:'Уязвимости'} as Record<string,string>)[tab]}</h3><p>Экран в работе (итоговые макеты {({coverage:'20',support:'22–23',vulns:'35'} as Record<string,string>)[tab]}).</p></div>:<>
     <div className="filter-row"><select className="view-select" aria-label="Представление" value={curView?.name??''} onChange={e=>{if(e.target.value==='+save'){saveView();return}if(e.target.value==='+cols'){setColMenu(true);return}if(e.target.value==='+csv'){location.href=api.hostsCSVURL(query);return}if(e.target.value==='+del'){if(curView&&views.includes(curView))saveViews(views.filter(v=>v!==curView));return}const v=allViews.find(x=>x.name===e.target.value);if(v)applyView(v)}}>
       {!curView?<option value="">Представление: свой фильтр ▾</option>:null}{allViews.map(v=><option key={v.name} value={v.name}>Представление: {v.name}</option>)}<option value="+cols">Колонки…</option><option value="+csv">Выгрузить CSV по фильтру</option>{curView&&views.includes(curView)?<option value="+del">Удалить «{curView.name}»</option>:null}</select>
-     <input className="toolbar-search filter-search" aria-label="Поиск хостов" placeholder="Имя, IP, MAC, ПО" value={typed} onChange={e=>setTyped(e.target.value)}/>
+     <input className="toolbar-search filter-search" aria-label="Поиск хостов" placeholder="Имя, IP, пользователь" value={typed} onChange={e=>setTyped(e.target.value)}/>
      <button className="button" onClick={saveView}>Сохранить</button></div>
     <div className="filter-chips">{chips}
      <span className="menu-anchor"><button className="chip add" aria-expanded={addMenu} onClick={()=>setAddMenu(!addMenu)}>+ Фильтр</button>{addMenu?<div className="popover filter-menu">
@@ -108,7 +114,7 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
       <label>Ответственный<select value={filter.owner==='none'?'none':''} onChange={e=>{set('owner',e.target.value||undefined,'резерв площадки');setAddMenu(false)}}><option value="">любой</option><option value="none">не назначен</option></select></label>
       <p className="muted small">Площадка, сегмент, система, ОС — выбором в дереве слева.</p></div>:null}</span>
      {chips.length?<button className="link plain reset-link" onClick={()=>{setFilter({q:filter.q});setLabels({});setOffset(0)}}>Сбросить</button>:null}
-     {colMenu?<span className="menu-anchor"><div className="popover col-menu">{(Object.keys(colNames) as Col[]).map(k=><label key={k} className="inline-check"><input type="checkbox" checked={cols.includes(k)} onChange={()=>toggleCol(k)}/> {colNames[k]}</label>)}<button className="button small" onClick={()=>setColMenu(false)}>Готово</button></div></span>:null}</div>
+     {colMenu?<span className="menu-anchor"><div className="popover col-menu">{(Object.keys(colNames) as Col[]).map(k=><label key={k} className="inline-check"><input type="checkbox" checked={shownCols.includes(k)} onChange={()=>toggleCol(k)}/> {colNames[k]}</label>)}<button className="button small" onClick={()=>setColMenu(false)}>Готово</button></div></span>:null}</div>
     {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}{actError?<div className="error" role="alert">{errorMessage(actError)}</div>:null}{note?<div className="notice" role="status">{note}</div>:null}
     {canWrite&&chosenCount?<div className="bulk-bar"><b>Выбрано: {allByFilter?'все '+fmt(chosenCount)+' по фильтру':fmt(sel.length)}</b>{!allByFilter&&page&&page.total>items.length&&sel.length===items.length?<button className="link" onClick={()=>setAllByFilter(true)}>выбрать все {fmt(Math.min(page.total,1000))} по фильтру</button>:null}
      <button className="button small" disabled={busy} onClick={()=>setAssign(!assign)}>Назначить ответственного</button>
@@ -117,16 +123,17 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
      {assign?<span className="form-row"><select aria-label="Роль" value={role} onChange={e=>setRole(e.target.value)}>{Object.entries(roleNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Кого назначить" value={subject} onChange={e=>setSubject(e.target.value)}><option value="">кого…</option>{(subjects?.items??[]).filter(s=>s.active&&(role!=='custodian'||s.kind==='person')).map(s=><option key={s.subject_id} value={s.subject_id}>{s.kind==='team'?'Команда: ':''}{s.name}</option>)}</select>
       <button className="button small primary-sm" disabled={busy||!subject} onClick={()=>{if(!window.confirm('Подтвердите: назначить роль «'+roleNames[role]+'» для '+chosenCount+' хост(ов). Изменение попадёт в историю и аудит.'))return;void act(async()=>{const r=await api.hostsAssign(csrf,{...target(),role:role as 'accountable',subject_id:subject});setAssign(false);setSel([]);setAllByFilter(false);return 'Назначено: '+r.applied+(r.unchanged?', уже было так: '+r.unchanged:'')})}}>Назначить</button></span>:null}
     </div>:null}
-    <div className="table-panel dense"><div className="table-scroll"><table className="systems-table hosts-table"><thead><tr>{canWrite?<th className="check"><input type="checkbox" aria-label="Выбрать все на странице" checked={!!items.length&&sel.length===items.length} onChange={e=>{setSel(e.target.checked?items.map(h=>h.asset_uid):[]);setAllByFilter(false)}}/></th>:null}{th('name','Хост')}{cols.map(k=><Fragment key={k}>{th(k,colNames[k])}</Fragment>)}</tr></thead>
-     <tbody>{groups.map(([g,list])=><GroupRows key={g||'all'} label={g} count={list.length} span={cols.length+1+(canWrite?1:0)}>{list.map(h=><tr key={h.asset_uid} className={sel.includes(h.asset_uid)||allByFilter?'selected':''}>
+    <div className="table-panel dense"><div className="table-scroll"><table className="systems-table hosts-table"><thead><tr>{canWrite?<th className="check"><input type="checkbox" aria-label="Выбрать все на странице" checked={!!items.length&&sel.length===items.length} onChange={e=>{setSel(e.target.checked?items.map(h=>h.asset_uid):[]);setAllByFilter(false)}}/></th>:null}{th('name','Хост')}{shownCols.map(k=><Fragment key={k}>{th(k,colNames[k])}</Fragment>)}</tr></thead>
+     <tbody>{groups.map(([g,list])=><GroupRows key={g||'all'} label={g} count={list.length} span={shownCols.length+1+(canWrite?1:0)}>{list.map(h=><tr key={h.asset_uid} className={(sel.includes(h.asset_uid)||allByFilter||panel===h.asset_uid?'selected':'')+' clickable'} onClick={e=>{if(!(e.target as Element).closest('button,input,a'))setPanel(h.asset_uid)}}>
       {canWrite?<td className="check"><input type="checkbox" aria-label={'Выбрать '+h.name} checked={allByFilter||sel.includes(h.asset_uid)} onChange={e=>{setAllByFilter(false);setSel(s=>e.target.checked?[...s,h.asset_uid]:s.filter(x=>x!==h.asset_uid))}}/></td>:null}
       <td><button className="asset-link plain" aria-label={'Открыть карточку '+h.name} onClick={()=>onOpenAsset(h.asset_uid)}><strong>{h.name}</strong></button><LabelChips labels={h.labels}/></td>
-      {cols.map(k=><td key={k} className={k==='last'?'num':''}>{cell[k](h)}</td>)}</tr>)}</GroupRows>)}</tbody></table></div>
+      {shownCols.map(k=><td key={k} className={k==='last'?'num':''}>{cell[k](h)}</td>)}</tr>)}</GroupRows>)}</tbody></table></div>
      {page&&!items.length?<div className="empty"><span>▦</span><h3>{c?.total?'Совпадений нет':'Здесь появятся ваши хосты'}</h3><p>{c?.total?'Измените поиск или уберите фильтры.':'Зарегистрированные источники наполнят реестр после первого успешного сбора.'}</p></div>:!page?<div className="empty" role="status">Загружаем реестр…</div>:null}</div>
     <div className="systems-footer hosts-footer"><span>{page&&items.length?fmt(offset+1)+'–'+fmt(offset+items.length):'0'} из {fmt(page?.total??0)}</span><span className="spacer"/>
      {offset?<button className="link plain" onClick={()=>setOffset(Math.max(0,offset-limit))}>← Назад</button>:null}{offset?' · ':null}<select className="plain-select" aria-label="Строк на странице" value={limit} onChange={e=>{setLimit(Number(e.target.value) as 100|250|500);setOffset(0)}}><option value={100}>100 на странице</option><option value={250}>250 на странице</option><option value={500}>500 на странице</option></select>{page&&offset+items.length<page.total?<> · <button className="link plain next-link" onClick={()=>setOffset(offset+limit)}>Далее →</button></>:null}</div>
-   </section>
+   </>}</section>
   </div>
+  {panel?<HostUserPanel key={panel} uid={panel} host={items.find(h=>h.asset_uid===panel)} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onClose={()=>setPanel(null)} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:null}
   {ticket?<TicketDialog csrf={csrf} title={(items.find(h=>h.asset_uid===sel[0])?.name??'')+(sel.length>1?' и ещё '+(sel.length-1):'')+': '} assetUid={sel[0]} description={sel.length>1?'Хосты: '+items.filter(h=>sel.includes(h.asset_uid)).map(h=>h.name).join(', '):''} onClose={()=>setTicket(false)} onCreated={num=>{setTicket(false);setNote('Создано обращение '+num)}} onExpired={onExpired}/>:null}
  </div>;
 }
@@ -135,4 +142,26 @@ function GroupRows({label,count,span,children}:{label:string;count:number;span:n
  const [open,setOpen]=useState(true);
  if(!label)return <>{children}</>;
  return <><tr className="group-row"><td colSpan={span}><button className="link plain" aria-expanded={open} onClick={()=>setOpen(!open)}><span className="caret">{open?'▾':'▸'}</span> <b>{label}</b></button> <span className="muted">{count}</span></td></tr>{open?children:null}</>;
+}
+
+// Итоговый макет 31: панель хоста по выбору строки — основной пользователь и входы за 30 дн (данные C58.12).
+function HostUserPanel({uid,host,csrf,canWrite,onOpenAsset,onClose,onChanged,onExpired}:{uid:string;host?:RegistryHost;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onClose:()=>void;onChanged:()=>void;onExpired:()=>void}){
+ const [n,setN]=useState(0),[pick,setPick]=useState(false),[subject,setSubject]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ const [mu,muErr]=useLoad<HostMainUser>(()=>api.hostMainUser(uid),[uid,n],onExpired);
+ const [subjects]=useLoad<{items:Subject[]}>(()=>pick?api.subjects('person'):Promise.resolve({items:[]}),[pick],onExpired);
+ useEffect(()=>{const h=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',h);return()=>window.removeEventListener('keydown',h)},[onClose]);
+ async function act(fn:()=>Promise<unknown>){setBusy(true);setErr(null);try{await fn();setPick(false);setN(x=>x+1);onChanged()}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
+ const last=(v:string)=>{const d=new Date(v);const today=new Date();return d.toDateString()===today.toDateString()?'сегодня':d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})};
+ const how=mu?.state==='manual'?'закреплён вручную':mu?.state==='auto'?'по входам за '+mu.window_days+' дн · авто':mu?.state==='unmatched'?'не определён':'нет входов';
+ return <div className="side-overlay host-user-panel" role="dialog" aria-label={'Хост '+(host?.name??'')}><button className="side-close" aria-label="Закрыть" onClick={onClose}>×</button>
+  <div className="hup-head"><h2>{host?.name??'…'}</h2><p className="muted">{[host?.os,host?.ip,host?.system_name].filter(Boolean).join(' · ')}</p></div>
+  {muErr?<div className="error" role="alert">{errorMessage(muErr)}</div>:null}{err?<div className="error" role="alert">{errorMessage(err)}</div>:null}
+  <section className="panel hup-block"><h3>Основной пользователь</h3><dl>
+   <dt>Сотрудник</dt><dd>{mu?.name||(mu?.state==='unmatched'?<span className="amber-text">не определён</span>:'—')}</dd>
+   <dt>Подразделение</dt><dd>{mu?.department||'—'}</dd><dt>Учётная запись</dt><dd>{mu?.account||'—'}</dd><dt>Определён</dt><dd>{mu?how:'…'}</dd></dl></section>
+  <section className="panel hup-block"><h3>Входы за {mu?.window_days??30} дн</h3>{mu?.logons.length?<table className="hup-logons"><tbody>{mu.logons.map(l=><tr key={l.account}><td>{l.account}</td><td className="num">{l.days} дн</td><td className="num">{last(l.last)}</td></tr>)}</tbody></table>:<p className="muted pad">Входов нет.</p>}</section>
+  <div className="hup-actions"><button className="button primary-sm" onClick={()=>onOpenAsset(uid)}>Открыть карточку</button>
+   {canWrite?(mu?.state==='manual'?<button className="button" disabled={busy} onClick={()=>void act(()=>api.unpinHostMainUser(csrf,uid))}>Снять закрепление</button>:<button className="button" disabled={busy} onClick={()=>setPick(!pick)}>Закрепить вручную</button>):null}</div>
+  {pick?<div className="hup-pick"><select aria-label="Сотрудник" value={subject} onChange={e=>setSubject(e.target.value)}><option value="">сотрудник…</option>{(subjects?.items??[]).filter(s=>s.active).map(s=><option key={s.subject_id} value={s.subject_id}>{s.name}</option>)}</select><button className="button primary-sm" disabled={busy||!subject} onClick={()=>void act(()=>api.pinHostMainUser(csrf,uid,subject))}>Закрепить</button></div>:null}
+ </div>;
 }
