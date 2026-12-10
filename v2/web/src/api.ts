@@ -18,7 +18,12 @@ export type LinkKind='copper'|'fiber'|'wireless'|'trunk'|'vpn'|'virtual'|'logica
 export type MapDocument={positions:Record<string,MapPoint>;devices:{id:string;type:DeviceType;label:string;note?:string;address?:string;at:MapPoint}[];links:{id:string;a:string;b:string;kind:LinkKind;port_a?:string;port_b?:string;label?:string}[];groups:{id:string;label:string;color:'green'|'blue'|'amber'|'red'|'gray'|'violet';at:MapPoint;width:number;height:number}[];notes:{id:string;text:string;at:MapPoint}[];overrides:Record<string,{type?:DeviceType;label?:string;hidden?:boolean}>};
 export type NetworkMap={revision:string;updated_at:string|null;updated_by:string|null;document:MapDocument};
 export type LinkLoad={ab_pct:number;ba_pct:number;ab_bps:number;ba_bps:number;pct:number;window_seconds:number;at:string};
-export type TopologyLink={a:string;b:string;role?:'gateway';layer:'L2'|'L3';confidence:'confirmed'|'probable'|'weak';evidence:{source:string;detail:string;origin?:string}[];conflicts?:string[];port_a?:string;port_b?:string;speed_mbps?:number;lacp?:number;load?:LinkLoad};
+export type TopologyLink={a:string;b:string;role?:'gateway';layer:'L2'|'L3';confidence:'confirmed'|'probable'|'weak';evidence:{source:string;detail:string;origin?:string}[];conflicts?:string[];port_a?:string;port_b?:string;speed_mbps?:number;lacp?:number;load?:LinkLoad;manual_link_id?:string};
+// C58.10 (макет 24): узел без связей L2 и причина; коммутаторы с портами для «Связать»; ответ «Связать»
+export type UnlinkedReason='no_l2'|'port_unknown'|'ping_only'|'routed'|'snmp_down'|'collector_offline';
+export type TopologyUnlinked={node:string;label:string;ip:string;site_id:string;asset_uid?:string;reason:UnlinkedReason};
+export type TopologySwitch={node:string;target_id:string;label:string;site_id:string;ports:{name:string;up:boolean;speed_mbps:number}[]};
+export type L2Link={link_id:string;asset_uid?:string;ip?:string;target_id:string;port:string};
 export type Conflict={conflict_id:string;reason_code:string;state:'open'|'resolved'|'dismissed';revision:string;source_record_key:string;source_id:string;namespace:string;source_local_id:string;resolution_state:string;asset_uid:string|null;candidate_asset_uids:string[];pending_observations:number;observed_hostname?:string;identifiers?:{kind:string;value:string}[]};
 export type ConflictPage={tenant_id:string;state:string;items:Conflict[];next_cursor:string|null};
 export type ConflictResult={conflict_id:string;action:string;asset_uid:string|null;replayed_observations:number};
@@ -138,7 +143,7 @@ export type WorklistItem={asset_uid:string;version:string;display_name:string|nu
 export type WorklistPage={tenant_id:string;scope:'mine'|'team'|'unassigned'|'attention';items:WorklistItem[];next_cursor:string|null};
 export type SearchItem={asset_uid:string;display_name:string|null;observed_hostname:string|null;observed_os:string|null;score:number|null;fragment:string;highlights:[number,number][]};
 export type SearchPage={tenant_id:string;query:string;mode:'fulltext'|'fallback_exact';notice?:string;pending_index_events:number;items:SearchItem[];facets:{os:Record<string,number>;class:Record<string,number>};next_cursor:string|null};
-export type Topology={tenant_id:string;generated_at:string;nodes:TopologyNode[];links:TopologyLink[];truncated:boolean;hosts_with_network_facts:number};
+export type Topology={tenant_id:string;generated_at:string;nodes:TopologyNode[];links:TopologyLink[];truncated:boolean;hosts_with_network_facts:number;unlinked?:TopologyUnlinked[];unlinked_truncated?:boolean;switches?:TopologySwitch[]};
 export type SyncCounters={people_seen?:number;teams_seen?:number;created?:number;updated?:number;deactivated?:number;reactivated?:number;members_added?:number;members_removed?:number;logins_linked?:number;assignments_reassigned?:number;problems?:string[]};
 export type SyncRun={run_id:string;mode:'full'|'incremental';started_at:string;finished_at:string;status:'succeeded'|'failed';counters:SyncCounters;error:string|null};
 export type DirectorySyncStatus={tenant_id:string;configured:boolean;source:string|null;interval_minutes:number;full_sync_hours:number;teams_enabled:boolean;runs:SyncRun[]};
@@ -401,6 +406,9 @@ export const api={
  search:(q:string,filters:{os?:string;class?:string;site?:string;freshness?:string},cursor:string|null)=>call<SearchPage>('/api/v1/search?limit=20&q='+encodeURIComponent(q)+(filters.os?'&os='+encodeURIComponent(filters.os):'')+(filters.class?'&class='+encodeURIComponent(filters.class):'')+(filters.site?'&site='+encodeURIComponent(filters.site):'')+(filters.freshness?'&freshness='+encodeURIComponent(filters.freshness):'')+(cursor?'&cursor='+encodeURIComponent(cursor):''),'SearchPage'),
  topology:()=>call<Topology>('/api/v1/topology','Topology'),
  networkMap:()=>call<NetworkMap>('/api/v1/topology/map','NetworkMap'),
+ // C58.10 (макет 24): «Связать» узел без связей с портом коммутатора / «Отвязать»
+ setL2Link:(csrf:string,body:{asset_uid?:string;ip?:string;target_id:string;port:string})=>call<L2Link>('/api/v1/topology/l2-links','L2Link',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
+ deleteL2Link:(csrf:string,id:string)=>call<void>('/api/v1/topology/l2-links/'+encodeURIComponent(id),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}),
  saveNetworkMap:(csrf:string,revision:string,document:MapDocument)=>call<NetworkMap>('/api/v1/topology/map','NetworkMap',{method:'PUT',body:JSON.stringify({revision,document}),headers:{'X-CSRF-Token':csrf}}),
  revokeSource:(csrf:string,id:string,reason:string)=>call<Source>('/api/v1/sources/'+encodeURIComponent(id)+'/revocations','Source',{method:'POST',body:JSON.stringify({reason_code:reason}),headers:{'X-CSRF-Token':csrf}}), // №131
  sources:(cursor:string|null=null)=>call<SourcePage>('/api/v1/sources?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),'SourcePage')

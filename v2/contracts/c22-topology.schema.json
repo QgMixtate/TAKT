@@ -9,11 +9,54 @@
     "nodes": {"type": "array", "maxItems": 20000, "items": {"$ref": "#/$defs/Node"}},
     "links": {"type": "array", "maxItems": 100000, "items": {"$ref": "#/$defs/Link"}},
     "truncated": {"type": "boolean"},
-    "hosts_with_network_facts": {"type": "integer", "minimum": 0}
+    "hosts_with_network_facts": {"type": "integer", "minimum": 0},
+    "unlinked": {"type": "array", "maxItems": 5000, "description": "C58.10: узлы площадок с данными L2 без связи L2 — с причиной", "items": {"$ref": "#/$defs/Unlinked"}},
+    "unlinked_truncated": {"type": "boolean"},
+    "switches": {"type": "array", "maxItems": 5000, "description": "C58.10: коммутаторы с отчётом L2 и их порты — для «Связать»", "items": {"$ref": "#/$defs/Switch"}}
   },
   "required": ["tenant_id", "generated_at", "nodes", "links", "truncated", "hosts_with_network_facts"],
   "additionalProperties": false,
   "$defs": {
+    "ManualLink": {
+      "type": "object",
+      "description": "C58.10: ответ «Связать» (POST /api/v1/topology/l2-links)",
+      "properties": {
+        "link_id": {"type": "string", "format": "uuid"},
+        "asset_uid": {"type": "string", "format": "uuid"},
+        "ip": {"type": "string", "maxLength": 64},
+        "target_id": {"type": "string", "format": "uuid"},
+        "port": {"type": "string", "minLength": 1, "maxLength": 64}
+      },
+      "required": ["link_id", "target_id", "port"],
+      "additionalProperties": false
+    },
+    "Unlinked": {
+      "type": "object",
+      "properties": {
+        "node": {"type": "string", "maxLength": 200},
+        "label": {"type": "string", "maxLength": 300},
+        "ip": {"type": "string", "maxLength": 64},
+        "site_id": {"type": "string", "format": "uuid"},
+        "asset_uid": {"type": "string", "format": "uuid"},
+        "reason": {"enum": ["no_l2", "port_unknown", "ping_only", "routed", "snmp_down", "collector_offline"]}
+      },
+      "required": ["node", "label", "ip", "site_id", "reason"],
+      "additionalProperties": false
+    },
+    "Switch": {
+      "type": "object",
+      "properties": {
+        "node": {"type": "string", "maxLength": 200},
+        "target_id": {"type": "string", "format": "uuid"},
+        "label": {"type": "string", "maxLength": 300},
+        "site_id": {"type": "string", "maxLength": 36},
+        "ports": {"type": "array", "maxItems": 2048, "items": {"type": "object", "properties": {
+          "name": {"type": "string", "maxLength": 64}, "up": {"type": "boolean"}, "speed_mbps": {"type": "integer", "minimum": 0}},
+          "required": ["name", "up", "speed_mbps"], "additionalProperties": false}}
+      },
+      "required": ["node", "target_id", "label", "site_id", "ports"],
+      "additionalProperties": false
+    },
     "Node": {
       "type": "object",
       "properties": {
@@ -40,7 +83,7 @@
         "evidence": {"type": "array", "minItems": 1, "maxItems": 1000, "items": {
           "type": "object",
           "properties": {
-            "source": {"enum": ["interface-address", "route", "lldp", "fdb", "ip-subnet"]},
+            "source": {"enum": ["interface-address", "route", "lldp", "fdb", "ip-subnet", "manual"]},
             "detail": {"type": "string", "maxLength": 400},
             "origin": {"type": "string", "format": "uuid"}
           },
@@ -52,6 +95,7 @@
         "port_b": {"type": "string", "maxLength": 64},
         "speed_mbps": {"type": "integer", "minimum": 0},
         "lacp": {"type": "integer", "minimum": 2, "description": "C58.09: каналов в агрегате LACP"},
+        "manual_link_id": {"type": "string", "format": "uuid", "description": "C58.10: связь задана вручную («Связать»)"},
         "load": {"type": "object", "description": "C58.09: загрузка по счётчикам порта двух последних отчётов L2: доли скорости A→B и B→A, pct — наибольшая",
           "properties": {"ab_pct": {"type": "number", "minimum": 0, "maximum": 100}, "ba_pct": {"type": "number", "minimum": 0, "maximum": 100},
             "ab_bps": {"type": "number", "minimum": 0}, "ba_bps": {"type": "number", "minimum": 0}, "pct": {"type": "number", "minimum": 0, "maximum": 100},

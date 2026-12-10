@@ -40,7 +40,17 @@ type l2Port struct {
 
 func (r *Registry) addL2(ctx context.Context, tx pgx.Tx, tenant string, hosts []inventory.NetworkHost, out *Topology) error {
 	devs, e := src51.L2Devices(ctx, tx, tenant)
-	if e != nil || len(devs) == 0 {
+	if e != nil {
+		return e
+	}
+	assets := []string{}
+	for _, n := range out.Nodes {
+		if n.Kind == "host" && n.Asset != "" {
+			assets = append(assets, n.Asset)
+		}
+	}
+	l2c, e := src51.L2Context(ctx, tx, tenant, assets) // C58.10: ручные связи и причины «без связей»
+	if e != nil || len(devs) == 0 && len(l2c.SNMP) == 0 {
 		return e
 	}
 	nodeOf := map[string]string{} // цель → узел схемы
@@ -221,7 +231,7 @@ func (r *Registry) addL2(ctx context.Context, tx pgx.Tx, tenant string, hosts []
 				continue
 			}
 			ld, ok := p.dev.Load[p.index]
-			if !ok || link.Load != nil && !ld.At.After(link.Load.At) {
+			if !ok || link.Load != nil && (ld.At.Before(link.Load.At) || ld.At.Equal(link.Load.At) && max(ld.InBps, ld.OutBps)/(float64(p.speed)*1e6)*100 <= link.Load.Pct) {
 				continue
 			}
 			capBps := float64(p.speed) * 1e6
@@ -234,8 +244,15 @@ func (r *Registry) addL2(ctx context.Context, tx pgx.Tx, tenant string, hosts []
 		}
 	}
 	for _, k := range order {
+		if merged[k].LACP < 2 { // один канал агрегата виден — не агрегат на схеме (C22: lacp ≥ 2)
+			merged[k].LACP = 0
+		}
 		out.Links = append(out.Links, *merged[k])
 	}
+	st := &l2State{out: out, devs: devs, nodeOf: nodeOf, known: known, ctx: l2c, hosts: hosts}
+	st.manual()
+	st.switches()
+	st.unlinked()
 	return nil
 }
 

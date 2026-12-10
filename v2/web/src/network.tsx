@@ -1,5 +1,5 @@
 import {useMemo,useRef,useState} from 'react';
-import {NetMap,NodePanel,useNetData,type MapPlace} from './netmap';
+import {NetMap,NodePanel,UnlinkedPanel,useNetData,type MapPlace} from './netmap';
 import {api,errorMessage,type HostRegistryPage,type HostTree,type RSMSystemPage,type Topology,type TopologyNode} from './api';
 import {TopologyView} from './topology';
 import {Panel,Pill,fmt,useLoad} from './ui';
@@ -15,11 +15,14 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
  // C58.09 (макет 12): карта L3 по ярусам, площадка — чипом (по умолчанию — с наибольшим числом хостов), поиск, экспорт, панель узла
  const net=useNetData(onExpired);
  const [editing,setEditing]=useState(false),[mapSiteSel,setMapSite]=useState('·auto'),[siteMenu,setSiteMenu]=useState(false),[mq,setMq]=useState(focus),[pick,setPick]=useState<MapPlace|null>(null);
+ // C58.10 (макет 24): «Без связей · N» площадки — панель справа со списком и «Связать…»
+ const [unl,setUnl]=useState(false),[linkNote,setLinkNote]=useState('');
  const mapBox=useRef<HTMLDivElement>(null);
  const siteList=useMemo(()=>{const m=new Map<string,{name:string;n:number}>();for(const h of net.hosts.values()){if(!h.site_id)continue;const x=m.get(h.site_id)??{name:h.site_name,n:0};x.n++;m.set(h.site_id,x)}
   for(const c of net.collectors)if(!m.has(c.site_id))m.set(c.site_id,{name:c.site_name,n:0});return [...m].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>[k,v.name] as [string,string])},[net.hosts,net.collectors]);
  const mapSite=mapSiteSel==='·auto'?(siteList[0]?.[0]??''):mapSiteSel==='·all'?'':mapSiteSel;
  const mapSiteName=siteList.find(s=>s[0]===mapSite)?.[1]??'';
+ const unlinked=(net.topo?.unlinked??[]).filter(u=>!mapSite||u.site_id===mapSite);
  const mapCollector=net.collectors.filter(c=>c.site_id===mapSite).map(c=>c.name)[0]??'';
  function exportSVG(){const svg=mapBox.current?.querySelector('svg');if(!svg)return;const blob=new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n'+svg.outerHTML.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ')],{type:'image/svg+xml'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='takt-network-'+(mapSiteName||'all')+'.svg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
  const [topo,topoErr]=useLoad<Topology>(()=>api.topology(),[],onExpired);
@@ -49,8 +52,10 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
    {canWrite&&level==='l3'?<button className="btn" aria-pressed={editing} onClick={()=>setEditing(!editing)}>{editing?'К схеме':'Редактировать'}</button>:null}
   </div>
   {topoErr?<div className="err" role="alert">{errorMessage(topoErr)}</div>:null}
+  {linkNote?<div className="note" role="status">{linkNote}</div>:null}
 
-  {level==='l3'&&!editing&&net.topo?<div ref={mapBox} style={{flex:1,display:'flex',minHeight:620}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q={mq} selected={pick?.id??''} onSelect={p=>setPick(p)}/></div>:null}
+  {level==='l3'&&!editing&&net.topo?<div ref={mapBox} style={{flex:1,display:'flex',minHeight:620}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q={mq} selected={pick?.id??''} onSelect={p=>{setPick(p);if(p)setUnl(false)}} unlinked={unlinked.length} onUnlinked={()=>{setUnl(true);setPick(null)}}/></div>:null}
+  {level==='l3'&&!editing&&unl&&net.topo?<UnlinkedPanel csrf={csrf} items={unlinked} switches={net.topo.switches??[]} canWrite={canWrite} onClose={()=>setUnl(false)} onLinked={t=>{setLinkNote(t);net.reloadTopo()}}/>:null}
   {level==='l3'&&editing?<div className="net-map"><TopologyView csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired} focus={focus} sites={siteOf} scope={{}} initialEdit/></div>:null}
   {level==='l3'&&!editing&&pick&&net.topo?<NodePanel csrf={csrf} place={pick} topo={net.topo} hosts={net.hosts} alarms={net.alarms} onClose={()=>setPick(null)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onPick={setPick}/>:null}
   {level==='sites'?<div className="page-pad"><Panel title="Площадки и сегменты" flush><table className="panel-table"><thead><tr><th>Площадка</th><th>Сегменты</th><th className="num">Хостов</th></tr></thead><tbody>{(sites?.nodes??[]).map(s=><tr key={s.key}><td><b>{s.label||'—'}</b></td><td>{s.children.map(c=>(c.label||'без сегмента')+' · '+fmt(c.count)).join(', ')}</td><td className="num">{fmt(s.count)}</td></tr>)}</tbody></table>{sites&&!sites.nodes.length?<p className="muted pad">Площадок с хостами нет.</p>:null}</Panel></div>:null}

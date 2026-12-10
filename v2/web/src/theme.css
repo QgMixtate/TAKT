@@ -1255,3 +1255,11 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .kv{display:grid;grid-template-columns:110px 1fr;gap:8px 10px;font-size:12.5px;margin:0}
 .mk .kv dt{color:var(--muted)}.mk .kv dd{margin:0;color:var(--text)}
 .mk .net-panel{width:360px}
+/* C58.10 (макет 24): «Без связей» — строки «имя / адрес · причина» и «Связать…», форма коммутатор/порт */
+.mk .lst.unl>div{align-items:center;padding:6px 14px;min-height:44px;box-sizing:border-box}
+.mk .lst.unl>div>span{display:flex;flex-direction:column;min-width:0}
+.mk .lst.unl>div>span>b{color:var(--text);font-weight:500;font-size:12.5px}
+.mk .lst.unl>div>span>small{color:var(--text-2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk .lst.unl .a{color:var(--blue);font-size:12.5px;white-space:nowrap;align-self:flex-start;margin-top:2px}
+.mk .net-panel .card.pad{padding:14px 14px 12px;display:flex;flex-direction:column;gap:8px}
+.mk .net-panel .card.pad h3{margin:0 0 2px;font-size:13px;font-weight:600;padding:0;border:0}

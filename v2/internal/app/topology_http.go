@@ -50,6 +50,32 @@ type TopologyLink struct {
 	SpeedMbps uint64    `json:"speed_mbps,omitempty"`
 	LACP      int       `json:"lacp,omitempty"`
 	Load      *LinkLoad `json:"load,omitempty"`
+	Manual    string    `json:"manual_link_id,omitempty"` // C58.10: связь задана вручную («Связать»)
+}
+
+// TopologyUnlinked — C58.10 (макет 24): узел площадки с данными L2 без связи L2 и причина.
+type TopologyUnlinked struct {
+	Node   string `json:"node"`
+	Label  string `json:"label"`
+	IP     string `json:"ip"`
+	Site   string `json:"site_id"`
+	Asset  string `json:"asset_uid,omitempty"`
+	Reason string `json:"reason"` // no_l2 | port_unknown | ping_only | routed | snmp_down | collector_offline
+}
+
+// TopologySwitch — коммутатор с отчётом L2 и его порты (для «Связать»).
+type TopologySwitch struct {
+	Node   string       `json:"node"`
+	Target string       `json:"target_id"`
+	Label  string       `json:"label"`
+	Site   string       `json:"site_id"`
+	Ports  []SwitchPort `json:"ports"`
+}
+
+type SwitchPort struct {
+	Name  string `json:"name"`
+	Up    bool   `json:"up"`
+	Speed uint64 `json:"speed_mbps"`
 }
 
 type Topology struct {
@@ -59,6 +85,10 @@ type Topology struct {
 	Links     []TopologyLink `json:"links"`
 	Truncated bool           `json:"truncated"`
 	Hosts     int            `json:"hosts_with_network_facts"`
+	// C58.10: «Без связей» и коммутаторы с портами — только площадки с данными L2 (отчёты или цели SNMP)
+	Unlinked          []TopologyUnlinked `json:"unlinked,omitempty"`
+	UnlinkedTruncated bool               `json:"unlinked_truncated,omitempty"`
+	Switches          []TopologySwitch   `json:"switches,omitempty"`
 }
 
 // C30.03: схема строится по всем сетевым фактам тенанта — дорого (стенд нагрузки: p50 24 с при 2 000 хостах и

@@ -1,7 +1,7 @@
 import {Fragment,useMemo,useRef,useState,type ReactNode} from 'react';
-import {api,c58,type Alarm,type RegistryHost,type Segment,type Topology,type TopologyLink,type TopologyNode} from './api';
+import {api,ApiError,c58,type Alarm,type RegistryHost,type Segment,type Topology,type TopologyLink,type TopologyNode,type TopologySwitch,type TopologyUnlinked,type UnlinkedReason} from './api';
 import {useLoad} from './ui';
-import {n as fmt,plural,since} from './mk';
+import {Drop,n as fmt,plural,since} from './mk';
 
 // C58.09 — «Схема сети» (L3) точно по итоговому макету 12 (decisions/final-mockups/12-shema-seti.png): ярусы
 // Интернет → шлюз → ядро → доступ → подсети (с числом хостов), точка состояния у узла, переключатель «Схема · Загрузка»:
@@ -49,7 +49,7 @@ function elbow(a:Pt,b:Pt,ya:number,yb:number,yMid:number):{d:string;mid:Pt;verti
  return {d:`M${a.x} ${ya}L${a.x} ${yMid-r}Q${a.x} ${yMid} ${a.x+dir*r} ${yMid}L${b.x-dir*r} ${yMid}Q${b.x} ${yMid} ${b.x} ${yMid+r}L${b.x} ${yb}`,mid:{x:(a.x+b.x)/2,y:yMid},vertical:false};
 }
 
-export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onSelect,selected}:{topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];site:string;siteName:string;collector:string;q:string;onSelect:(p:Place|null,host?:TopologyNode)=>void;selected:string}){
+export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onSelect,selected,unlinked=0,onUnlinked}:{topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];site:string;siteName:string;collector:string;q:string;onSelect:(p:Place|null,host?:TopologyNode)=>void;selected:string;unlinked?:number;onUnlinked?:()=>void}){
  const [load,setLoad]=useState(true),[tip,setTip]=useState<{x:number;y:number;text:ReactNode}|null>(null);
  const box=useRef<HTMLDivElement>(null);
  const model=useMemo(()=>build(topo,hosts,alarms,segments,site),[topo,hosts,alarms,segments,site]);
@@ -65,6 +65,8 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
   <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
    <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · коллектор '+collector:''}</text>
+   {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
+    <rect width={Math.max(110,74+String(unlinked).length*7)} height="24" rx="12" fill="#FBF3DC"/><text x={Math.max(110,74+String(unlinked).length*7)/2} y="16" textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:'#86600A'}}>Без связей · {fmt(unlinked)}</text></g>:null}
    <g transform={`translate(${W-260},14)`} role="radiogroup" aria-label="Вид схемы">
     <rect width="150" height="26" rx="6" fill="#fff" stroke="#E3E7EE"/>
     {(['Схема','Загрузка'] as const).map((t,i)=>{const on=(i===1)===load;return <g key={t} role="radio" aria-checked={on} style={{cursor:'pointer'}} onClick={()=>setLoad(i===1)}>
@@ -184,14 +186,14 @@ export function pathTo(topo:Topology,target:string):string[]{
 }
 
 export function useNetData(onExpired:()=>void){
- const [topo,topoErr]=useLoad<Topology>(()=>api.topology(),[],onExpired);
+ const [topo,topoErr,reloadTopo]=useLoad<Topology>(()=>api.topology(),[],onExpired);
  const [reg]=useLoad<RegistryHost[]>(async()=>{const out:RegistryHost[]=[];for(let off=0;off<5000;off+=500){const p=await api.hosts({limit:500,offset:off});out.push(...p.items);if(p.items.length<500)break}return out},[],onExpired);
  const [al]=useLoad(()=>api.alarms({state:'open',limit:500}),[],onExpired);
  const [segs]=useLoad(()=>c58.segments({state:'active'}),[],onExpired);
  const [cols]=useLoad(()=>c58.collectors(),[],onExpired);
  const hosts=useMemo(()=>new Map((reg??[]).map(h=>[h.asset_uid,h])),[reg]);
  const alarms=useMemo(()=>{const m=new Map<string,Alarm>();for(const a of al?.items??[]){const x=m.get(a.asset_uid);if(!x||a.severity==='crit'&&x.severity!=='crit')m.set(a.asset_uid,a)}return m},[al]);
- return {topo,topoErr,hosts,alarms,segments:segs?.items??[],collectors:cols?.items??[]};
+ return {topo,topoErr,reloadTopo,hosts,alarms,segments:segs?.items??[],collectors:cols?.items??[]};
 }
 
 export {Fragment};
@@ -240,5 +242,32 @@ export function NodePanel({csrf,place,topo,hosts,alarms,onClose,onOpenAsset,onOp
   {note?<div className="note" role="status">{note}</div>:null}
   <div className="toolbar">{asset?<button className="btn s p" onClick={()=>onOpenAsset(asset)}>Показать в «Хостах»</button>:<button className="btn s p" onClick={onOpenHosts}>Показать в «Хостах»</button>}
    {ip&&/^\d+\.\d+\.\d+\.\d+$/.test(ip)?<button className="btn s" onClick={()=>void c58.scan(csrf,ip).then(x=>setNote('Сканирование поставлено: '+x.network_name)).catch(e=>setNote(e instanceof Error?e.message:'Адрес вне сегментов'))}>Сканировать</button>:null}</div>
+ </div>;
+}
+
+// C58.10 (макет 24): «Без связей · N» — узлы площадки без связи L2 с причиной; «Связать…» — коммутатор и порт вручную.
+const reasonText:Record<UnlinkedReason,string>={no_l2:'нет LLDP и MAC в таблицах',port_unknown:'порт не найден',ping_only:'только ответ на ping',routed:'за маршрутизатором',snmp_down:'SNMP не отвечает',collector_offline:'коллектор не на связи'};
+export function UnlinkedPanel({csrf,items,switches,canWrite,onClose,onLinked}:{csrf:string;items:TopologyUnlinked[];switches:TopologySwitch[];canWrite:boolean;onClose:()=>void;onLinked:(note:string)=>void}){
+ const [all,setAll]=useState(false),[cur,setCur]=useState<TopologyUnlinked|null>(null),[sw,setSw]=useState(''),[port,setPort]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+ const shown=all?items:items.slice(0,6);
+ const own=(u:TopologyUnlinked)=>{const x=switches.filter(s=>s.site_id===u.site_id);return x.length?x:switches};
+ const pickPort=(s?:TopologySwitch)=>(s?.ports.find(p=>!p.up)??s?.ports[0])?.name??'';
+ function start(u:TopologyUnlinked){const list=own(u),s=list.find(x=>x.ports.some(p=>!p.up))??list[0];setCur(u);setSw(s?.target_id??'');setPort(pickPort(s));setErr('')}
+ const curSw=switches.find(s=>s.target_id===sw);
+ async function link(){if(!cur||!sw||!port)return;setBusy(true);setErr('');
+  try{await api.setL2Link(csrf,{...(cur.asset_uid?{asset_uid:cur.asset_uid}:{ip:cur.ip}),target_id:sw,port});onLinked(cur.label+' связан: '+(curSw?.label??'')+' · '+port);setCur(null)}
+  catch(e){setErr(e instanceof ApiError&&e.status===422?'Порт не найден в отчёте коммутатора':'Не удалось связать')}finally{setBusy(false)}}
+ return <div className="side-r slide net-panel" role="complementary" aria-label="Без связей" style={{width:360}}>
+  <button className="drawer-x" aria-label="Закрыть" onClick={onClose}>×</button>
+  <div style={{display:'flex',alignItems:'center',gap:8,paddingRight:36}}><h2 style={{fontFamily:'Manrope',fontSize:15,margin:0,flex:1}}>Без связей · {fmt(items.length)}</h2><span className="tag y">схема неполная</span></div>
+  <div className="card"><div className="lst unl">{shown.map(u=><div key={u.node}><span><b>{u.label}</b><small>{u.ip} · {reasonText[u.reason]}</small></span>
+   {canWrite&&switches.length?<button className="a" aria-label={'Связать '+u.label} onClick={()=>start(u)}>Связать…</button>:null}</div>)}
+   {!all&&items.length>6?<div><button className="a" style={{color:'var(--text-2)'}} onClick={()=>setAll(true)}>ещё {fmt(items.length-6)}</button></div>:null}
+   {!items.length?<div className="muted">Все узлы площадки связаны</div>:null}</div></div>
+  {cur?<div className="card pad" role="form" aria-label={'Связать '+cur.label}><h3>Связать {cur.label}</h3>
+   <Drop block variant="inp" aria="Коммутатор" label={'Коммутатор: '+(curSw?.label??'—')} value={sw} options={own(cur).map(s=>[s.target_id,s.label] as [string,string])} onChange={v=>{setSw(v);setPort(pickPort(switches.find(s=>s.target_id===v)))}}/>
+   <Drop block variant="inp" aria="Порт" label={'Порт: '+(port||'—')} value={port} options={(curSw?.ports??[]).map(p=>[p.name,p.name+(p.up?'':' · свободен')] as [string,string])} onChange={setPort}/>
+   {err?<div className="err" role="alert">{err}</div>:null}
+   <div className="toolbar" style={{justifyContent:'flex-end'}}><button className="btn s" onClick={()=>setCur(null)}>Отмена</button><button className="btn s p" disabled={busy||!sw||!port} onClick={()=>void link()}>Связать</button></div></div>:null}
  </div>;
 }
