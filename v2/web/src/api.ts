@@ -430,6 +430,10 @@ export type DeviceQuery={group?:string;site?:string;collector?:string;network?:s
 export type ScanResult={run_id:string;network_id:string;network_name:string;collector_id:string;cidr:string;range_from:string;range_to:string;addresses:number;state:'queued'};
 export type SiteSchedule={site_id:string;site_name:string;schedule_minutes:number|null;at_minute:number|null;active:boolean;segments:number;changed_by:string|null;changed_at:string|null;last_run_at:string|null;revision:string};
 export type RunRow=DiscoveryRun&{network_name:string;cidr:string;site_id:string;site_name:string;collector_id:string;range_from:string|null;range_to:string|null};
+export type CertAddress={ip:string;port:number;ptr_name:string|null;asset_uid:string|null;systems:string[];site_name:string;last_seen:string};
+export type Certificate=CertAddress&{sha256:string;subject:string;names:string[];issuer:string;self_signed:boolean;not_before:string;not_after:string;key:string;sig_hash:string;first_seen:string;collector_name:string;addresses:number};
+export type CertCounters={all:number;expired:number;expiring:number;self_signed:number;no_system:number};
+export type CertQuery={view?:string;q?:string;until?:string;site?:string;issuer?:string;port?:number;sort?:string;order?:'asc'|'desc';offset?:number;limit?:number};
 export type Install={install_id:string;collector_id:string;network_id:string;network_name:string;site_id:string;site_name:string;ip:string;kind:'ssh'|'winrm';port:number;credential_id:string;credential_name:string;state:'queued'|'running'|'done'|'failed'|'cancelled';step:string|null;problem:string|null;agent_source_id:string|null;requested_by:string;requested_at:string;finished_at:string|null};
 const qs=(o:Record<string,string|number|undefined|null>)=>{const q=new URLSearchParams();for(const [k,v] of Object.entries(o))if(v!==undefined&&v!==null&&v!=='')q.set(k,String(v));const s=q.toString();return s?'?'+s:''};
 const send=(csrf:string,method:string,body:unknown):RequestInit=>({method,body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}});
@@ -454,5 +458,7 @@ export const c58={
  setSiteSchedule:(csrf:string,site:string,revision:string,minutes:number|null,at?:number|null)=>call<SiteSchedule>('/api/v1/discovery/site-schedules/'+encodeURIComponent(site),'SiteSchedule',send(csrf,'PUT',{revision,schedule_minutes:minutes,...(at!=null&&minutes?{at_minute:at}:{})})),
  runs:(q:{site?:string;collector?:string;state?:string;limit?:number}={})=>call<{items:RunRow[];total:number}>('/api/v1/discovery/runs'+qs({...q,limit:q.limit??20}),'RunPage'),
  setCredentialScope:(csrf:string,id:string,revision:string,scope:CredentialScope)=>call<CollectCredential>('/api/v1/discovery/credentials/'+encodeURIComponent(id)+'/scope','CollectCredential',send(csrf,'PUT',{revision,...scope})),
+ certificates:(q:CertQuery)=>call<{items:Certificate[];total:number;counters:CertCounters}>('/api/v1/discovery/certificates'+qs({...q,limit:q.limit??100}),'CertificatePage'),
+ certificate:(sha:string)=>call<Certificate&{where:CertAddress[]}>('/api/v1/discovery/certificates/'+encodeURIComponent(sha),'CertificateDetail'),
  installs:(q:{site?:string;state?:string;limit?:number}={})=>call<{items:Install[];total:number}>('/api/v1/discovery/installs'+qs({...q,limit:q.limit??50}),'InstallPage'),
 };

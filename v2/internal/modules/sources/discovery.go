@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
@@ -32,7 +33,7 @@ const (
 // ptrName — имя по обратному DNS в том виде, в каком его присылает collector (discovery.CleanPTR).
 var ptrName = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))*$`)
 
-var DiscoveryPorts = []int{22, 80, 135, 161, 443, 445, 3389, 5985, 5986}
+var DiscoveryPorts = []int{22, 80, 135, 161, 443, 445, 636, 3389, 5985, 5986, 8443} // C58.08: +636, 8443 (сертификаты TLS)
 
 type DiscoveryNetwork struct {
 	ID        string        `json:"network_id"`
@@ -127,11 +128,49 @@ type DiscoveryJob struct {
 
 // FoundHost — узел из результата collector.
 type FoundHost struct {
-	IP    string  `json:"ip"`
-	MAC   *string `json:"mac,omitempty"`
-	Ports []int   `json:"ports"`
-	ICMP  bool    `json:"icmp"`
-	PTR   string  `json:"ptr,omitempty"` // C57.03: имя по обратному DNS
+	IP    string    `json:"ip"`
+	MAC   *string   `json:"mac,omitempty"`
+	Ports []int     `json:"ports"`
+	ICMP  bool      `json:"icmp"`
+	PTR   string    `json:"ptr,omitempty"` // C57.03: имя по обратному DNS
+	TLS   []TLSCert `json:"tls,omitempty"` // C58.08: сертификаты открытых TLS-портов
+}
+
+// TLSPorts — порты, на которых collector читает сертификат (C58.08).
+var TLSPorts = []int{443, 636, 5986, 8443}
+
+// TLSCert — сертификат сервера на порту найденного узла (как internal/discovery.TLSCert collector).
+type TLSCert struct {
+	Port       int       `json:"port"`
+	SHA256     string    `json:"sha256"`
+	Subject    string    `json:"subject"`
+	Names      []string  `json:"names"`
+	Issuer     string    `json:"issuer"`
+	NotBefore  time.Time `json:"not_before"`
+	NotAfter   time.Time `json:"not_after"`
+	Key        string    `json:"key"`
+	SigHash    string    `json:"sig_hash"`
+	SelfSigned bool      `json:"self_signed"`
+}
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func certText(s string, max int) bool {
+	return len(s) <= max && utf8.ValidString(s) && !strings.ContainsAny(s, "\x00\r\n\t")
+}
+
+// validCert — сертификат открытого TLS-порта узла по правилам контракта; иначе не хранится (узел — хранится).
+func validCert(c TLSCert, ports []int) bool {
+	if !slices.Contains(TLSPorts, c.Port) || !slices.Contains(ports, c.Port) || !sha256Hex.MatchString(c.SHA256) || !certText(c.Subject, 256) || !certText(c.Issuer, 256) ||
+		len(c.Names) > 32 || c.Key == "" || !certText(c.Key, 32) || c.SigHash == "" || !certText(c.SigHash, 32) || c.NotBefore.IsZero() || c.NotAfter.IsZero() {
+		return false
+	}
+	for _, n := range c.Names {
+		if n == "" || !certText(n, 253) {
+			return false
+		}
+	}
+	return true
 }
 
 func validProbes(p []string) bool {
@@ -574,6 +613,25 @@ RETURNING (xmax=0),COALESCE((SELECT state FROM prev),'')='missing'`, tenant, net
 		}
 		if e != nil {
 			return out, e
+		}
+		// C58.08: сертификаты TLS-портов; другой отпечаток на том же адресе:порте — «впервые» заново
+		seen := map[int]bool{}
+		for _, c := range h.TLS {
+			if seen[c.Port] || !validCert(c, h.Ports) {
+				continue
+			}
+			seen[c.Port] = true
+			if c.Names == nil {
+				c.Names = []string{}
+			}
+			if _, e = tx.Exec(ctx, `INSERT INTO sources.discovery_certificates(tenant_id,network_id,ip,port,sha256,subject,names,issuer,not_before,not_after,key_alg,sig_hash,self_signed,first_seen,last_seen,last_run_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15)
+ON CONFLICT (tenant_id,network_id,ip,port) DO UPDATE SET sha256=EXCLUDED.sha256,subject=EXCLUDED.subject,names=EXCLUDED.names,issuer=EXCLUDED.issuer,not_before=EXCLUDED.not_before,
+ not_after=EXCLUDED.not_after,key_alg=EXCLUDED.key_alg,sig_hash=EXCLUDED.sig_hash,self_signed=EXCLUDED.self_signed,last_seen=EXCLUDED.last_seen,last_run_id=EXCLUDED.last_run_id,
+ first_seen=CASE WHEN sources.discovery_certificates.sha256=EXCLUDED.sha256 THEN sources.discovery_certificates.first_seen ELSE EXCLUDED.first_seen END`,
+				tenant, network, ip, c.Port, c.SHA256, c.Subject, c.Names, c.Issuer, c.NotBefore, c.NotAfter, c.Key, c.SigHash, c.SelfSigned, now, run); e != nil {
+				return out, e
+			}
 		}
 	}
 	out.Found = len(clean)

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,6 +48,8 @@ type foundHost struct {
 	Ports []int   `json:"ports"`
 	ICMP  bool    `json:"icmp"`
 	PTR   string  `json:"ptr,omitempty"` // C57.03: имя по обратному DNS (PTR), пусто — нет записи
+	// C58.08: сертификаты открытых TLS-портов (443, 636, 5986, 8443)
+	TLS []discovery.TLSCert `json:"tls,omitempty"`
 }
 
 type discoveryResult struct {
@@ -68,6 +71,9 @@ var arpTable = func() (string, error) {
 	b, e := os.ReadFile("/proc/net/arp")
 	return string(b), e
 }
+
+// grabCerts — чтение сертификатов TLS (C58.08); подменяется в тестах.
+var grabCerts = discovery.GrabCerts
 
 // reverseLookup — PTR-запрос к системному резолверу collector; подменяется в тестах.
 var reverseLookup discovery.LookupAddr = net.DefaultResolver.LookupAddr
@@ -164,11 +170,26 @@ func runDiscovery(ctx context.Context, job discoveryJob) (addresses int, hosts [
 		found = append(found, ip)
 	}
 	names := discovery.ReverseNames(ctx, reverseLookup, found, 16, 2*time.Second, time.Minute)
+	var tlsTargets []discovery.TLSTarget
 	for ip, f := range byIP {
 		f.PTR = names[ip]
 		f.Ports = append(f.Ports, ports[ip]...)
 		sort.Ints(f.Ports)
 		f.ICMP = icmpSeen[ip]
+		for _, p := range f.Ports {
+			if slices.Contains(discovery.TLSPorts, p) {
+				tlsTargets = append(tlsTargets, discovery.TLSTarget{IP: ip, Port: p, SNI: f.PTR})
+			}
+		}
+	}
+	certs := grabCerts(ctx, tlsTargets, 8, 3*time.Second)
+	for ip, f := range byIP {
+		for _, t := range tlsTargets {
+			if c, ok := certs[t]; ok && t.IP == ip {
+				f.TLS = append(f.TLS, c)
+			}
+		}
+		sort.Slice(f.TLS, func(i, j int) bool { return f.TLS[i].Port < f.TLS[j].Port })
 		hosts = append(hosts, *f)
 	}
 	sort.Slice(hosts, func(i, j int) bool {

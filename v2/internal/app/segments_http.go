@@ -321,6 +321,50 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 				return map[string]any{"items": items, "total": total}, e
 			})
 		})},
+		// C58.08 (макет 32): сертификаты TLS, прочитанные collector при обнаружении
+		"GET /api/v1/discovery/certificates": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			v, ok := queryOnly(w, req, "view", "q", "until", "site", "issuer", "port", "sort", "order", "offset", "limit")
+			if !ok {
+				return
+			}
+			offset, limit, ok := offsetLimit(w, v)
+			if !ok {
+				return
+			}
+			desc, ok2 := orderParam(v)
+			q := sources.CertQuery{View: v.Get("view"), Q: v.Get("q"), Site: v.Get("site"), Issuer: v.Get("issuer"), Sort: v.Get("sort"), Desc: desc, Offset: offset, Limit: limit}
+			if p := v.Get("port"); p != "" {
+				n, e := strconv.Atoi(p)
+				if e != nil || n < 1 {
+					ok2 = false
+				}
+				q.Port = n
+			}
+			if u := v.Get("until"); u != "" {
+				t, e := time.Parse("2006-01-02", u)
+				if e != nil {
+					ok2 = false
+				}
+				t = t.Add(24*time.Hour - time.Second)
+				q.Until = &t
+			}
+			if !ok2 || !sources.ValidCertQuery(q) {
+				access.APIError(w, 400, "INVALID_QUERY")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:read", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				items, total, counters, e := src51.Certificates(ctx, tx, id.TenantID, q)
+				return map[string]any{"items": items, "total": total, "counters": counters}, e
+			})
+		})},
+		"GET /api/v1/discovery/certificates/{sha256}": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if _, ok := queryOnly(w, req); !ok {
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:read", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				return src51.Certificate(ctx, tx, id.TenantID, req.PathValue("sha256"))
+			})
+		})},
 		"POST /api/v1/discovery/devices/ignore": {"jobs:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			r.deviceAction(w, req, "jobs:write", "discovery.devices_ignored", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
 				return src51.IgnoreDevices(ctx, tx, id.TenantID, id.UserID, b.Items, true, b.Reason)

@@ -1979,6 +1979,346 @@
    ],
    "additionalProperties": false,
    "description": "GET /api/v1/collectors (sources:read): site, q (имя или адрес), online (true|false — контакт не старше 5 мин), sort (name|site|last_contact|new_hosts|segments), order, offset, limit"
+  },
+  "CertAddress": {
+   "type": "object",
+   "properties": {
+    "ip": {
+     "type": "string"
+    },
+    "port": {
+     "type": "integer"
+    },
+    "ptr_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "systems": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "last_seen": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "ip",
+    "port",
+    "ptr_name",
+    "asset_uid",
+    "systems",
+    "site_name",
+    "last_seen"
+   ],
+   "additionalProperties": false
+  },
+  "Certificate": {
+   "type": "object",
+   "properties": {
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "subject": {
+     "type": "string"
+    },
+    "names": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "issuer": {
+     "type": "string"
+    },
+    "self_signed": {
+     "type": "boolean"
+    },
+    "not_before": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "not_after": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "key": {
+     "type": "string"
+    },
+    "sig_hash": {
+     "type": "string"
+    },
+    "first_seen": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "collector_name": {
+     "type": "string"
+    },
+    "addresses": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "ip": {
+     "type": "string"
+    },
+    "port": {
+     "type": "integer"
+    },
+    "ptr_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "systems": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "last_seen": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "sha256",
+    "subject",
+    "names",
+    "issuer",
+    "self_signed",
+    "not_before",
+    "not_after",
+    "key",
+    "sig_hash",
+    "first_seen",
+    "collector_name",
+    "addresses",
+    "ip",
+    "port",
+    "ptr_name",
+    "asset_uid",
+    "systems",
+    "site_name",
+    "last_seen"
+   ],
+   "additionalProperties": false
+  },
+  "CertificatePage": {
+   "description": "GET /api/v1/discovery/certificates (sources:read): view (all|expired|expiring — истекают за 30 дн|self_signed|no_system — ни один адрес не в системе), q (часть имени, адреса или издателя), until (YYYY-MM-DD — действует до этой даты включительно), site (uuid — есть адрес на площадке), issuer, port, sort (name|not_after|address|system|issuer), order, offset, limit (1..500). Строка — сертификат (отпечаток) с основным адресом (последним увиденным); counters — для полосы, без учёта фильтров.",
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Certificate"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "counters": {
+     "type": "object",
+     "properties": {
+      "all": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "expired": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "expiring": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "self_signed": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_system": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "all",
+      "expired",
+      "expiring",
+      "self_signed",
+      "no_system"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "items",
+    "total",
+    "counters"
+   ],
+   "additionalProperties": false
+  },
+  "CertificateDetail": {
+   "description": "GET /api/v1/discovery/certificates/{sha256}: сертификат, основной адрес и «Где ещё» — остальные адреса с тем же отпечатком",
+   "type": "object",
+   "properties": {
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "subject": {
+     "type": "string"
+    },
+    "names": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "issuer": {
+     "type": "string"
+    },
+    "self_signed": {
+     "type": "boolean"
+    },
+    "not_before": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "not_after": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "key": {
+     "type": "string"
+    },
+    "sig_hash": {
+     "type": "string"
+    },
+    "first_seen": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "collector_name": {
+     "type": "string"
+    },
+    "addresses": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "ip": {
+     "type": "string"
+    },
+    "port": {
+     "type": "integer"
+    },
+    "ptr_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "systems": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "last_seen": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "where": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CertAddress"
+     }
+    }
+   },
+   "required": [
+    "sha256",
+    "subject",
+    "names",
+    "issuer",
+    "self_signed",
+    "not_before",
+    "not_after",
+    "key",
+    "sig_hash",
+    "first_seen",
+    "collector_name",
+    "addresses",
+    "ip",
+    "port",
+    "ptr_name",
+    "asset_uid",
+    "systems",
+    "site_name",
+    "last_seen",
+    "where"
+   ],
+   "additionalProperties": false
   }
  }
 }

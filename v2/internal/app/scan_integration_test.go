@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -327,5 +328,46 @@ func TestC58ScanNowScanAllSiteSchedule(t *testing.T) {
 		if c.ID == a.source && (c.LastDoneAt == nil || c.LastDoneSecond == nil) {
 			t.Fatalf("last finished discovery of collector a %+v", c)
 		}
+	}
+	// C58.08: сертификаты TLS из результата обнаружения — список по отпечатку, «Где ещё», счётчики, фильтры
+	cert := func(port int, sha, subject string, days int, self bool) sources.TLSCert {
+		return sources.TLSCert{Port: port, SHA256: strings.Repeat(sha, 64), Subject: subject, Names: []string{subject}, Issuer: "Корпоративный УЦ", NotBefore: time.Now().Add(-24 * time.Hour).UTC().Truncate(time.Second),
+			NotAfter: time.Now().Add(time.Duration(days) * 24 * time.Hour).UTC().Truncate(time.Second), Key: "RSA 2048", SigHash: "SHA-256", SelfSigned: self}
+	}
+	exec("UPDATE sources.discovery_runs SET state='done',finished_at=now() WHERE tenant_id=$1 AND state IN ('queued','running')", tenant)
+	_ = json.Unmarshal(op("POST", "/api/v1/discovery/scan", `{"target":"10.170.108.40-60"}`, 202, "ScanResult"), &scan)
+	if job, e = machine.DiscoveryJob(ctx, a.fp); e != nil || job == nil || !slices.Contains(job.Ports, 8443) {
+		t.Fatalf("cert scan job %+v %v", job, e)
+	}
+	submit(a, job.Run, []sources.FoundHost{
+		{IP: "10.170.108.41", Ports: []int{443, 8443}, TLS: []sources.TLSCert{cert(443, "a", "crm.corp.local", 12, false), cert(8443, "b", "api.corp.local", 400, true)}},
+		{IP: "10.170.108.42", Ports: []int{443}, TLS: []sources.TLSCert{cert(443, "a", "crm.corp.local", 12, false), cert(636, "c", "bad-port", 5, false)}},
+		{IP: "10.170.108.43", Ports: []int{443}, TLS: []sources.TLSCert{cert(443, "d", "old.corp.local", -3, false)}},
+	}, 21)
+	var certs struct {
+		Items    []sources.Certificate `json:"items"`
+		Total    int                   `json:"total"`
+		Counters sources.CertCounters  `json:"counters"`
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/discovery/certificates", "", 200, "CertificatePage"), &certs)
+	if certs.Total != 3 || certs.Counters != (sources.CertCounters{All: 3, Expired: 1, Expiring: 1, SelfSigned: 1, NoSystem: 3}) || certs.Items[0].Subject != "old.corp.local" {
+		t.Fatalf("certificates %+v", certs)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/discovery/certificates?view=expiring&q=crm", "", 200, "CertificatePage"), &certs)
+	if certs.Total != 1 || certs.Items[0].Addresses != 2 || certs.Items[0].Collector == "" {
+		t.Fatalf("expiring crm %+v", certs)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/discovery/certificates?view=self_signed&port=8443&until="+time.Now().AddDate(2, 0, 0).Format("2006-01-02"), "", 200, "CertificatePage"), &certs)
+	if certs.Total != 1 || certs.Items[0].Port != 8443 {
+		t.Fatalf("self-signed 8443 %+v", certs)
+	}
+	var detail sources.CertificateDetail
+	_ = json.Unmarshal(view("GET", "/api/v1/discovery/certificates/"+strings.Repeat("a", 64), "", 200, "CertificateDetail"), &detail)
+	if detail.Subject != "crm.corp.local" || len(detail.Where) != 1 || detail.Addresses != 2 {
+		t.Fatalf("certificate detail %+v", detail)
+	}
+	view("GET", "/api/v1/discovery/certificates/"+strings.Repeat("e", 64), "", 404, "")
+	for _, bad := range []string{"view=x", "sort=x", "until=tomorrow", "port=0"} {
+		view("GET", "/api/v1/discovery/certificates?"+bad, "", 400, "")
 	}
 }

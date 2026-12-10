@@ -26,7 +26,7 @@ const firstAddr=(t:string)=>{const m=t.trim().match(/^(\d+\.\d+\.\d+\.\d+)/);ret
 const utcAt=(at:number)=>{const d=new Date();d.setUTCHours(Math.floor(at/60),at%60,0,0);return d.toISOString()};
 const ALL_LIMIT=5000;
 
-export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void}){
+export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpenSites}:{csrf:string;isAdmin:boolean;canRun:boolean;head?:React.ReactNode;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void}){
  const [saved,setSaved]=useState<View[]>(loadSaved);
  const [view,setView]=useState('new'),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[group,setGroup]=useState('network');
  const [site,setSite]=useState(''),[kind,setKind]=useState<DeviceKind|''>(''),[since7,setSince]=useState(''),[port,setPort]=useState(''),[network,setNetwork]=useState('');
@@ -69,7 +69,7 @@ export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSite
  const toggle=(d:Device,on:boolean)=>{const base=allSel?pageRefs():sel;setAllSel(false);setSel(on?[...base.filter(x=>key(x)!==key(d)),{network_id:d.network_id,ip:d.ip}]:base.filter(x=>key(x)!==key(d)))};
  const shown=offset+items.length;
  return <div className="mk">
-  <div className="ttl"><h1>Обнаружение <small>{all?n(all.total):''}</small></h1></div>
+  {head??<div className="ttl"><h1>Обнаружение <small>{all?n(all.total):''}</small></h1></div>}
   <div className="kpis" role="toolbar" aria-label="Сводка обнаружения">
    <button className={'kpi'+(view==='all'?' on':'')} onClick={()=>{setView('all');setOffset(0)}}><b>{all?n(all.total):'…'}</b>обнаружено</button>
    <button className={'kpi m'+(view==='new'?' on':'')} onClick={()=>{setView('new');setOffset(0)}}><b>{fresh?n(fresh.total):'…'}</b>не в учёте</button>

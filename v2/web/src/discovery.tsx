@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Panel,Split} from './ui';
 import {DevicesTab} from './devices';
+import {CertificatesTab} from './certs';
 import {c58,type CredentialScope} from './api';
 import {api,ApiError,errorMessage,type CollectCredential,type CollectKind,type CollectSecret,type DiscoveryHost,type DiscoveryHostEvent,type DiscoveryNetwork,type DiscoveryNetworkPage,type DiscoveryProbe,type DiscoveryRun,type RemoteTarget,type Source,type WinRMTrust} from './api';
 
@@ -21,7 +22,15 @@ const schedName=(m:number|null)=>!m?'вручную':m%1440===0?(m===1440?'ра�
 // C58.07 (итоговый макет 14, решение пользователя 09.12): «Обнаружение» — только экран обнаруженных устройств;
 // сегменты — в «Площадках», «Цели сбора» и «Учётки сбора» — вкладками в «Источниках» (ниже экспортируются туда).
 export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void}){
- return <DevicesTab csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset} onOpenSites={onOpenSites}/>;
+ // C58.08 (макет 32): вкладки «Устройства · Сертификаты» под заголовком «Обнаружение N»
+ const [tab,setTab]=useState<'devices'|'certs'>('devices'),[total,setTotal]=useState<number|null>(null);
+ useEffect(()=>{c58.devices({limit:1}).then(p=>setTotal(p.total)).catch(()=>{})},[tab]);
+ const head=<div className="hdr" style={{paddingBottom:0}}>
+  <h1>Обнаружение <span className="muted" style={{fontSize:13,fontFamily:'Inter',fontWeight:400}}>{total==null?'':total.toLocaleString('ru-RU')}</span></h1>
+  <div className="tabs" role="tablist" aria-label="Разделы обнаружения" style={{borderBottom:'1px solid var(--line)'}}>{([['devices','Устройства'],['certs','Сертификаты']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
+ </div>;
+ return tab==='devices'?<DevicesTab head={head} csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset} onOpenSites={onOpenSites}/>
+  :<CertificatesTab head={head} csrf={csrf} canWrite={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset}/>;
 }
 
 function Drawer({title,eyebrow,onClose,children}:{title:string;eyebrow:string;onClose:()=>void;children:ReactNode}){

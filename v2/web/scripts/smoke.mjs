@@ -108,6 +108,8 @@ try{
  // C58.07 (итоговые макеты 13–14): «Обнаружение» — сводка, «Коллекторы и сегменты» выезжает и закрывается по Esc
  await page.getByRole('button',{name:/Обнаружение/}).click();await expect(page.getByRole('heading',{name:'Обнаружение.'})).toBeVisible();
  await expect(page.getByRole('toolbar',{name:'Сводка обнаружения'})).toContainText('обнаружено');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);await page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/коллектор/}).click();await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);
+ // C58.08 (макет 32): вкладка «Сертификаты» — полоса счётчиков и таблица; назад к «Устройствам»
+ await page.getByRole('tab',{name:'Сертификаты'}).click();await expect(page.getByRole('toolbar',{name:'Сводка сертификатов'})).toContainText('сертификатов');await expect(page.getByRole('columnheader',{name:/Действует до/})).toBeVisible();await page.getByRole('tab',{name:'Устройства'}).click();
  // C51 в «Площадках»: сегмент вручную (шире /22 — ошибка в окне), обнаружение по «Сканировать» у коллектора, результат настоящего collector
  await page.getByRole('button',{name:/^Площадки/}).click();await expect(page.locator('.sites-col tbody tr').first()).toBeVisible();
  await page.getByRole('button',{name:'+ Сегмент вручную'}).click();let drawer=page.getByRole('dialog',{name:'Новый сегмент'});

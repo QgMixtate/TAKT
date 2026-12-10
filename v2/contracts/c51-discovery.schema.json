@@ -602,6 +602,13 @@
      "maxLength": 253,
      "pattern": "^[a-z0-9_]([a-z0-9_-]{0,62})(\\.[a-z0-9_]([a-z0-9_-]{0,62}))*$",
      "description": "C57.03: имя по обратному DNS (PTR), строчными, без завершающей точки; нет записи — поля нет"
+    },
+    "tls": {
+     "type": "array",
+     "maxItems": 4,
+     "items": {
+      "$ref": "#/$defs/TLSCert"
+     }
     }
    },
    "required": [
@@ -1161,6 +1168,78 @@
    ],
    "additionalProperties": false,
    "description": "C58.04: область учётки — all (любой collector) или перечисленные collector и сегменты; для purpose=install all запрещено. PUT /api/v1/discovery/credentials/{id}/scope {revision, all, collector_ids, network_ids} (sources:admin)"
+  },
+  "TLSCert": {
+   "type": "object",
+   "properties": {
+    "port": {
+     "enum": [
+      443,
+      636,
+      5986,
+      8443
+     ]
+    },
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "subject": {
+     "type": "string",
+     "maxLength": 256,
+     "pattern": "^[^\\x00\\r\\n\\t]*$"
+    },
+    "names": {
+     "type": "array",
+     "maxItems": 32,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[^\\x00\\r\\n\\t]+$"
+     }
+    },
+    "issuer": {
+     "type": "string",
+     "maxLength": 256,
+     "pattern": "^[^\\x00\\r\\n\\t]*$"
+    },
+    "not_before": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "not_after": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 32
+    },
+    "sig_hash": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 32
+    },
+    "self_signed": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "port",
+    "sha256",
+    "subject",
+    "names",
+    "issuer",
+    "not_before",
+    "not_after",
+    "key",
+    "sig_hash",
+    "self_signed"
+   ],
+   "additionalProperties": false,
+   "description": "C58.08: сертификат сервера на открытом TLS-порту узла (рукопожатие без проверки цепочки); не по правилам — центр не хранит"
   }
  }
 }
