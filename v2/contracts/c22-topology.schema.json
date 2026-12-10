@@ -46,7 +46,16 @@
           "required": ["source", "detail"],
           "additionalProperties": false
         }},
-        "conflicts": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 300}}
+        "conflicts": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 300}},
+        "port_a": {"type": "string", "maxLength": 64},
+        "port_b": {"type": "string", "maxLength": 64},
+        "speed_mbps": {"type": "integer", "minimum": 0},
+        "lacp": {"type": "integer", "minimum": 2, "description": "C58.09: каналов в агрегате LACP"},
+        "load": {"type": "object", "description": "C58.09: загрузка по счётчикам порта двух последних отчётов L2: доли скорости A→B и B→A, pct — наибольшая",
+          "properties": {"ab_pct": {"type": "number", "minimum": 0, "maximum": 100}, "ba_pct": {"type": "number", "minimum": 0, "maximum": 100},
+            "ab_bps": {"type": "number", "minimum": 0}, "ba_bps": {"type": "number", "minimum": 0}, "pct": {"type": "number", "minimum": 0, "maximum": 100},
+            "window_seconds": {"type": "integer", "minimum": 0}, "at": {"type": "string", "format": "date-time"}},
+          "required": ["ab_pct", "ba_pct", "ab_bps", "ba_bps", "pct", "window_seconds", "at"], "additionalProperties": false}
       },
       "required": ["a", "b", "layer", "confidence", "evidence"],
       "additionalProperties": false

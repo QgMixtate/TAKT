@@ -99,3 +99,65 @@ func counterIndexes(r contracts.L2Report) []int32 {
 	}
 	return out
 }
+
+// PortLoad — загрузка порта по разнице счётчиков двух последних отчётов (бит/с; окно — секунды между отчётами).
+type PortLoad struct {
+	InBps, OutBps float64
+	Window        float64
+	At            time.Time
+}
+
+// L2Device — последний отчёт L2 устройства с адресом цели, активом (по источнику цели) и загрузкой портов.
+type L2Device struct {
+	Target      string
+	Address     string
+	Site        string
+	Asset       *string
+	CollectedAt time.Time
+	SysName     string
+	SysDescr    string
+	Ports       []contracts.L2Port
+	Neighbors   []contracts.L2Neighbor
+	MACs        []contracts.L2MAC
+	Load        map[int]PortLoad
+}
+
+func (Store) L2Devices(ctx context.Context, tx pgx.Tx, tenant string) ([]L2Device, error) {
+	rows, e := tx.Query(ctx, `SELECT d.target_id::text,host(t.address),COALESCE(s.site_id::text,''),
+ (SELECT r.asset_uid::text FROM assets.source_records r WHERE r.tenant_id=t.tenant_id AND r.source_id=t.agent_source_id AND r.resolution_state='resolved' AND r.asset_uid IS NOT NULL LIMIT 1),
+ d.collected_at,d.sys_name,d.sys_descr,d.ports,d.neighbors,d.macs,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('i',c.if_index,'in',(c.in_octets-c.prev_in)*8/extract(epoch FROM c.at-c.prev_at),'out',(c.out_octets-c.prev_out)*8/extract(epoch FROM c.at-c.prev_at),
+   'w',extract(epoch FROM c.at-c.prev_at),'at',c.at))
+  FROM sources.l2_counters c WHERE c.tenant_id=d.tenant_id AND c.target_id=d.target_id AND c.prev_at IS NOT NULL AND c.at>c.prev_at),'[]')
+FROM sources.l2_devices d JOIN sources.remote_targets t ON t.tenant_id=d.tenant_id AND t.target_id=d.target_id AND t.state<>'disabled'
+LEFT JOIN sources.sources s ON s.tenant_id=t.tenant_id AND s.source_id=t.collector_id
+WHERE d.tenant_id=$1 ORDER BY d.sys_name,d.target_id`, tenant)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []L2Device{}
+	for rows.Next() {
+		var d L2Device
+		var ports, neighbors, macs, load []byte
+		if e = rows.Scan(&d.Target, &d.Address, &d.Site, &d.Asset, &d.CollectedAt, &d.SysName, &d.SysDescr, &ports, &neighbors, &macs, &load); e != nil {
+			return nil, e
+		}
+		var loads []struct {
+			I      int       `json:"i"`
+			In     float64   `json:"in"`
+			Out    float64   `json:"out"`
+			Window float64   `json:"w"`
+			At     time.Time `json:"at"`
+		}
+		if json.Unmarshal(ports, &d.Ports) != nil || json.Unmarshal(neighbors, &d.Neighbors) != nil || json.Unmarshal(macs, &d.MACs) != nil || json.Unmarshal(load, &loads) != nil {
+			return nil, errors.New("stored l2 report unreadable")
+		}
+		d.Load = map[int]PortLoad{}
+		for _, l := range loads {
+			d.Load[l.I] = PortLoad{InBps: l.In, OutBps: l.Out, Window: l.Window, At: l.At}
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

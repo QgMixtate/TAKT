@@ -9,11 +9,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
 	"github.com/QgMixtate/surveyscan/v2/contracts"
+	"github.com/QgMixtate/surveyscan/v2/internal/app"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
@@ -85,5 +89,88 @@ func TestC58L2Report(t *testing.T) {
 	}
 	if e := send(identifier.New(), now.Add(time.Second), 1, 1); !errors.Is(e, domain.Unauthorized) {
 		t.Fatalf("foreign target: %v", e)
+	}
+}
+
+// C58.09: схема сети — связь двух коммутаторов по LLDP (по имени соседа), агрегат из двух портов (LACP), скорость
+// агрегата и загрузка по счётчикам интерфейса агрегата; MAC хоста на access-порту не попадает в связи без актива.
+func TestC58L2Topology(t *testing.T) {
+	f := registrySetup(t)
+	machine, _ := machineService(t, f)
+	ctx := f.ctx
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, e := f.pool.Exec(ctx, sql, args...); e != nil {
+			t.Fatal(sql, e)
+		}
+	}
+	source, gen, key, fp := identifier.New(), identifier.New(), identifier.New(), strings.Repeat("d9", 32)
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	exec("INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'collector',$3,'active',$4)", tenant, source, siteID, gen)
+	exec("INSERT INTO sources.collectors(tenant_id,collector_id,source_id) VALUES($1,$2,$3)", tenant, identifier.New(), source)
+	exec("INSERT INTO sources.machine_identities(fingerprint,tenant_id,source_id,generation_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')", fp, tenant, source, gen)
+	exec("INSERT INTO sources.ingest_bindings(tenant_id,source_id,generation_id,key_id,namespace,scope_id,public_key) VALUES($1,$2,$3,$4,'host',$5,$6)", tenant, source, gen, key, scopeID, []byte(pub))
+	cred := identifier.New()
+	exec("INSERT INTO sources.collect_credentials(tenant_id,credential_id,name,kind,username) VALUES($1,$2,'snmp-ro','snmp','takt')", tenant, cred)
+	sw1, sw2 := identifier.New(), identifier.New()
+	exec("INSERT INTO sources.remote_targets(tenant_id,target_id,collector_id,address,kind,port,credential_id,state) VALUES($1,$2,$3,'10.0.0.1','snmp',161,$4,'active'),($1,$5,$3,'10.0.0.2','snmp',161,$4,'active')", tenant, sw1, source, cred, sw2)
+	u := func(v uint64) *uint64 { return &v }
+	send := func(tg, name, peer, mac string, at time.Time, out uint64) {
+		t.Helper()
+		r := contracts.L2Report{Major: 1, ReportID: identifier.New(), Tenant: tenant, Source: source, Generation: gen, Target: tg, CollectedAt: at, SysName: name + ".corp.local", SysDescr: "Huawei VRP",
+			Ports: []contracts.L2Port{{Index: 1, Name: "XGE0/0/1", MAC: mac, SpeedMbps: 10000, AdminUp: true, OperUp: true, LAG: 100},
+				{Index: 2, Name: "XGE0/0/2", MAC: mac, SpeedMbps: 10000, AdminUp: true, OperUp: true, LAG: 100},
+				{Index: 3, Name: "GE0/0/3", MAC: mac, SpeedMbps: 1000, AdminUp: true, OperUp: true},
+				{Index: 100, Name: "Eth-Trunk1", MAC: mac, SpeedMbps: 20000, AdminUp: true, OperUp: true, InOctets: u(0), OutOctets: u(out)}},
+			Neighbors: []contracts.L2Neighbor{{LocalPort: 1, ChassisID: "chassis-" + peer, PortID: "XGE0/0/1", SysName: peer}, {LocalPort: 2, ChassisID: "chassis-" + peer, PortID: "XGE0/0/2", SysName: peer}},
+			MACs:      []contracts.L2MAC{{MAC: "52:54:00:12:34:56", IfIndex: 3, VLAN: 10}}}
+		payload, _ := json.Marshal(r)
+		canonical, _ := wire.Canonical(payload)
+		sum := sha256.Sum256(canonical)
+		raw, _ := json.Marshal(map[string]any{"payload": json.RawMessage(payload), "payload_sha256": hex.EncodeToString(sum[:]), "key_id": key,
+			"signature": base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, append([]byte(contracts.L2SignaturePrefix), canonical...)))})
+		if _, e := machine.SubmitL2(ctx, fp, raw, time.Now()); e != nil {
+			t.Fatal(e)
+		}
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	send(sw1, "msk1-core-sw01", "msk1-core-sw02", "52:54:00:00:01:01", now.Add(-10*time.Minute), 0)
+	send(sw1, "msk1-core-sw01", "msk1-core-sw02", "52:54:00:00:01:01", now.Add(-5*time.Minute), 375_000_000_000) // 50 % от 20 Гбит/с за 300 с
+	send(sw2, "msk1-core-sw02", "msk1-core-sw01", "52:54:00:00:02:02", now.Add(-5*time.Minute), 0)
+	topo, err := f.registry.Topology(ctx, f.identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var link *app.TopologyLink
+	for i, l := range topo.Links {
+		if l.Layer == "L2" && (l.A == "dev:"+sw1 && l.B == "dev:"+sw2 || l.A == "dev:"+sw2 && l.B == "dev:"+sw1) {
+			if link != nil {
+				t.Fatalf("one link per device pair: %+v", topo.Links)
+			}
+			link = &topo.Links[i]
+		}
+	}
+	if link == nil || link.LACP != 2 || link.SpeedMbps != 20000 || link.Load == nil || link.Load.Pct != 50 || link.Load.Window != 300 {
+		t.Fatalf("core link %+v %+v", link, topo.Links)
+	}
+	labels := map[string]string{}
+	for _, n := range topo.Nodes {
+		labels[n.ID] = n.Label + "|" + n.Device
+	}
+	if labels["dev:"+sw1] != "msk1-core-sw01|switch" || labels["dev:"+sw2] != "msk1-core-sw02|switch" {
+		t.Fatalf("switch nodes %+v", labels)
+	}
+	raw, _ := json.Marshal(topo)
+	schemaRaw, _ := os.ReadFile("../../contracts/c22-topology.schema.json")
+	doc, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(schemaRaw)))
+	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
+	if e := compiler.AddResource("urn:surveyscan:c22:topology:1:0", doc); e != nil {
+		t.Fatal(e)
+	}
+	schema, _ := compiler.Compile("urn:surveyscan:c22:topology:1:0")
+	instance, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
+	if e := schema.Validate(instance); e != nil {
+		t.Fatal("topology with L2 violates its contract:", e)
 	}
 }

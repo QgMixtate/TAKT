@@ -42,6 +42,13 @@ type TopologyLink struct {
 	Level     string             `json:"confidence"`
 	Evidence  []TopologyEvidence `json:"evidence"`
 	Conflicts []string           `json:"conflicts,omitempty"`
+	// C58.09: связь сетевых устройств из отчётов L2 — порты концов, скорость (Мбит/с), агрегат LACP (число каналов)
+	// и загрузка по счётчикам порта
+	PortA     string    `json:"port_a,omitempty"`
+	PortB     string    `json:"port_b,omitempty"`
+	SpeedMbps uint64    `json:"speed_mbps,omitempty"`
+	LACP      int       `json:"lacp,omitempty"`
+	Load      *LinkLoad `json:"load,omitempty"`
 }
 
 type Topology struct {
@@ -170,6 +177,9 @@ func (r *Registry) computeTopology(ctx context.Context, tenant string) (Topology
 			link.Evidence = append(link.Evidence, item)
 		}
 		out.Links = append(out.Links, link)
+	}
+	if e = r.addL2(ctx, tx, tenant, hosts, &out); e != nil {
+		return out, e
 	}
 	return out, tx.Commit(ctx)
 }
