@@ -243,6 +243,22 @@ FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id A
 			gone = append(gone, u)
 		}
 	}
+	// C58.12 (макет 31): основной пользователь — по входам за 30 дн или закреплённый вручную
+	live := make([]string, 0, len(out))
+	for _, row := range out {
+		live = append(live, row.AssetUID)
+	}
+	users, e := r.mainUsers(ctx, tx, tenant, live, now)
+	if e != nil {
+		return nil, nil, e
+	}
+	for i := range out {
+		m := users[out[i].AssetUID]
+		out[i].MainUserState, out[i].MainUserID, out[i].MainUserName, out[i].MainUserDepartment, out[i].MainUserAccount = m.State, m.SubjectID, m.Name, m.Department, m.Account
+		if out[i].MainUserState == "" {
+			out[i].MainUserState = "none"
+		}
+	}
 	return out, gone, nil
 }
 

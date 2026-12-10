@@ -14,32 +14,39 @@ import (
 // ответственности и привязок РСМ; здесь — запись пачками, страница с фильтрами и сортировкой, счётчики и дерево.
 
 type HostRegistryRow struct {
-	AssetUID       string        `json:"asset_uid"`
-	Name           string        `json:"name"`
-	IP             string        `json:"ip"`
-	OS             string        `json:"os"`
-	OSFamily       string        `json:"os_family"`
-	Class          string        `json:"asset_class"`
-	SiteID         string        `json:"site_id"`
-	SiteName       string        `json:"site_name"`
-	Segment        string        `json:"segment"`
-	AccountableID  *string       `json:"accountable_id"`
-	Accountable    string        `json:"accountable_name"`
-	Team           string        `json:"team_name"`
-	SiteFallback   bool          `json:"site_fallback"`
-	SystemUID      *string       `json:"system_uid"`
-	System         string        `json:"system_name"`
-	Component      string        `json:"component_name"`
-	SectionsOK     int           `json:"sections_ok"`
-	SectionsTotal  int           `json:"sections_total"`
-	Sources        []string      `json:"sources"`
-	Freshness      string        `json:"freshness"`
-	LastInventory  *time.Time    `json:"last_inventory_at"`
-	CreatedAt      time.Time     `json:"created_at"`
-	ComputedAt     time.Time     `json:"computed_at"`
-	Labels         []LabelRef    `json:"labels"`    // C57.04: метки хоста (заполняет вызывающий)
-	Platforms      []PlatformRef `json:"platforms"` // №162: системы-платформы хоста (заполняет вызывающий)
-	AggregateState string        `json:"-"`
+	AssetUID      string        `json:"asset_uid"`
+	Name          string        `json:"name"`
+	IP            string        `json:"ip"`
+	OS            string        `json:"os"`
+	OSFamily      string        `json:"os_family"`
+	Class         string        `json:"asset_class"`
+	SiteID        string        `json:"site_id"`
+	SiteName      string        `json:"site_name"`
+	Segment       string        `json:"segment"`
+	AccountableID *string       `json:"accountable_id"`
+	Accountable   string        `json:"accountable_name"`
+	Team          string        `json:"team_name"`
+	SiteFallback  bool          `json:"site_fallback"`
+	SystemUID     *string       `json:"system_uid"`
+	System        string        `json:"system_name"`
+	Component     string        `json:"component_name"`
+	SectionsOK    int           `json:"sections_ok"`
+	SectionsTotal int           `json:"sections_total"`
+	Sources       []string      `json:"sources"`
+	Freshness     string        `json:"freshness"`
+	LastInventory *time.Time    `json:"last_inventory_at"`
+	CreatedAt     time.Time     `json:"created_at"`
+	ComputedAt    time.Time     `json:"computed_at"`
+	Labels        []LabelRef    `json:"labels"`    // C57.04: метки хоста (заполняет вызывающий)
+	Platforms     []PlatformRef `json:"platforms"` // №162: системы-платформы хоста (заполняет вызывающий)
+	// C58.12 (макет 31): основной пользователь — none (входов нет), auto (по входам за 30 дн), manual (закреплён),
+	// unmatched (входы есть, сотрудник по учётной записи не найден)
+	MainUserState      string  `json:"main_user_state"`
+	MainUserID         *string `json:"main_user_id"`
+	MainUserName       string  `json:"main_user_name"`
+	MainUserDepartment string  `json:"main_user_department"`
+	MainUserAccount    string  `json:"main_user_account"`
+	AggregateState     string  `json:"-"`
 }
 
 // SaveHostRegistry — upsert пачки строк (до 2000) одним запросом.
@@ -54,13 +61,14 @@ func (Store) SaveHostRegistry(ctx context.Context, tx pgx.Tx, tenant string, row
 	if e != nil {
 		return e
 	}
-	_, e = tx.Exec(ctx, `INSERT INTO cmdb.host_registry(tenant_id,asset_uid,name,name_key,ip,os,os_family,asset_class,site_id,site_name,segment,accountable_id,accountable_name,team_name,site_fallback,system_uid,system_name,component_name,sections_ok,sections_total,sources,freshness,last_inventory_at,created_at,computed_at)
-SELECT $1,x.asset_uid,x.name,lower(x.name),x.ip,x.os,x.os_family,x.asset_class,x.site_id,x.site_name,x.segment,x.accountable_id,x.accountable_name,x.team_name,x.site_fallback,x.system_uid,x.system_name,x.component_name,x.sections_ok,x.sections_total,COALESCE(x.sources,'{}'),x.freshness,x.last_inventory_at,x.created_at,x.computed_at
-FROM jsonb_to_recordset($2::jsonb) AS x(asset_uid uuid,name text,ip text,os text,os_family text,asset_class text,site_id uuid,site_name text,segment text,accountable_id uuid,accountable_name text,team_name text,site_fallback boolean,system_uid uuid,system_name text,component_name text,sections_ok int,sections_total int,sources text[],freshness text,last_inventory_at timestamptz,created_at timestamptz,computed_at timestamptz)
+	_, e = tx.Exec(ctx, `INSERT INTO cmdb.host_registry(tenant_id,asset_uid,name,name_key,ip,os,os_family,asset_class,site_id,site_name,segment,accountable_id,accountable_name,team_name,site_fallback,system_uid,system_name,component_name,sections_ok,sections_total,sources,freshness,last_inventory_at,created_at,computed_at,main_user_state,main_user_id,main_user_name,main_user_department,main_user_account)
+SELECT $1,x.asset_uid,x.name,lower(x.name),x.ip,x.os,x.os_family,x.asset_class,x.site_id,x.site_name,x.segment,x.accountable_id,x.accountable_name,x.team_name,x.site_fallback,x.system_uid,x.system_name,x.component_name,x.sections_ok,x.sections_total,COALESCE(x.sources,'{}'),x.freshness,x.last_inventory_at,x.created_at,x.computed_at,COALESCE(NULLIF(x.main_user_state,''),'none'),x.main_user_id,COALESCE(x.main_user_name,''),COALESCE(x.main_user_department,''),COALESCE(x.main_user_account,'')
+FROM jsonb_to_recordset($2::jsonb) AS x(asset_uid uuid,name text,ip text,os text,os_family text,asset_class text,site_id uuid,site_name text,segment text,accountable_id uuid,accountable_name text,team_name text,site_fallback boolean,system_uid uuid,system_name text,component_name text,sections_ok int,sections_total int,sources text[],freshness text,last_inventory_at timestamptz,created_at timestamptz,computed_at timestamptz,main_user_state text,main_user_id uuid,main_user_name text,main_user_department text,main_user_account text)
 WHERE EXISTS(SELECT 1 FROM assets.assets a WHERE a.tenant_id=$1 AND a.asset_uid=x.asset_uid)
 ON CONFLICT (tenant_id,asset_uid) DO UPDATE SET name=excluded.name,name_key=excluded.name_key,ip=excluded.ip,os=excluded.os,os_family=excluded.os_family,asset_class=excluded.asset_class,site_id=excluded.site_id,site_name=excluded.site_name,segment=excluded.segment,
 accountable_id=excluded.accountable_id,accountable_name=excluded.accountable_name,team_name=excluded.team_name,site_fallback=excluded.site_fallback,system_uid=excluded.system_uid,system_name=excluded.system_name,component_name=excluded.component_name,
-sections_ok=excluded.sections_ok,sections_total=excluded.sections_total,sources=excluded.sources,freshness=excluded.freshness,last_inventory_at=excluded.last_inventory_at,created_at=excluded.created_at,computed_at=excluded.computed_at`, tenant, string(raw))
+sections_ok=excluded.sections_ok,sections_total=excluded.sections_total,sources=excluded.sources,freshness=excluded.freshness,last_inventory_at=excluded.last_inventory_at,created_at=excluded.created_at,computed_at=excluded.computed_at,
+main_user_state=excluded.main_user_state,main_user_id=excluded.main_user_id,main_user_name=excluded.main_user_name,main_user_department=excluded.main_user_department,main_user_account=excluded.main_user_account`, tenant, string(raw))
 	return e
 }
 
@@ -118,7 +126,7 @@ type HostFilter struct {
 	Limit     int
 }
 
-var hostSorts = map[string]bool{"name": true, "ip": true, "os": true, "freshness": true, "owner": true, "system": true, "last": true}
+var hostSorts = map[string]bool{"name": true, "ip": true, "os": true, "freshness": true, "owner": true, "system": true, "last": true, "user": true, "department": true}
 
 func (f HostFilter) valid() bool {
 	okUUID := func(v string) bool { return v == "" || identifier.Valid(v) }
@@ -149,9 +157,10 @@ func (Store) HostRegistryPage(ctx context.Context, tx pgx.Tx, tenant string, f H
 	}
 	args := append(f.args(tenant), f.Sort, f.Desc, f.Offset, f.Limit, f.Label)
 	rows, e := tx.Query(ctx, `SELECT h.asset_uid::text,h.name,h.ip,h.os,h.os_family,h.asset_class,h.site_id::text,h.site_name,h.segment,h.accountable_id::text,h.accountable_name,h.team_name,h.site_fallback,
-h.system_uid::text,h.system_name,h.component_name,h.sections_ok,h.sections_total,h.sources,h.freshness,h.last_inventory_at,h.created_at,h.computed_at,count(*) OVER ()
+h.system_uid::text,h.system_name,h.component_name,h.sections_ok,h.sections_total,h.sources,h.freshness,h.last_inventory_at,h.created_at,h.computed_at,
+h.main_user_state,h.main_user_id::text,h.main_user_name,h.main_user_department,h.main_user_account,count(*) OVER ()
 FROM cmdb.host_registry h WHERE h.tenant_id=$1
-AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0)
+AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0 OR strpos(lower(h.main_user_name),lower($2))>0 OR strpos(lower(h.main_user_account),lower($2))>0)
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
@@ -164,6 +173,8 @@ ORDER BY
  CASE WHEN NOT $14 AND $13='owner' THEN h.accountable_name END ASC, CASE WHEN $14 AND $13='owner' THEN h.accountable_name END DESC,
  CASE WHEN NOT $14 AND $13='system' THEN h.system_name END ASC, CASE WHEN $14 AND $13='system' THEN h.system_name END DESC,
  CASE WHEN NOT $14 AND $13='last' THEN h.last_inventory_at END ASC NULLS FIRST, CASE WHEN $14 AND $13='last' THEN h.last_inventory_at END DESC NULLS LAST,
+ CASE WHEN NOT $14 AND $13='user' THEN NULLIF(h.main_user_name,'') END ASC NULLS LAST, CASE WHEN $14 AND $13='user' THEN NULLIF(h.main_user_name,'') END DESC NULLS LAST,
+ CASE WHEN NOT $14 AND $13='department' THEN NULLIF(h.main_user_department,'') END ASC NULLS LAST, CASE WHEN $14 AND $13='department' THEN NULLIF(h.main_user_department,'') END DESC NULLS LAST,
  h.name_key,h.asset_uid OFFSET $15 LIMIT $16`, args...)
 	if e != nil {
 		return nil, 0, e
@@ -173,7 +184,8 @@ ORDER BY
 	for rows.Next() {
 		var r HostRegistryRow
 		if e = rows.Scan(&r.AssetUID, &r.Name, &r.IP, &r.OS, &r.OSFamily, &r.Class, &r.SiteID, &r.SiteName, &r.Segment, &r.AccountableID, &r.Accountable, &r.Team, &r.SiteFallback,
-			&r.SystemUID, &r.System, &r.Component, &r.SectionsOK, &r.SectionsTotal, &r.Sources, &r.Freshness, &r.LastInventory, &r.CreatedAt, &r.ComputedAt, &total); e != nil {
+			&r.SystemUID, &r.System, &r.Component, &r.SectionsOK, &r.SectionsTotal, &r.Sources, &r.Freshness, &r.LastInventory, &r.CreatedAt, &r.ComputedAt,
+			&r.MainUserState, &r.MainUserID, &r.MainUserName, &r.MainUserDepartment, &r.MainUserAccount, &total); e != nil {
 			return nil, 0, e
 		}
 		out = append(out, r)
@@ -185,7 +197,7 @@ ORDER BY
 		total = 0
 	} else if len(out) == 0 {
 		if e = tx.QueryRow(ctx, `SELECT count(*) FROM cmdb.host_registry h WHERE h.tenant_id=$1
-AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0)
+AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0 OR strpos(lower(h.main_user_name),lower($2))>0 OR strpos(lower(h.main_user_account),lower($2))>0)
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
@@ -202,7 +214,7 @@ func (Store) HostRegistryUIDs(ctx context.Context, tx pgx.Tx, tenant string, f H
 		return nil, domain.Invalid
 	}
 	rows, e := tx.Query(ctx, `SELECT h.asset_uid::text FROM cmdb.host_registry h WHERE h.tenant_id=$1
-AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0)
+AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0 OR strpos(lower(h.main_user_name),lower($2))>0 OR strpos(lower(h.main_user_account),lower($2))>0)
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))

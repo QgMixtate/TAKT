@@ -93,6 +93,26 @@
    "machine_uuid": "01234567-89ab-cdef-0123-456789abcdef"
   }
  ],
+ "logons": [
+  {
+   "days": 3,
+   "kind": "logon",
+   "last": "2026-12-10T06:12:44Z",
+   "name": "ivanov"
+  },
+  {
+   "days": 1,
+   "kind": "logon",
+   "last": "2026-12-03T18:15:00Z",
+   "name": "petrov"
+  },
+  {
+   "days": 1,
+   "kind": "logon",
+   "last": "2026-11-20T07:00:00Z",
+   "name": "root"
+  }
+ ],
  "mounts": [
   {
    "device_id": "/dev/sda1",

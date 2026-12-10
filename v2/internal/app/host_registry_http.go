@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/cmdb"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
@@ -331,6 +332,36 @@ func (r *Registry) hostRegistryHandlers(h map[string]rsmRoute) {
 		out, e := r.RSMSiteHealth(ctx, id)
 		reply(w, req, out, e)
 	})
+	// C58.12 (макет 31): основной пользователь хоста — входы за 30 дн, «Закрепить вручную» и снятие закрепления
+	h["GET /api/v1/hosts/{asset_uid}/main-user"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		out, e := r.HostMainUser(ctx, id, req.PathValue("asset_uid"))
+		reply(w, req, out, e)
+	})
+	h["PUT /api/v1/hosts/{asset_uid}/main-user"] = rsmRoute{"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Subject string `json:"subject_id"`
+		}
+		if !readOperationBody(w, req, &body) {
+			return
+		}
+		ctx, cancel, id := cmdbContext(req)
+		defer cancel()
+		if body.Subject == "" {
+			access.APIError(w, 400, "INVALID_BODY")
+			return
+		}
+		out, e := r.PinHostMainUser(ctx, id, req.PathValue("asset_uid"), body.Subject)
+		reply(w, req, out, e)
+	})}
+	h["DELETE /api/v1/hosts/{asset_uid}/main-user"] = rsmRoute{"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		ctx, cancel, id := cmdbContext(req)
+		defer cancel()
+		out, e := r.PinHostMainUser(ctx, id, req.PathValue("asset_uid"), "")
+		reply(w, req, out, e)
+	})}
 	h["POST /api/v1/hosts/assign"] = write("assets:write", r.HostBulkAssign)
 	h["POST /api/v1/hosts/collect"] = write("assets:write", r.HostBulkCollect)
 }

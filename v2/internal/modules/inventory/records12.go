@@ -42,6 +42,10 @@ func recordKey12(section string, row map[string]any) (string, error) {
 	case "updates":
 		keys = []string{"source", "id"}
 	case "users_groups":
+		if row["kind"] == "logon" { // C58.12: вход за 30 дн — по учётной записи (имя; SID не обязателен)
+			keys = []string{"kind", "name"}
+			break
+		}
 		if row["sid"] == nil { // Linux: идентификатор — uid/gid, не SID
 			switch row["kind"] {
 			case "user":

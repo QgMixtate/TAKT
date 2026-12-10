@@ -389,7 +389,9 @@ pub fn section(name: &str) -> Value {
             if version().product_type == 2 {
                 return failed(name, "unsupported", "LOCAL_SAM_UNSUPPORTED_ON_DC");
             }
-            accounts()
+            let mut rows = accounts();
+            rows.extend(logon_rows()); // C58.12: входы за 30 дн из журнала Security
+            rows
         }
         "routes_ports" => routes(),
         "resources" => resources(),
@@ -643,6 +645,48 @@ fn accounts() -> Vec<Value> {
         );
     }
     rows
+}
+
+/// C58.12 (итоговый макет 31): входы за 30 дней — события 4624 (интерактивный, RDP, кэшированный) журнала Security
+/// через EvtQuery/EvtRender (агент — служба SYSTEM, журнал доступен). Нет доступа или журнала — без входов.
+fn logon_rows() -> Vec<Value> {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_INSUFFICIENT_BUFFER};
+    use windows_sys::Win32::System::EventLog::{EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender, EvtRenderEventXml};
+    let (path, query) = (wide("Security"), wide(crate::winlogon::QUERY));
+    let mut events = vec![];
+    unsafe {
+        let h = EvtQuery(0, path.as_ptr(), query.as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection);
+        if h == 0 {
+            return vec![];
+        }
+        let mut buf: Vec<u16> = vec![0; 8192];
+        let mut batch = [0isize; 64];
+        while events.len() < crate::winlogon::MAX_EVENTS {
+            let mut got = 0u32;
+            if EvtNext(h, batch.len() as u32, batch.as_mut_ptr(), 2000, 0, &mut got) == 0 || got == 0 {
+                break;
+            }
+            for &e in &batch[..got as usize] {
+                let (mut used, mut props) = (0u32, 0u32);
+                let mut ok = EvtRender(0, e, EvtRenderEventXml, (buf.len() * 2) as u32, buf.as_mut_ptr() as *mut _, &mut used, &mut props);
+                if ok == 0 && GetLastError() == ERROR_INSUFFICIENT_BUFFER && (used as usize) <= 1 << 20 {
+                    buf.resize(used as usize / 2 + 1, 0);
+                    ok = EvtRender(0, e, EvtRenderEventXml, (buf.len() * 2) as u32, buf.as_mut_ptr() as *mut _, &mut used, &mut props);
+                }
+                if ok != 0 {
+                    let n = (used as usize / 2).min(buf.len());
+                    let xml = String::from_utf16_lossy(&buf[..n]);
+                    if let Some(ev) = crate::winlogon::parse_event(xml.trim_end_matches('\0')) {
+                        events.push(ev);
+                    }
+                }
+                EvtClose(e);
+            }
+        }
+        EvtClose(h);
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    crate::winlogon::logons(&events, now).into_iter().map(Value::Object).collect()
 }
 
 /// Раздел в отдельном процессе (этот же exe, `inventory-section`) с лимитом 30 с и вывода — как workerSection в Go:

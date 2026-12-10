@@ -244,7 +244,15 @@ pub async fn collect(t: &Target, known: &KnownHosts) -> Result<(Value, Vec<Value
             None => failed("services", "unavailable", "SOURCE_UNAVAILABLE"),
         });
         by.insert("users_groups", match s.run("LC_ALL=C cat /etc/passwd").await {
-            Some(pw) => section("users_groups", p::accounts(&pw, &s.run("LC_ALL=C cat /etc/group").await.unwrap_or_default())),
+            Some(pw) => {
+                let mut rows = p::accounts(&pw, &s.run("LC_ALL=C cat /etc/group").await.unwrap_or_default());
+                // C58.12: входы за 30 дн; нет last или журнала входов — секция без входов
+                if let Some(last) = s.run("LC_ALL=C last --time-format iso -w").await {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                    rows.extend(p::logons(&last, now));
+                }
+                section("users_groups", rows)
+            }
             None => failed("users_groups", "unavailable", "SOURCE_UNAVAILABLE"),
         });
         by.insert("resources", match s.run("LC_ALL=C cat /proc/self/mountinfo").await {

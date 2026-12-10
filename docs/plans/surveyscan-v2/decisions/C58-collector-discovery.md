@@ -242,3 +242,10 @@ NetworksReport { major, report_id, tenant_id, source_id, generation_id, collecte
   (включая стойку для физических и критичность системы), заполненность сегментов обнаружения, «По площадкам».
   `scope.SitesQuality`/`SegmentsFill`, `GET /api/v1/sites/quality` и `/sites/{id}/quality`, c58-sites. OPERATIONS §30.
   Проверено: integration `TestC58SiteQuality`, web_smoke, браузер 1600/1280. Не проверено: стенд.
+- **C58.12 (10.12)** — данные экрана 31 «Основной пользователь» (пользователь 10.12: «Давай»; решение: входы — в C15
+  `users_groups`, строки `kind=logon` с `days`/`last`). Сбор: Rust-агент Windows — Security 4624 (2/10/11) через
+  EvtQuery; Linux — `last --time-format iso -w` (Rust-агент, sshcollect, Go sshlinux; паритет Go/Rust). Центр:
+  `mainUsers` (наибольшее число дней, логин каталога → сотрудник, команда → подразделение), `cmdb.host_main_users` и
+  поля реестра хостов (0095), `GET/PUT/DELETE /api/v1/hosts/{id}/main-user`. Web экрана 31 — 3c (сообщено). WinRM-сбор
+  входов — нет (нужны права «Читатели журнала событий»). OPERATIONS §31. Проверено: unit, integration
+  `TestC58MainUser`, `cargo check` под Windows. Не проверено: живые хосты, стенд.

@@ -298,7 +298,13 @@ pub fn collect() -> Snapshot {
     }
     if let Some(passwd) = read_small("/etc/passwd", SMALL) {
         let group = read_small("/etc/group", SMALL).unwrap_or_default();
-        by.insert("users_groups".into(), partial("users_groups", p::accounts(&passwd, &group)));
+        let mut rows = p::accounts(&passwd, &group);
+        // C58.12: входы за 30 дн (util-linux / wtmpdb); нет last или журнала входов — секция без входов
+        if let Some(last) = run_text(1 << 20, "/usr/bin/last", &["--time-format", "iso", "-w"]) {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            rows.extend(p::logons(&last, now));
+        }
+        by.insert("users_groups".into(), partial("users_groups", rows));
     }
     let mut rows = vec![];
     let mut read_any = false;

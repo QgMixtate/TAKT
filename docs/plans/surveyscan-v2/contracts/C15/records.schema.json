@@ -1387,7 +1387,9 @@
                     "uid",
                     "gid",
                     "group",
-                    "shell"
+                    "shell",
+                    "days",
+                    "last"
                   ]
                 }
               },
@@ -1406,7 +1408,8 @@
                         "enum": [
                           "user",
                           "group",
-                          "membership"
+                          "membership",
+                          "logon"
                         ]
                       }
                     }
@@ -1555,6 +1558,42 @@
                         "minLength": 1,
                         "maxLength": 256,
                         "pattern": "^[^\u0000-\u001f]+$"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "field": {
+                        "const": "days"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "value": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 30
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "field": {
+                        "const": "last"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
                       }
                     }
                   }

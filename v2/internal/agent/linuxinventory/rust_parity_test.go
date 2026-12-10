@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Общие векторы с Rust-агентом (C52.02): Go и Rust (agent-rs/tests/linux12.rs) сравнивают вывод парсеров с одним
@@ -39,6 +40,7 @@ func TestRustParityVectors(t *testing.T) {
 		"identity": Identity(read("hostname"), read("machine-id")),
 		"os":       OS(read("os-release"), read("uname")),
 		"network":  Network(read("iplink"), read("ipaddr")),
+		"logons":   Logons(read("last"), time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)),
 	}
 	raw, err := json.MarshalIndent(got, "", " ")
 	if err != nil {

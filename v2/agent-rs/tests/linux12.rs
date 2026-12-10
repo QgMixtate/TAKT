@@ -27,6 +27,7 @@ fn linux_parsers_match_go_vectors() {
         "identity": p::identity(&read("hostname"), &read("machine-id")),
         "os": p::os(&read("os-release"), &read("uname")),
         "network": p::network(&read("iplink"), &read("ipaddr")),
+        "logons": p::logons(&read("last"), 1_796_904_000), // 2026-12-10T12:00:00Z
     });
     let want: Value = serde_json::from_str(&read("expected.json")).unwrap();
     for (k, v) in want.as_object().unwrap() {

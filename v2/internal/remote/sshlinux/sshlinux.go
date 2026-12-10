@@ -243,6 +243,7 @@ const (
 	cmdUnitFile = "LC_ALL=C systemctl list-unit-files --type=service --plain --no-legend --no-pager"
 	cmdPasswd   = "LC_ALL=C cat /etc/passwd"
 	cmdGroup    = "LC_ALL=C cat /etc/group"
+	cmdLast     = "LC_ALL=C last --time-format iso -w" // C58.12: входы за 30 дн (util-linux / wtmpdb)
 	cmdMounts   = "LC_ALL=C cat /proc/self/mountinfo"
 	cmdRoute    = "LC_ALL=C cat /proc/net/route"
 	cmdTCP      = "LC_ALL=C cat /proc/net/tcp"
@@ -423,7 +424,11 @@ func Collect(ctx context.Context, t Target, secret Secret, p Policy) ([]contract
 
 	if passwd, ok := s.run(ctx, cmdPasswd); ok {
 		group, _ := s.run(ctx, cmdGroup)
-		out = append(out, section("users_groups", linuxinventory.Accounts(passwd, group)))
+		rows := linuxinventory.Accounts(passwd, group)
+		if last, ok := s.run(ctx, cmdLast); ok { // нет last или журнала входов — секция без входов
+			rows = append(rows, linuxinventory.Logons(last, now())...)
+		}
+		out = append(out, section("users_groups", rows))
 	} else {
 		out = append(out, failed("users_groups", "unavailable", "SOURCE_UNAVAILABLE"))
 	}

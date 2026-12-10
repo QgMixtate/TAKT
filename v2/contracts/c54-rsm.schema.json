@@ -3136,6 +3136,34 @@
      "items": {
       "$ref": "#/$defs/PlatformRef"
      }
+    },
+    "main_user_state": {
+     "enum": [
+      "none",
+      "auto",
+      "manual",
+      "unmatched"
+     ],
+     "description": "C58.12 (макет 31): основной пользователь — нет входов, по входам за 30 дн, закреплён вручную, сотрудник не найден"
+    },
+    "main_user_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "uuid"
+    },
+    "main_user_name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "main_user_department": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "main_user_account": {
+     "type": "string",
+     "maxLength": 256
     }
    },
    "required": [
@@ -4211,6 +4239,97 @@
     "service_uid",
     "name",
     "platform"
+   ],
+   "additionalProperties": false
+  },
+  "HostMainUser": {
+   "type": "object",
+   "description": "C58.12 (макет 31): основной пользователь хоста и входы за 30 дней (GET/PUT/DELETE /api/v1/hosts/{asset_uid}/main-user)",
+   "properties": {
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "state": {
+     "enum": [
+      "none",
+      "auto",
+      "manual",
+      "unmatched"
+     ]
+    },
+    "subject_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "department": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "account": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "pinned_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "logons": {
+     "type": "array",
+     "maxItems": 256,
+     "items": {
+      "type": "object",
+      "properties": {
+       "account": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "sid": {
+        "type": "string",
+        "maxLength": 184
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 30
+       },
+       "last": {
+        "type": "string",
+        "format": "date-time"
+       }
+      },
+      "required": [
+       "account",
+       "days",
+       "last"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "window_days": {
+     "const": 30
+    }
+   },
+   "required": [
+    "asset_uid",
+    "state",
+    "subject_id",
+    "name",
+    "department",
+    "account",
+    "pinned_at",
+    "logons",
+    "window_days"
    ],
    "additionalProperties": false
   }

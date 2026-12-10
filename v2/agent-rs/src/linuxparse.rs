@@ -641,3 +641,56 @@ pub fn network(link: &str, addr: &str) -> Vec<Row> {
     }
     rows
 }
+
+/// C58.12 (итоговый макет 31): входы за 30 дней из вывода `last --time-format iso -w` (util-linux и wtmpdb) — порт
+/// linuxinventory.Logons: по учётной записи число разных дней со входом (дата по времени записи) и последний вход (UTC).
+/// `now` — момент сбора (секунды Unix).
+pub fn logons(text: &str, now: i64) -> Vec<Row> {
+    use time::{format_description::well_known::Rfc3339, macros::format_description, OffsetDateTime};
+    const MAX_LOGONS: usize = 256;
+    const WINDOW: i64 = 30 * 24 * 3600;
+    let compact = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory][offset_minute]");
+    let parse = |s: &str| OffsetDateTime::parse(s, &Rfc3339).or_else(|_| OffsetDateTime::parse(s, &compact)).ok();
+    let pseudo = ["reboot", "shutdown", "runlevel", "wtmp", "wtmpdb", "btmp"];
+    let mut by: HashMap<String, (BTreeSet<String>, i64, i128)> = HashMap::new();
+    for l in lines(text) {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        if f.len() < 3 || pseudo.contains(&f[0]) {
+            continue;
+        }
+        let name = clean(f[0], 256);
+        if name.is_empty() {
+            continue;
+        }
+        for x in &f[1..] {
+            let Some(t) = parse(x) else { continue };
+            let ts = t.unix_timestamp();
+            if ts > now + 3600 || ts <= now - WINDOW {
+                break;
+            }
+            let a = by.entry(name.clone()).or_insert_with(|| (BTreeSet::new(), i64::MIN, i128::MIN));
+            a.0.insert(x[..10].to_string());
+            let ns = t.unix_timestamp_nanos();
+            if ns > a.2 {
+                a.1 = ts;
+                a.2 = ns;
+            }
+            break;
+        }
+    }
+    let mut names: Vec<&String> = by.keys().collect();
+    names.sort_by(|x, y| {
+        let (a, b) = (&by[*x], &by[*y]);
+        b.0.len().cmp(&a.0.len()).then(b.2.cmp(&a.2)).then(x.cmp(y))
+    });
+    let fmt = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
+    names
+        .into_iter()
+        .take(MAX_LOGONS)
+        .map(|n| {
+            let a = &by[n];
+            let last = OffsetDateTime::from_unix_timestamp(a.1).map(|t| t.format(&fmt).unwrap_or_default()).unwrap_or_default();
+            row(json!({"kind": "logon", "name": n, "days": a.0.len().min(30), "last": last}))
+        })
+        .collect()
+}
