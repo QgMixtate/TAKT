@@ -188,33 +188,49 @@ func (r *Registry) addL2(ctx context.Context, tx pgx.Tx, tenant string, hosts []
 		for _, ev := range l.Evidence {
 			link.Evidence = append(link.Evidence, TopologyEvidence{Source: ev.Source, Detail: ev.Detail})
 		}
-		// скорость и загрузка — по порту A (устройство с отчётом); агрегат — по его интерфейсу
-		port := pa
-		if port.dev == nil {
-			port = pb
+		// порты, скорость и загрузка — по обеим сторонам (у какой из них есть отчёт и счётчики, зависит от порядка
+		// обхода); порт в агрегате заменяется интерфейсом агрегата (LACP); стороны — относительно A/B связи
+		sideA, sideB := pa, pb
+		if a != link.A {
+			sideA, sideB = pb, pa
 		}
-		if port.dev != nil {
-			if port.lag > 0 {
-				if link.LACP == 0 {
-					link.LACP = 1
-				}
-				for _, p := range port.dev.Ports {
-					if p.Index == port.lag {
-						port = l2Port{dev: port.dev, index: p.Index, name: p.Name, speed: p.SpeedMbps}
-						link.PortA = p.Name
-					}
+		agg := func(p l2Port) l2Port {
+			if p.dev == nil || p.lag <= 0 {
+				return p
+			}
+			if link.LACP == 0 {
+				link.LACP = 1
+			}
+			for _, x := range p.dev.Ports {
+				if x.Index == p.lag {
+					return l2Port{dev: p.dev, index: x.Index, name: x.Name, speed: x.SpeedMbps}
 				}
 			}
-			link.SpeedMbps = port.speed
-			if ld, ok := port.dev.Load[port.index]; ok && port.speed > 0 {
-				capBps := float64(port.speed) * 1e6
-				ab, ba := ld.OutBps, ld.InBps // порт A: out — к B, in — от B
-				if port.dev != pa.dev {
-					ab, ba = ba, ab
-				}
-				link.Load = &LinkLoad{ABBps: ab, BABps: ba, ABPct: pct(ab, capBps), BAPct: pct(ba, capBps), Window: int(ld.Window), At: ld.At}
-				link.Load.Pct = max(link.Load.ABPct, link.Load.BAPct)
+			return p
+		}
+		sideA, sideB = agg(sideA), agg(sideB)
+		if sideA.dev != nil && sideA.lag == 0 && sideA.name != "" {
+			link.PortA = sideA.name
+		}
+		if sideB.dev != nil && sideB.lag == 0 && sideB.name != "" {
+			link.PortB = sideB.name
+		}
+		link.SpeedMbps = max(link.SpeedMbps, sideA.speed, sideB.speed)
+		for i, p := range []l2Port{sideA, sideB} {
+			if p.dev == nil || p.speed == 0 {
+				continue
 			}
+			ld, ok := p.dev.Load[p.index]
+			if !ok || link.Load != nil && !ld.At.After(link.Load.At) {
+				continue
+			}
+			capBps := float64(p.speed) * 1e6
+			ab, ba := ld.OutBps, ld.InBps // порт стороны A: out — к B, in — от B
+			if i == 1 {
+				ab, ba = ba, ab
+			}
+			link.Load = &LinkLoad{ABBps: ab, BABps: ba, ABPct: pct(ab, capBps), BAPct: pct(ba, capBps), Window: int(ld.Window), At: ld.At}
+			link.Load.Pct = max(link.Load.ABPct, link.Load.BAPct)
 		}
 	}
 	for _, k := range order {

@@ -116,8 +116,10 @@ try{
  await drawer.getByLabel('Название сегмента').fill('Loopback');await drawer.getByLabel('Сеть',{exact:true}).fill('10.0.0.0/16');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer.getByRole('alert')).toBeVisible();
  await drawer.getByLabel('Сеть',{exact:true}).fill('127.0.0.0/30');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer).toBeHidden();
  await expect(page.locator('.mk table').last()).toContainText('127.0.0.0/30');
- await page.getByRole('button',{name:'Сканировать',exact:true}).first().click();
+ // «Сканировать» у коллектора ставит в очередь все его сегменты (и его /24 из отчёта сетей — долго); здесь — только адрес
+ await expect(page.getByRole('button',{name:'Сканировать',exact:true}).first()).toBeVisible();
  await page.getByRole('button',{name:/Обнаружение/}).click();await page.getByRole('button',{name:/обнаружено/}).click();
+ await page.getByLabel('Адрес, диапазон или подсеть').fill('127.0.0.1');await page.getByRole('button',{name:'Сканировать сейчас'}).click();await expect(page.getByRole('status')).toContainText('Сканирование поставлено: Loopback');
  await expect(async()=>{await page.getByRole('button',{name:/обнаружено/}).click();await expect(page.getByRole('cell',{name:/^127\.0\.0\.1(\s|$)/})).toBeVisible({timeout:3000})}).toPass({timeout:150000});
  await page.setViewportSize({width:1600,height:1000});await page.screenshot({path:'../.local/c58-discovery-web.png'});
  await page.getByRole('button',{name:/^Площадки/}).click();await page.screenshot({path:'../.local/c58-sites-web.png'});
@@ -162,7 +164,7 @@ try{
  await page.getByRole('tab',{name:'Экземпляры'}).click();await expect(page.locator('.warehouse table')).toContainText('выдан');checks.push('W2 warehouse in the Web: location and item created, serial unit received and issued, acts shown for printing');
  await page.getByRole('tab',{name:'Журнал и акты'}).click();page.once('dialog',d=>void d.accept('Ошибочная выдача smoke'));await page.getByRole('button',{name:'Сторно'}).first().click();
  await expect(page.getByRole('dialog',{name:/Акт/})).toContainText('Сторно');await page.getByRole('dialog',{name:/Акт/}).getByRole('button',{name:'Закрыть'}).click();
- await page.getByRole('tab',{name:'Резервы'}).click();await page.getByLabel('Позиция резерва').selectOption({label:'Ноутбук smoke · SMOKE-SN-1'});await page.getByLabel('За кем').selectOption({index:1});
+ await page.getByRole('tab',{name:'Резервы'}).click();await page.getByLabel('Позиция резерва').selectOption({label:'Ноутбук smoke · SMOKE-SN-1'});await page.getByLabel('Ответственный',{exact:true}).selectOption({index:1});
  await page.getByLabel('Основание резерва').fill('Новый сотрудник smoke');await page.getByRole('button',{name:'Зарезервировать'}).click();await expect(page.locator('.warehouse table')).toContainText('Новый сотрудник smoke');
  checks.push('W2 warehouse: issue reversed from the journal (reverse act), unit reserved for an employee');
  await page.getByRole('tab',{name:'Инвентаризация'}).click();await page.getByLabel('Место инвентаризации').selectOption({label:'Склад smoke'});await page.getByLabel('Основание инвентаризации').fill('Плановая smoke');

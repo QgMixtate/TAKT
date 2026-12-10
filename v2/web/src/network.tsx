@@ -1,7 +1,7 @@
 import {useMemo,useRef,useState} from 'react';
 import {NetMap,NodePanel,useNetData,type MapPlace} from './netmap';
 import {api,errorMessage,type HostRegistryPage,type HostTree,type RSMSystemPage,type Topology,type TopologyNode} from './api';
-import {TopologyView,type TopoScope} from './topology';
+import {TopologyView} from './topology';
 import {Panel,Pill,fmt,useLoad} from './ui';
 
 // C53.05 (макет «Схема сети»): уровни — площадки, L3 (подсети), L2 (коммутаторы), системы; слева дерево подсетей
@@ -34,7 +34,6 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
  const siteOf=useMemo(()=>{const host=new Map<string,{key:string;label:string}>();for(const p of registry??[])for(const h of p.items)host.set(h.asset_uid,{key:h.site_id,label:h.site_name||'Без названия'});
   const m=new Map<string,{key:string;label:string}>();for(const s of subnets){const votes=new Map<string,{site:{key:string;label:string};n:number}>();for(const h of s.hosts){const x=h.asset_uid?host.get(h.asset_uid):undefined;if(!x)continue;const v=votes.get(x.key)??{site:x,n:0};v.n++;votes.set(x.key,v)}
    const best=[...votes.values()].sort((a,b)=>b.n-a.n)[0];if(best)m.set(s.node.id,best.site)}return m},[registry,subnets]);
- const scope:TopoScope=mapSite?{site:mapSite}:{};
  const [sites]=useLoad<HostTree|null>(()=>level==='sites'?api.hostsTree('site'):Promise.resolve(null),[level],onExpired);
  const [systems]=useLoad<RSMSystemPage|null>(()=>level==='systems'?api.rsmSystems({limit:500}):Promise.resolve(null),[level],onExpired);
  const [sysHosts]=useLoad<HostRegistryPage|null>(()=>system?api.hosts({system,limit:500}):Promise.resolve(null),[system],onExpired);
@@ -52,7 +51,7 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
   {topoErr?<div className="err" role="alert">{errorMessage(topoErr)}</div>:null}
 
   {level==='l3'&&!editing&&net.topo?<div ref={mapBox} style={{flex:1,display:'flex',minHeight:620}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q={mq} selected={pick?.id??''} onSelect={p=>setPick(p)}/></div>:null}
-  {level==='l3'&&editing?<div className="net-map"><TopologyView csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired} focus={focus} sites={siteOf} scope={scope.site==='·none'?{site:''}:scope} initialEdit/></div>:null}
+  {level==='l3'&&editing?<div className="net-map"><TopologyView csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired} focus={focus} sites={siteOf} scope={{}} initialEdit/></div>:null}
   {level==='l3'&&!editing&&pick&&net.topo?<NodePanel csrf={csrf} place={pick} topo={net.topo} hosts={net.hosts} alarms={net.alarms} onClose={()=>setPick(null)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onPick={setPick}/>:null}
   {level==='sites'?<div className="page-pad"><Panel title="Площадки и сегменты" flush><table className="panel-table"><thead><tr><th>Площадка</th><th>Сегменты</th><th className="num">Хостов</th></tr></thead><tbody>{(sites?.nodes??[]).map(s=><tr key={s.key}><td><b>{s.label||'—'}</b></td><td>{s.children.map(c=>(c.label||'без сегмента')+' · '+fmt(c.count)).join(', ')}</td><td className="num">{fmt(s.count)}</td></tr>)}</tbody></table>{sites&&!sites.nodes.length?<p className="muted pad">Площадок с хостами нет.</p>:null}</Panel></div>:null}
   {level==='l2'?<div className="page-pad"><Panel title={'Связи L2 · '+l2.length} flush>{l2.length?<table className="panel-table"><thead><tr><th>Устройство</th><th>Сосед</th><th>Достоверность</th><th>Основание</th></tr></thead><tbody>{l2.map((l,i)=><tr key={i}><td>{nodes.get(l.a)?.label??l.a}</td><td>{nodes.get(l.b)?.label??l.b}</td><td><Pill tone={l.confidence==='confirmed'?'green':l.confidence==='probable'?'blue':'grey'}>{l.confidence==='confirmed'?'подтверждена':l.confidence==='probable'?'вероятна':'слабая'}</Pill></td><td className="muted">{l.evidence.map(e=>e.detail).join('; ')}</td></tr>)}</tbody></table>:<p className="muted pad">Связей L2 нет: соседи по LLDP/CDP и MAC-таблицы коммутаторов ещё не собраны (SNMP-цели коммутаторов — в «Обнаружении»).</p>}</Panel></div>:null}

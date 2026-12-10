@@ -71,8 +71,8 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
  return <div className="mk">
   {head??<div className="ttl"><h1>Обнаружение <small>{all?n(all.total):''}</small></h1></div>}
   <div className="kpis" role="toolbar" aria-label="Сводка обнаружения">
-   <button className={'kpi'+(view==='all'?' on':'')} onClick={()=>{setView('all');setOffset(0)}}><b>{all?n(all.total):'…'}</b>обнаружено</button>
-   <button className={'kpi m'+(view==='new'?' on':'')} onClick={()=>{setView('new');setOffset(0)}}><b>{fresh?n(fresh.total):'…'}</b>не в учёте</button>
+   <button className={'kpi'+(view==='all'?' on':'')} onClick={()=>{setView('all');setOffset(0);setVer(x=>x+1)}}><b>{all?n(all.total):'…'}</b>обнаружено</button>
+   <button className={'kpi m'+(view==='new'?' on':'')} onClick={()=>{setView('new');setOffset(0);setVer(x=>x+1)}}><b>{fresh?n(fresh.total):'…'}</b>не в учёте</button>
    <button className="kpi" aria-expanded={side} onClick={()=>setSide(true)}><b>{cols?n(cols.total):'…'}</b>{plural(cols?.total??0,'коллектор','коллектора','коллекторов')}{offline?<> · <span style={{color:'var(--bad)'}}>{offline} без связи</span></>:null}</button>
    <button className="kpi w" onClick={()=>setSide(true)}><b>{props?n(props.total):'…'}</b>{plural(props?.total??0,'сеть ждёт','сети ждут','сетей ждут')} решения</button>
    <div style={{marginLeft:'auto',display:'flex',gap:8,paddingBottom:8}}>
