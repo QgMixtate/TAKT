@@ -61,10 +61,10 @@ try{
  await page.locator('.health-table tr.h-row',{hasText:'CRM Web'}).first().click();await expect(page.locator('.health-side')).toContainText('Распространение состояния');await expect(page.locator('.health-side')).toContainText('Карточка системы');
  await page.getByRole('combobox',{name:'Разрез дерева'}).selectOption('site');await expect(page.locator('.health-table')).toContainText('площадка');await page.screenshot({path:'../.local/c53-health.png'});
  checks.push('C53.06 health tree: direction and site views down to hosts and reasons, side panel with colour path');
- // C53.05: «Схема сети» — уровни, дерево подсетей, паспорт подсети с аномалиями
- await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Схема сети/}).click();await page.locator('.network .tree-item').first().click();await expect(page.locator('.net-side')).toContainText('Аномалии');
- await page.getByRole('tab',{name:'L2 — коммутаторы'}).click();await expect(page.locator('.network')).toContainText('Связи L2');await page.getByRole('tab',{name:'Площадки'}).click();await expect(page.locator('.network')).toContainText('Площадки и сегменты');await page.getByRole('tab',{name:'L3 — подсети'}).click();
- checks.push('C53.05 network levels: subnet tree with passport and anomalies, L2 and sites views');
+ // C53.05/C58.09: «Схема сети» — уровни, подсеть на схеме → паспорт подсети с аномалиями в панели справа
+ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Схема сети/}).click();await page.getByRole('button',{name:/\d+\.\d+\.\d+\.\d+\/\d+$/}).first().click();await expect(page.locator('.net-panel')).toContainText('Аномалии');
+ await page.getByRole('tab',{name:'L2',exact:true}).click();await expect(page.locator('.network')).toContainText('Связи L2');await page.getByRole('tab',{name:'Площадки'}).click();await expect(page.locator('.network')).toContainText('Площадки и сегменты');await page.getByRole('tab',{name:'L3',exact:true}).click();
+ checks.push('C53.05 network levels: subnet on the map opens its passport with anomalies, L2 and sites views');
  // C57.04 (решение 02.12): отдельного раздела «Платформы» нет — платформы в «Системах»
  await expect(page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Платформы/})).toHaveCount(0);checks.push('C57.04 platforms live in Systems: no separate Platforms section');
  // C57.04: метки — справочник у администратора, метка в фильтре «Систем»
@@ -134,7 +134,7 @@ try{
  if((await page.content()).includes('web-smoke-secret-51'))throw new Error('secret visible in the page');
  await page.screenshot({path:'../.local/c51-collect-web.png',fullPage:true});checks.push('C51.03 credential saved in Sources without the secret coming back; collect target created by «Собрать подробно» on a discovered host');
  // C22.04: редактируемая схема — своё устройство сохраняется в центре и видно после перезагрузки
- await page.getByRole('button',{name:/Схема сети/}).click();await page.getByRole('button',{name:'✎ Редактировать'}).click();
+ await page.getByRole('button',{name:/Схема сети/}).click();await page.getByRole('button',{name:'Редактировать',exact:true}).click();
  await page.getByLabel('Добавить устройство').selectOption('switch');await page.locator('.topo-side').getByLabel('Название').fill('Коммутатор smoke');
  const mapReply=page.waitForResponse(r=>r.url().endsWith('/api/v1/topology/map')&&r.request().method()==='PUT');await page.getByRole('button',{name:'Сохранить схему'}).click();
  if((await mapReply).status()!==200)throw new Error('network map save failed');await expect(page.getByText('Схема сохранена')).toBeVisible();

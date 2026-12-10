@@ -1,0 +1,244 @@
+import {Fragment,useMemo,useRef,useState,type ReactNode} from 'react';
+import {api,c58,type Alarm,type RegistryHost,type Segment,type Topology,type TopologyLink,type TopologyNode} from './api';
+import {useLoad} from './ui';
+import {n as fmt,plural,since} from './mk';
+
+// C58.09 — «Схема сети» (L3) точно по итоговому макету 12 (decisions/final-mockups/12-shema-seti.png): ярусы
+// Интернет → шлюз → ядро → доступ → подсети (с числом хостов), точка состояния у узла, переключатель «Схема · Загрузка»:
+// в «Загрузке» цвет и процент — загрузка канала по счётчикам портов (отчёт L2), толщина — скорость, двойная линия — LACP,
+// стрелка посередине — направление (↔ — в обе стороны), подсказка канала при наведении. По узлу — панель поверх схемы.
+
+type Role='internet'|'router'|'firewall'|'core'|'access'|'group'|'host';
+type Pt={x:number;y:number};
+type Place={id:string;role:Role;x:number;y:number;label:string;sub:string;icon:Icon;scale:number;dot?:string;count?:number;node?:TopologyNode;subnet?:string;hosts?:TopologyNode[]};
+type Icon='cloud'|'router'|'firewall'|'switch'|'rack'|'bolt'|'grid'|'desk';
+type Wire={a:Place;b:Place;link?:TopologyLink;dashed?:boolean;path:string;mid:Pt;vertical:boolean;ab:boolean};
+
+const C={ok:'#1E9E62',warn:'#D9A21B',bad:'#C4251A',grey:'#B8C0CC',line:'#B8C4D2',blue:'#1E7BB0',text:'#141B26',muted:'#5E6A7B'};
+const soft:Record<string,string>={[C.ok]:'#E5F5ED',[C.warn]:'#FBF3DC',[C.bad]:'#FDECEA'};
+const roleName:Record<Role,string>={internet:'',router:'шлюз',firewall:'МЭ',core:'ядро',access:'доступ',group:'',host:''};
+const loadColor=(p:number)=>p>=85?C.bad:p>=60?C.warn:C.ok;
+const width=(mbps?:number)=>!mbps?1.5:mbps>=40000?3.4:mbps>=10000?2.9:mbps>=1000?2.0:1.5;
+const speedText=(m?:number)=>!m?'':m>=1000?(m/1000).toLocaleString('ru-RU')+' Гбит/с':m+' Мбит/с';
+const bps=(v:number)=>v>=1e9?(v/1e9).toFixed(1).replace('.',',')+' Гбит/с':v>=1e6?Math.round(v/1e6)+' Мбит/с':Math.round(v/1e3)+' кбит/с';
+
+function IconG({icon,x,y,scale}:{icon:Icon;x:number;y:number;scale:number}){
+ const sw=(1.6/scale).toFixed(2);
+ const body:Record<Icon,ReactNode>={
+  cloud:<path d="M-9 6H8a5 5 0 0 0 0-10a7 7 0 0 0-13-2a5 5 0 0 0-4 12z"/>,
+  router:<><circle r="10"/><path d="M-6 0H6M3-3L6 0L3 3M0-6V6M-3 3L0 6L3 3M-3-3L0-6L3-3"/></>,
+  firewall:<><rect x="-11" y="-9" width="22" height="18" rx="2"/><path d="M-11-3H11M-11 3H11M-4-9V-3M5-3V3M-4 3V9"/></>,
+  switch:<><rect x="-12" y="-4" width="24" height="11" rx="2"/><path d="M-8 3h2M-4 3h2M0 3h2M4 3h2M-7-10H7M4-12L7-10L4-8M7-7H-7"/></>,
+  rack:<><rect x="-8" y="-11" width="16" height="22" rx="2"/><path d="M-8-4H8M-8 3H8"/><circle cx="-4" cy="-7.5" r=".9"/><circle cx="-4" cy="-.5" r=".9"/><circle cx="-4" cy="6.5" r=".9"/></>,
+  bolt:<><rect x="-7" y="-11" width="14" height="22" rx="2"/><path d="M1-6L-3 1H1L-1 6"/></>,
+  grid:<><rect x="-11" y="-10" width="22" height="20" rx="2"/><path d="M-7-6h5v5h-5zM2-6h5v5H2zM-7 2h5v5h-5zM2 2h5v5H2z"/></>,
+  desk:<><rect x="-11" y="-9" width="22" height="14" rx="2"/><path d="M-4 9H4M0 5V9"/></>};
+ return <g transform={`translate(${x},${y}) scale(${scale})`} fill="#F2F8FC" stroke={C.blue} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{body[icon]}</g>;
+}
+
+function Arrow({x,y,angle,color,both}:{x:number;y:number;angle:number;color:string;both:boolean}){
+ return <><rect x={x-11} y={y-8} width="22" height="16" rx="8" fill="#fff" stroke={color} strokeOpacity=".5"/>
+  <g transform={`translate(${x},${y}) rotate(${angle})`}><path d="M-6 0H6M3 -3.5L6.5 0L3 3.5" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+   {both?<path d="M-3 -3.5L-6.5 0L-3 3.5" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>:null}</g></>;
+}
+
+// путь между ярусами: вниз от a, по горизонтали на средней высоте, вниз к b (углы скруглены)
+function elbow(a:Pt,b:Pt,ya:number,yb:number,yMid:number):{d:string;mid:Pt;vertical:boolean}{
+ if(Math.abs(a.x-b.x)<1)return {d:`M${a.x} ${ya}L${b.x} ${yb}`,mid:{x:a.x,y:(ya+yb)/2},vertical:true};
+ const r=9,dir=b.x>a.x?1:-1;
+ return {d:`M${a.x} ${ya}L${a.x} ${yMid-r}Q${a.x} ${yMid} ${a.x+dir*r} ${yMid}L${b.x-dir*r} ${yMid}Q${b.x} ${yMid} ${b.x} ${yMid+r}L${b.x} ${yb}`,mid:{x:(a.x+b.x)/2,y:yMid},vertical:false};
+}
+
+export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onSelect,selected}:{topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];site:string;siteName:string;collector:string;q:string;onSelect:(p:Place|null,host?:TopologyNode)=>void;selected:string}){
+ const [load,setLoad]=useState(true),[tip,setTip]=useState<{x:number;y:number;text:ReactNode}|null>(null);
+ const box=useRef<HTMLDivElement>(null);
+ const model=useMemo(()=>build(topo,hosts,alarms,segments,site),[topo,hosts,alarms,segments,site]);
+ const {places,wires,W,H,total}=model;
+ const fq=q.trim().toLowerCase();
+ const hit=(p:Place)=>!!fq&&(p.label.toLowerCase().includes(fq)||p.sub.toLowerCase().includes(fq)||(p.hosts??[]).some(h=>h.label.toLowerCase().includes(fq)||(h.detail??'').includes(fq)||(hosts.get(h.asset_uid??'')?.ip??'').startsWith(fq)));
+ const tipFor=(w:Wire)=>{const l=w.link;if(!l)return null;const ld=l.load;
+  return <><b>{w.a.label}{l.port_a?' '+l.port_a:''} ↔ {w.b.label}{l.port_b?' '+l.port_b:''}</b><span>{[speedText(l.speed_mbps),l.lacp?'LACP ×'+l.lacp:''].filter(Boolean).join(' · ')}</span>
+   {ld?<span>{(w.ab?'→ ':'← ')+fmt(Math.round(w.ab?ld.ab_pct:ld.ba_pct))+' % ('+bps(w.ab?ld.ab_bps:ld.ba_bps)+') · '+(w.ab?'← ':'→ ')+fmt(Math.round(w.ab?ld.ba_pct:ld.ab_pct))+' % ('+bps(w.ab?ld.ba_bps:ld.ab_bps)+')'}</span>:<span>загрузки нет — счётчики порта ещё не собраны</span>}
+   {ld?<span className="muted-w">за {since(new Date(Date.now()-ld.window_seconds*1000).toISOString())} · {new Date(ld.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span>:null}</>};
+ const titleW=siteName.length*8.4+20;
+ return <div className="cv" ref={box} onMouseLeave={()=>setTip(null)}>
+  <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
+   <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
+   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · коллектор '+collector:''}</text>
+   <g transform={`translate(${W-260},14)`} role="radiogroup" aria-label="Вид схемы">
+    <rect width="150" height="26" rx="6" fill="#fff" stroke="#E3E7EE"/>
+    {(['Схема','Загрузка'] as const).map((t,i)=>{const on=(i===1)===load;return <g key={t} role="radio" aria-checked={on} style={{cursor:'pointer'}} onClick={()=>setLoad(i===1)}>
+     <rect x={2+i*74} y="2" width="72" height="22" rx="5" fill={on?'#EEF5FB':'#fff'}/><text x={38+i*74} y="17" textAnchor="middle" style={{fontSize:11,fontWeight:on?600:400,fill:on?C.blue:'#4A5566'}}>{t}</text></g>})}
+   </g>
+   {wires.map((w,i)=>{const ld=w.link?.load;const color=load&&ld?loadColor(ld.pct):load&&(w.link?.speed_mbps||w.b.role==='group'&&!w.dashed)?C.ok:C.line;const sw=width(w.link?.speed_mbps);
+    const both=!ld||Math.min(ld.ab_pct,ld.ba_pct)*3>=Math.max(ld.ab_pct,ld.ba_pct);const fwd=!ld||ld.ab_pct>=ld.ba_pct;
+    const ang=w.vertical?(fwd===w.ab?90:-90):(fwd===w.ab?0:180);
+    const pctW=ld&&Math.round(ld.pct)>=10?36:30;
+    return <g key={i} className="lk" onMouseMove={e=>{const r=box.current!.getBoundingClientRect();const t=tipFor(w);if(t)setTip({x:e.clientX-r.left+12,y:e.clientY-r.top+12,text:t})}} onMouseLeave={()=>setTip(null)}>
+     <path d={w.path} fill="none" stroke="transparent" strokeWidth="14"/>
+     {w.link?.lacp&&!w.vertical&&Math.abs(w.a.y-w.b.y)<1?<path d={`M${Math.min(w.a.x,w.b.x)+25} ${w.a.y-2.5}H${Math.max(w.a.x,w.b.x)-25}M${Math.min(w.a.x,w.b.x)+25} ${w.a.y+2.5}H${Math.max(w.a.x,w.b.x)-25}`} fill="none" stroke={color} strokeWidth="1.6"/>
+      :<path d={w.path} fill="none" stroke={color} strokeWidth={w.link?.lacp?sw+.8:sw} strokeDasharray={w.dashed?'6 4':undefined}/>}
+     {load&&w.link&&w.b.role!=='access'?<><Arrow x={w.mid.x} y={w.mid.y} angle={ang} color={color} both={both}/>
+      {ld?(w.vertical?<><rect x={w.mid.x+8} y={w.mid.y-8} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x+8+pctW/2} y={w.mid.y+3.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>
+       :<><rect x={w.mid.x-pctW/2} y={w.mid.y-24} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x} y={w.mid.y-12.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>):null}</>:null}
+    </g>})}
+   {places.map(p=>{const r=p.scale*13.2,on=selected===p.id||hit(p);return <g key={p.id} className="nd" role="button" aria-label={p.role==='group'?p.label+' '+p.sub:p.label} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onSelect(p)}}>
+    <rect x={p.x-44} y={p.y-r-6} width="88" height={r+60} fill="transparent"/>
+    {on?<circle cx={p.x} cy={p.y} r={r+9} fill="#EEF5FB" stroke={C.blue} strokeOpacity=".35"/>:null}
+    <IconG icon={p.icon} x={p.x} y={p.y} scale={p.scale}/>
+    {p.dot?<circle cx={p.x+r*0.97} cy={p.y-r*0.97} r="4.5" fill={p.dot} stroke="#fff" strokeWidth="1.6"/>:null}
+    {p.count!=null?(()=>{const t=fmt(p.count);const w=9.6+t.length*6.6;return <><rect x={p.x+8} y={p.y+10} width={w} height="15" rx="7.5" fill="#1F2E48"/><text x={p.x+8+w/2} y={p.y+21} textAnchor="middle" style={{fontSize:9.5,fontWeight:600,fill:'#fff'}}>{t}</text></>})():null}
+    <text x={p.x} y={p.y+(p.role==='group'?34:p.scale>1.3?34:34)} textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:C.text}}>{p.label}</text>
+    {p.sub?<text x={p.x} y={p.y+47} textAnchor="middle" style={{fontSize:9.5,fill:C.muted}}>{p.sub}</text>:null}
+   </g>})}
+   {!places.length?<text x={W/2} y={H/2} textAnchor="middle" style={{fontSize:12,fill:C.muted}}>На площадке нет узлов с сетевыми данными</text>:null}
+  </svg>
+  {tip?<div className="tip" style={{left:tip.x,top:tip.y,flexDirection:'column',alignItems:'flex-start',maxWidth:360}}>{tip.text}</div>:null}
+ </div>;
+}
+
+export type MapPlace=Place;
+
+function hostDot(h:TopologyNode,hosts:Map<string,RegistryHost>,alarms:Map<string,Alarm>):string{
+ const a=h.asset_uid?alarms.get(h.asset_uid):undefined;if(a)return a.severity==='crit'?C.bad:C.warn;
+ const r=h.asset_uid?hosts.get(h.asset_uid):undefined;return !r?C.grey:r.freshness==='fresh'?C.ok:r.freshness==='stale'?C.warn:C.grey;
+}
+const worst=(dots:string[])=>dots.includes(C.bad)?C.bad:dots.includes(C.warn)?C.warn:dots.includes(C.ok)?C.ok:C.grey;
+
+function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Alarm>,segments:Segment[],site:string){
+ const byId=new Map(topo.nodes.map(n=>[n.id,n]));
+ const adj=new Map<string,{other:string;link:TopologyLink}[]>();
+ for(const l of topo.links){for(const [a,b] of [[l.a,l.b],[l.b,l.a]]){const x=adj.get(a)??[];x.push({other:b,link:l});adj.set(a,x)}}
+ const siteOfNode=(n:TopologyNode)=>n.site_id??(n.asset_uid?hosts.get(n.asset_uid)?.site_id:undefined);
+ // подсети площадки — по большинству хостов; хосты подсети — связи host–subnet (L3)
+ const subnets=topo.nodes.filter(n=>n.kind==='subnet').map(s=>{const hs=(adj.get(s.id)??[]).map(e=>byId.get(e.other)!).filter((h,i,all)=>h&&h.kind==='host'&&all.findIndex(x=>x?.id===h.id)===i);
+  const votes=new Map<string,number>();for(const h of hs){const k=siteOfNode(h)??'';votes.set(k,(votes.get(k)??0)+1)}
+  const best=[...votes].sort((a,b)=>b[1]-a[1])[0]?.[0]??'';return {s,hosts:hs,site:best}}).filter(x=>!site||x.site===site).filter(x=>x.hosts.length);
+ const isSwitch=(n?:TopologyNode)=>!!n&&n.kind==='host'&&n.device==='switch';
+ const isRouter=(n?:TopologyNode)=>!!n&&n.kind==='host'&&(n.router||n.device==='router');
+ const inSite=(n:TopologyNode)=>!site||siteOfNode(n)===site;
+ const switches=topo.nodes.filter(n=>isSwitch(n)&&inSite(n));
+ const routers=topo.nodes.filter(n=>isRouter(n)&&!isSwitch(n)&&inSite(n));
+ const swNeighbors=(id:string)=>(adj.get(id)??[]).filter(e=>e.link.layer==='L2'&&isSwitch(byId.get(e.other))).length;
+ const toRouter=(id:string)=>(adj.get(id)??[]).some(e=>isRouter(byId.get(e.other)));
+ const core=switches.filter(s=>toRouter(s.id)||swNeighbors(s.id)>=2&&switches.length>2).sort((a,b)=>a.label.localeCompare(b.label,'ru'));
+ const coreIds=new Set(core.map(c=>c.id));
+ const access=switches.filter(s=>!coreIds.has(s.id)).sort((a,b)=>a.label.localeCompare(b.label,'ru'));
+ // подсеть — под коммутатором, к которому подключено больше всего её хостов (связи L2 по MAC)
+ const subnetSwitch=new Map<string,string>();
+ for(const x of subnets){const votes=new Map<string,number>();for(const h of x.hosts)for(const e of adj.get(h.id)??[])if(e.link.layer==='L2'&&isSwitch(byId.get(e.other)))votes.set(e.other,(votes.get(e.other)??0)+1);
+  const best=[...votes].sort((a,b)=>b[1]-a[1])[0]?.[0];if(best)subnetSwitch.set(x.s.id,best)}
+ const gws=topo.nodes.filter(n=>n.kind==='gateway'&&(adj.get(n.id)??[]).some(e=>routers.some(r=>r.id===e.other)||subnets.some(s=>s.s.id===e.other)));
+ const places:Place[]=[],wires:Wire[]=[];
+ const yTop=90,yCore=225,yAcc=400,yGrp=545;
+ // ярус 1: Интернет → шлюзы (в ряд)
+ let x=90;const top:Place[]=[];
+ if(gws.length||routers.length){top.push({id:'internet',role:'internet',x,y:yTop,label:'Интернет',sub:gws.map(g=>g.label).slice(0,2).join(', '),icon:'cloud',scale:1.6});x+=150}
+ for(const r of routers){top.push({id:r.id,role:'router',x,y:yTop,label:r.label,sub:roleName.router,icon:'router',scale:1.55,dot:hostDot(r,hosts,alarms),node:r});x+=150}
+ places.push(...top);
+ for(let i=1;i<top.length;i++){const a=top[i-1],b=top[i];const link=topo.links.find(l=>l.layer==='L2'&&(l.a===a.id&&l.b===b.id||l.a===b.id&&l.b===a.id));
+  wires.push({a,b,link,path:`M${a.x+22} ${yTop}L${b.x-22} ${yTop}`,mid:{x:(a.x+b.x)/2,y:yTop},vertical:false,ab:!link||link.a===a.id})}
+ // ярус 2: ядро — первое под последним шлюзом, далее вправо
+ const coreX0=top.length?top[top.length-1].x:110;
+ const coreP=core.map((c,i)=>({id:c.id,role:'core' as Role,x:coreX0+i*200,y:yCore,label:c.label,sub:roleName.core,icon:'switch' as Icon,scale:1.55,dot:hostDot(c,hosts,alarms),node:c}));
+ places.push(...coreP);
+ const last=top[top.length-1];
+ for(const c of coreP){const link=topo.links.find(l=>l.layer==='L2'&&(l.a===c.id||l.b===c.id)&&top.some(t=>l.a===t.id||l.b===t.id));
+  const t=link?top.find(t=>link.a===t.id||link.b===t.id)!:c===coreP[0]?last:undefined;if(!t)continue;
+  const e=elbow(t,c,yTop+58,yCore-27,(yTop+yCore)/2+10);wires.push({a:t,b:c,link,path:e.d,mid:e.mid,vertical:e.vertical,ab:!link||link.a===t.id})}
+ for(let i=1;i<coreP.length;i++){const a=coreP[i-1],b=coreP[i];const link=topo.links.find(l=>l.layer==='L2'&&(l.a===a.id&&l.b===b.id||l.a===b.id&&l.b===a.id));
+  if(link)wires.push({a,b,link,path:`M${a.x+25} ${yCore}L${b.x-25} ${yCore}`,mid:{x:(a.x+b.x)/2,y:yCore},vertical:false,ab:link.a===a.id})}
+ // ярус 3–4: доступ и подсети под ним; подсети без коммутатора — под ядром/шлюзом
+ const groupsOf=(sw:string)=>subnets.filter(s=>subnetSwitch.get(s.s.id)===sw);
+ const orphan=subnets.filter(s=>!subnetSwitch.has(s.s.id)||!access.some(a=>a.id===subnetSwitch.get(s.s.id)));
+ let gx=110;
+ const groupPlace=(s:typeof subnets[number],px:number):Place=>{
+  const seg=segments.find(g=>g.cidr===s.s.label);const kinds=new Map<string,number>();for(const h of s.hosts)kinds.set(h.device??'unknown',(kinds.get(h.device??'unknown')??0)+1);
+  const main=[...kinds].sort((a,b)=>b[1]-a[1])[0]?.[0]??'server';
+  const icon:Icon=main==='hypervisor'?'grid':main==='workstation'?'desk':main==='switch'||main==='router'?'bolt':'rack';
+  const name=seg?.name??(main==='hypervisor'?'Гипервизоры':main==='workstation'?'Рабочие места':main==='switch'||main==='router'?'Управление':'Серверы');
+  return {id:s.s.id,role:'group',x:px,y:yGrp,label:name,sub:s.s.label,icon,scale:1.2,dot:worst(s.hosts.map(h=>hostDot(h,hosts,alarms))),count:s.hosts.length,subnet:s.s.label,hosts:s.hosts,node:s.s}};
+ for(const a of access){const gs=groupsOf(a.id);const span=Math.max(1,gs.length);const ax=gx+(span-1)*70;
+  const ap:Place={id:a.id,role:'access',x:ax,y:yAcc,label:a.label,sub:roleName.access,icon:'switch',scale:1.2,dot:hostDot(a,hosts,alarms),node:a};places.push(ap);
+  const up=topo.links.find(l=>l.layer==='L2'&&(l.a===a.id||l.b===a.id)&&coreP.some(c=>l.a===c.id||l.b===c.id));const cp=up?coreP.find(c=>up.a===c.id||up.b===c.id)!:coreP[0];
+  if(cp){const e=elbow(cp,ap,yCore+58,yAcc-28,(yCore+yAcc)/2+20);wires.push({a:cp,b:ap,link:up,path:e.d,mid:e.mid,vertical:e.vertical,ab:!up||up.a===cp.id})}
+  gs.forEach((s,i)=>{const g=groupPlace(s,gx+i*140);places.push(g);const e=elbow(ap,g,yAcc+56,yGrp-28,(yAcc+yGrp)/2);wires.push({a:ap,b:g,path:e.d,mid:e.mid,vertical:e.vertical,ab:true})});
+  gx+=span*140}
+ // подсети без коммутатора доступа — пунктиром от правого узла ядра (или шлюза): вправо на его уровне и вниз, мимо других узлов
+ const parent=coreP[coreP.length-1]??top[top.length-1];
+ for(const s of orphan){const g=groupPlace(s,Math.max(gx,(parent?.x??0)+140));places.push(g);
+  if(parent){const r=9,x0=parent.x+27,y0=parent.y;wires.push({a:parent,b:g,path:`M${x0} ${y0}L${g.x-r} ${y0}Q${g.x} ${y0} ${g.x} ${y0+r}L${g.x} ${yGrp-28}`,mid:{x:g.x,y:(y0+yGrp)/2},vertical:true,ab:true,dashed:true})}
+  gx=g.x+140}
+ const W=Math.max(960,...places.map(p=>p.x+120)),H=places.length?Math.max(...places.map(p=>p.y))+90:400;
+ const total=subnets.reduce((t,s)=>t+s.hosts.length,0);
+ return {places,wires,W,H,total};
+}
+
+// путь от Интернета до узла по связям (для панели узла): Интернет › шлюз › ядро › доступ
+export function pathTo(topo:Topology,target:string):string[]{
+ const byId=new Map(topo.nodes.map(n=>[n.id,n]));const adj=new Map<string,string[]>();
+ for(const l of topo.links){(adj.get(l.a)??adj.set(l.a,[]).get(l.a)!).push(l.b);(adj.get(l.b)??adj.set(l.b,[]).get(l.b)!).push(l.a)}
+ const start=topo.nodes.filter(n=>n.kind==='gateway').map(n=>n.id);const prev=new Map<string,string>();const seen=new Set(start);const qu=[...start];
+ while(qu.length){const c=qu.shift()!;if(c===target)break;for(const o of adj.get(c)??[]){const n=byId.get(o);if(seen.has(o)||!n||n.kind==='subnet')continue;seen.add(o);prev.set(o,c);qu.push(o)}}
+ if(!prev.has(target))return [];const out:string[]=[];let c:string|undefined=prev.get(target);while(c){const n=byId.get(c);out.unshift(n?.kind==='gateway'?'Интернет':n?.label??c);c=prev.get(c)}return out;
+}
+
+export function useNetData(onExpired:()=>void){
+ const [topo,topoErr]=useLoad<Topology>(()=>api.topology(),[],onExpired);
+ const [reg]=useLoad<RegistryHost[]>(async()=>{const out:RegistryHost[]=[];for(let off=0;off<5000;off+=500){const p=await api.hosts({limit:500,offset:off});out.push(...p.items);if(p.items.length<500)break}return out},[],onExpired);
+ const [al]=useLoad(()=>api.alarms({state:'open',limit:500}),[],onExpired);
+ const [segs]=useLoad(()=>c58.segments({state:'active'}),[],onExpired);
+ const [cols]=useLoad(()=>c58.collectors(),[],onExpired);
+ const hosts=useMemo(()=>new Map((reg??[]).map(h=>[h.asset_uid,h])),[reg]);
+ const alarms=useMemo(()=>{const m=new Map<string,Alarm>();for(const a of al?.items??[]){const x=m.get(a.asset_uid);if(!x||a.severity==='crit'&&x.severity!=='crit')m.set(a.asset_uid,a)}return m},[al]);
+ return {topo,topoErr,hosts,alarms,segments:segs?.items??[],collectors:cols?.items??[]};
+}
+
+export {Fragment};
+
+// Панель узла поверх схемы (макет 12): хост — тип, IP, порт подключения, путь, система, состояние; подсеть — состав
+// и хосты (выбор — панель хоста); устройство — порты связей с загрузкой. «Показать в «Хостах»», «Сканировать».
+const classText:Record<string,string>={server:'сервер',workstation:'АРМ',virtual_machine:'ВМ',hypervisor:'гипервизор',router:'маршрутизатор',switch:'коммутатор',unknown:'устройство'};
+export function NodePanel({csrf,place,topo,hosts,alarms,onClose,onOpenAsset,onOpenHosts,onPick}:{csrf:string;place:Place;topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onPick:(p:Place)=>void}){
+ const [note,setNote]=useState('');
+ const byId=new Map(topo.nodes.map(n=>[n.id,n]));
+ const linksOf=(id:string)=>topo.links.filter(l=>l.a===id||l.b===id);
+ const tagOf=(asset?:string)=>{const a=asset?alarms.get(asset):undefined;return a?<span className={'tag '+(a.severity==='crit'?'m':'y')}>{a.severity==='crit'?'авария':'внимание'}</span>:null};
+ const close=<button className="drawer-x" aria-label="Закрыть" onClick={onClose}>×</button>;
+ if(place.role==='group'){const hs=place.hosts??[];
+  // паспорт подсети (C53.05): неизвестный шлюз, один IP у разных активов, хосты без свежего сбора
+  const own=linksOf(place.id);const gws=own.map(l=>byId.get(l.a===place.id?l.b:l.a)).filter((g):g is TopologyNode=>g?.kind==='gateway');
+  const conflicts=own.reduce((t,l)=>t+(l.conflicts?.length??0),0);const stale=hs.filter(h=>hosts.get(h.asset_uid??'')?.freshness!=='fresh').length;
+  const anomalies=[...gws.filter(g=>!g.asset_uid).map(g=>'Неизвестный шлюз '+g.label+' — не найден в реестре'),...(conflicts?['Один IP у разных активов: '+conflicts+' связ.']:[]),...(stale?[stale+' '+plural(stale,'узел','узла','узлов')+' без свежего сбора']:[])];
+  return <div className="side-r slide net-panel" role="complementary" aria-label={'Подсеть '+place.sub} style={{width:360}}>{close}
+   <div style={{display:'flex',alignItems:'center',gap:8}}><h2 style={{fontFamily:'Manrope',fontSize:19,margin:0}}>{place.label}</h2></div>
+   <dl className="kv"><dt>Сеть</dt><dd className="mono">{place.sub}</dd><dt>Хостов</dt><dd>{fmt(hs.length)}</dd>
+    <dt>Шлюз</dt><dd>{gws.map(g=>g.label+(g.asset_uid?'':' (неизвестный)')).join(', ')||'—'}</dd></dl>
+   <div className="card"><h3>Аномалии · {anomalies.length}</h3>{anomalies.length?<div className="lst">{anomalies.map((x,i)=><div key={i} className="problem-text">{x}</div>)}</div>:<p className="muted">Не найдено.</p>}</div>
+   <div className="card"><h3>Хосты</h3><div className="lst">{hs.slice(0,200).map(h=>{const r=h.asset_uid?hosts.get(h.asset_uid):undefined;
+    return <div key={h.id}><button className="a" style={{color:'var(--text)'}} onClick={()=>onPick({id:h.id,role:'host',x:0,y:0,label:h.label,sub:'',icon:'rack',scale:1,node:h})}>{h.label}</button><b>{r?.ip??h.detail??''}</b></div>})}</div></div>
+   <div className="toolbar"><button className="btn s p" onClick={onOpenHosts}>Показать в «Хостах»</button></div>
+  </div>}
+ const n=place.node;const asset=n?.asset_uid;const r=asset?hosts.get(asset):undefined;const a=asset?alarms.get(asset):undefined;
+ const isHost=n?.kind==='host'&&n.device!=='switch'&&!(n.router||n.device==='router');
+ const access=n?linksOf(n.id).filter(l=>l.layer==='L2').map(l=>({l,o:byId.get(l.a===n.id?l.b:l.a)})).find(x=>x.o?.device==='switch'):undefined;
+ const portText=access?[access.o!.label,access.l.a===n!.id?access.l.port_b:access.l.port_a,speedText(access.l.speed_mbps)].filter(Boolean).join(' · '):'—';
+ const path=n?pathTo(topo,n.id):[];
+ const ip=r?.ip??n?.detail??'';
+ return <div className="side-r slide net-panel" role="complementary" aria-label={place.label} style={{width:360}}>{close}
+  <div style={{display:'flex',alignItems:'center',gap:8}}><h2 style={{fontFamily:'Manrope',fontSize:19,margin:0}}>{place.label}</h2>{tagOf(asset)}</div>
+  <dl className="kv">
+   <dt>Тип</dt><dd>{[classText[n?.device??(isHost?'server':'unknown')]??'устройство',r?.platforms?.[0]?.name?(r.platforms[0].name):'',!isHost?roleName[place.role]:''].filter(Boolean).join(' · ')}</dd>
+   {ip?<><dt>IP</dt><dd className="mono">{ip}</dd></>:null}
+   {isHost?<><dt>Порт</dt><dd>{portText}</dd></>:null}
+   {path.length?<><dt>Путь</dt><dd>{path.join(' › ')}</dd></>:null}
+   {r?<><dt>Система</dt><dd>{r.system_name?<><a>{r.system_name}</a>{r.component_name?' › '+r.component_name:''}</>:<span className="muted">вне систем</span>}</dd></>:null}
+   <dt>Состояние</dt><dd>{a?<><span className={'dot '+(a.severity==='crit'?'ba':'wa')}/>{a.label} {Math.round(a.last_value)}{a.metric.endsWith('pct')||a.metric.includes('cpu')||a.metric.includes('mem')||a.metric.includes('disk')?' %':''} · {since(a.opened_at)}</>:r?<><span className={'dot '+(r.freshness==='fresh'?'ok':r.freshness==='stale'?'wa':'gr')}/>{r.freshness==='fresh'?'норма':r.freshness==='stale'?'данные устарели':'нет данных'}</>:<span className="muted">—</span>}</dd>
+  </dl>
+  {!isHost&&n?<div className="card"><h3>Связи</h3><div className="lst">{linksOf(n.id).filter(l=>l.layer==='L2'&&byId.get(l.a===n.id?l.b:l.a)?.device==='switch'||l.load).map((l,i)=>{const o=byId.get(l.a===n.id?l.b:l.a);
+   return <div key={i}>{(l.a===n.id?l.port_a:l.port_b)??''} → {o?.label??'?'}<b>{[speedText(l.speed_mbps),l.lacp?'LACP ×'+l.lacp:'',l.load?Math.round(l.load.pct)+' %':''].filter(Boolean).join(' · ')}</b></div>})}</div></div>:null}
+  {note?<div className="note" role="status">{note}</div>:null}
+  <div className="toolbar">{asset?<button className="btn s p" onClick={()=>onOpenAsset(asset)}>Показать в «Хостах»</button>:<button className="btn s p" onClick={onOpenHosts}>Показать в «Хостах»</button>}
+   {ip&&/^\d+\.\d+\.\d+\.\d+$/.test(ip)?<button className="btn s" onClick={()=>void c58.scan(csrf,ip).then(x=>setNote('Сканирование поставлено: '+x.network_name)).catch(e=>setNote(e instanceof Error?e.message:'Адрес вне сегментов'))}>Сканировать</button>:null}</div>
+ </div>;
+}

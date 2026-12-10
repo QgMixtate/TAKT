@@ -1242,3 +1242,16 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .lst>div{display:flex;justify-content:space-between;gap:10px;padding:7px 14px;font-size:12.5px;border-bottom:1px solid var(--line-2)}
 .mk .lst>div:last-child{border-bottom:0}
 .mk .lst b{font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* C58.09 — макет 12 «Схема сети»: уровни, полотно, подсказка канала, сведения узла */
+.content.flush>.network.mk-net{display:flex;flex-direction:column}
+.mk .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff;flex:none}
+.mk .seg button{padding:6px 11px;font-size:12.5px;color:var(--text-2);border:0;border-right:1px solid var(--line);background:#fff;white-space:nowrap}
+.mk .seg button:last-child{border-right:0}.mk .seg button.on{background:#EEF5FB;color:var(--blue);font-weight:600}
+.mk .cv{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden;min-height:0;position:relative}
+.mk .cv svg{width:100%;height:auto;display:block}
+.mk .cv text{font-family:Inter,sans-serif}
+.mk .tip{position:absolute;background:var(--navy);color:#fff;border-radius:6px;padding:6px 9px;font-size:12px;z-index:4;box-shadow:0 4px 12px rgba(0,0,0,.2);display:flex;gap:3px;pointer-events:none}
+.mk .tip .muted-w{color:#B8C4D2}
+.mk .kv{display:grid;grid-template-columns:110px 1fr;gap:8px 10px;font-size:12.5px;margin:0}
+.mk .kv dt{color:var(--muted)}.mk .kv dd{margin:0;color:var(--text)}
+.mk .net-panel{width:360px}

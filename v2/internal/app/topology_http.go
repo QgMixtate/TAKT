@@ -25,7 +25,8 @@ type TopologyNode struct {
 	Detail string `json:"detail,omitempty"`
 	Asset  string `json:"asset_uid,omitempty"`
 	Router bool   `json:"router,omitempty"`
-	Device string `json:"device,omitempty"` // C22.04: тип устройства по фактам (только для host)
+	Device string `json:"device,omitempty"`  // C22.04: тип устройства по фактам (только для host)
+	Site   string `json:"site_id,omitempty"` // C58.09: площадка коллектора — у устройств из отчётов L2
 }
 
 type TopologyEvidence struct {

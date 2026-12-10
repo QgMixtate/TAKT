@@ -94,12 +94,31 @@ func (r *Registry) addL2(ctx context.Context, tx pgx.Tx, tenant string, hosts []
 		}
 	}
 	graph := topology.Build(input, 2)
+	hostByName := map[string]string{} // короткое имя хоста схемы L3 → узел (сосед LLDP с агентом — тот же узел)
+	for _, n := range out.Nodes {
+		if n.Kind == "host" {
+			hostByName[shortName(n.Label)] = n.ID
+		}
+	}
+	extOwner := map[string]string{} // ext:<chassis> → устройство, которое его видит
+	for _, d := range devs {
+		for _, n := range d.Neighbors {
+			if _, ok := extOwner["ext:"+n.ChassisID]; !ok {
+				extOwner["ext:"+n.ChassisID] = d.Target
+			}
+		}
+	}
 	node := func(ep topology.Endpoint) (string, bool) {
 		switch {
+		case strings.HasPrefix(ep.Node, "ext:"):
+			if id, ok := hostByName[extName(devs, extOwner[ep.Node], ep.Node)]; ok {
+				return id, true
+			}
+			return ep.Node, true
 		case strings.HasPrefix(ep.Node, "mac:"):
 			id, ok := macHost[strings.TrimPrefix(ep.Node, "mac:")]
 			return id, ok
-		case strings.HasPrefix(ep.Node, "ext:"), strings.HasPrefix(ep.Node, "subnet:"):
+		case strings.HasPrefix(ep.Node, "subnet:"):
 			return ep.Node, true
 		}
 		id, ok := nodeOf[ep.Node]
@@ -119,7 +138,7 @@ func (r *Registry) addL2(ctx context.Context, tx pgx.Tx, tenant string, hosts []
 			n.Asset = strings.TrimPrefix(id, "host:")
 		}
 		if d := devByTarget(devs, ep.Node); d != nil {
-			n.Detail = d.Address
+			n.Detail, n.Site = d.Address, d.Site
 			if d.Asset != nil {
 				n.Asset = *d.Asset
 			}

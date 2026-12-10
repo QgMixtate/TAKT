@@ -22,11 +22,11 @@ try{
  await page.locator('.asset-link').filter({has:page.locator('strong',{hasText:/^vm$/})}).first().click();await expect(card).toBeVisible();await card.getByRole('tab',{name:'Инвентаризация 1.2',exact:true}).click();await card.locator('details.inv12>summary',{hasText:'Маршруты и порты'}).click();await expect(card.locator('.inv12-record').first()).toBeVisible();
  await card.locator('h3',{hasText:'Инвентаризация'}).scrollIntoViewIfNeeded();await shot('04-card-real-host',false);await page.getByRole('button',{name:'Закрыть карточку'}).click();
  // схема сети
- await page.getByRole('button',{name:/Схема сети/}).click();await expect(page.locator('.topo-node').first()).toBeVisible();await shot('05-topology');
- await page.locator('.topo-node.router').first().click();await shot('06-topology-router');
- await page.getByLabel('Найти на схеме').fill('10.20.0.107');await page.locator('.topo-node',{hasText:'demo-ws-007'}).click();await shot('07-topology-conflict');
+ await page.getByRole('button',{name:/Схема сети/}).click();await expect(page.getByRole('img',{name:/^Схема сети/})).toBeVisible();await shot('05-topology');
+ await page.getByRole('button',{name:/\d+\.\d+\.\d+\.\d+\/\d+$/}).first().click();await shot('06-topology-subnet');
+ await page.getByPlaceholder('Хост, подсеть, IP, MAC').fill('10.20.0.107');await shot('07-topology-search');
  // C22.04: редактирование схемы — своё устройство, кабель, зона, авто-раскладка, сохранение в центре
- await page.getByLabel('Найти на схеме').fill('');await page.getByRole('button',{name:'✎ Редактировать'}).click();
+ await page.getByPlaceholder('Хост, подсеть, IP, MAC').fill('');await page.getByRole('button',{name:'Редактировать',exact:true}).click();
  await page.getByLabel('Добавить устройство').selectOption('switch');await page.locator('.topo-side').getByLabel('Название').fill('Коммутатор ядра');
  await page.getByLabel('Добавить устройство').selectOption('firewall');await page.locator('.topo-side').getByLabel('Название').fill('Межсетевой экран');
  await page.getByRole('button',{name:'⟷ Связь'}).click();

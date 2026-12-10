@@ -23,7 +23,8 @@
         "detail": {"type": "string", "maxLength": 300},
         "asset_uid": {"type": "string", "format": "uuid"},
         "router": {"type": "boolean"},
-        "device": {"enum": ["server", "workstation", "virtual_machine", "hypervisor", "router", "switch", "unknown"]}
+        "device": {"enum": ["server", "workstation", "virtual_machine", "hypervisor", "router", "switch", "unknown"]},
+        "site_id": {"type": "string", "format": "uuid"}
       },
       "required": ["id", "kind", "label"],
       "additionalProperties": false
