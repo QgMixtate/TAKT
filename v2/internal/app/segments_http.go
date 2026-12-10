@@ -89,7 +89,7 @@ func orderParam(v url.Values) (bool, bool) {
 func (r *Registry) segmentHandlers() map[string]route51 {
 	return map[string]route51{
 		"GET /api/v1/segments": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			v, ok := queryOnly(w, req, "site", "collector", "origin", "state", "stale", "q", "sort", "order", "offset", "limit")
+			v, ok := queryOnly(w, req, "site", "collector", "origin", "state", "stale", "credential", "q", "sort", "order", "offset", "limit")
 			if !ok {
 				return
 			}
@@ -99,7 +99,7 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 			}
 			stale, ok1 := boolParam(v, "stale")
 			desc, ok2 := orderParam(v)
-			q := sources.SegmentQuery{Site: v.Get("site"), Collector: v.Get("collector"), Origin: v.Get("origin"), State: v.Get("state"), Q: v.Get("q"), Stale: stale,
+			q := sources.SegmentQuery{Site: v.Get("site"), Collector: v.Get("collector"), Origin: v.Get("origin"), State: v.Get("state"), Q: v.Get("q"), Credential: v.Get("credential"), Stale: stale,
 				Sort: v.Get("sort"), Desc: desc, Offset: offset, Limit: limit}
 			if !ok1 || !ok2 || !sources.ValidSegmentQuery(q) {
 				access.APIError(w, 400, "INVALID_QUERY")
@@ -194,7 +194,12 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 			if !readOperationBody(w, req, &body) {
 				return
 			}
-			r.discoveryDo(w, req, http.StatusAccepted, "jobs:write", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+			// «собрать подробно» ставит цели сбора — как и групповое «Собрать подробно», только администратор
+			permission := "jobs:write"
+			if body.Collect {
+				permission = "sources:admin"
+			}
+			r.discoveryDo(w, req, http.StatusAccepted, permission, func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
 				out, e := src51.ScanNow(ctx, tx, id.TenantID, id.UserID, body)
 				if e == nil {
 					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.scan_requested", "discovery_run", out.Run)
@@ -280,7 +285,7 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 		})},
 		// C58.04: «Обнаруженные устройства» — узлы всех сегментов с фильтрами
 		"GET /api/v1/discovery/devices": {"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			v, ok := queryOnly(w, req, "site", "collector", "network", "q", "kind", "disposition", "state", "port", "in_registry", "bound", "seen_from", "seen_to", "sort", "order", "offset", "limit")
+			v, ok := queryOnly(w, req, "site", "collector", "network", "q", "kind", "disposition", "state", "port", "in_registry", "bound", "seen_from", "seen_to", "sort", "group", "order", "offset", "limit")
 			if !ok {
 				return
 			}
@@ -290,7 +295,7 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 			}
 			desc, ok2 := orderParam(v)
 			q := sources.DeviceQuery{Site: v.Get("site"), Collector: v.Get("collector"), Network: v.Get("network"), Q: v.Get("q"), Kind: v.Get("kind"), Disposition: v.Get("disposition"),
-				State: v.Get("state"), InRegistry: v.Get("in_registry"), Bound: v.Get("bound"), Sort: v.Get("sort"), Desc: desc, Offset: offset, Limit: limit}
+				State: v.Get("state"), InRegistry: v.Get("in_registry"), Bound: v.Get("bound"), Sort: v.Get("sort"), Group: v.Get("group"), Desc: desc, Offset: offset, Limit: limit}
 			if p := v.Get("port"); p != "" {
 				n, e := strconv.Atoi(p)
 				if e != nil || n < 1 {

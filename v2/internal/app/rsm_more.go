@@ -30,6 +30,8 @@ type RSMNav struct {
 	Tickets    int `json:"tickets_open"`
 	Alarms     int `json:"alarms_open"` // C55.02
 	Sites      int `json:"sites"`
+	// C58.07 (макеты 13–14): «Обнаружение · N» — найденные узлы активных сегментов, не разобранные (не в учёте)
+	DiscoveryNew int `json:"discovery_new"`
 }
 
 func (r *Registry) RSMNav(ctx context.Context, id accessport.Identity) (RSMNav, error) {
@@ -46,7 +48,8 @@ JOIN cmdb.services sv ON sv.tenant_id=e.tenant_id AND sv.service_uid=e.service_u
 (SELECT count(*) FROM assets.reconciliation_conflicts WHERE tenant_id=$1 AND state='open'),
 (SELECT count(*) FROM itsm.tickets WHERE tenant_id=$1 AND resolved_at IS NULL AND closed_at IS NULL),
 (SELECT count(*) FROM monitoring.alarms WHERE tenant_id=$1 AND state='open'),
-(SELECT count(*) FROM scope.sites WHERE tenant_id=$1)`, id.TenantID).Scan(&out.Systems, &out.Components, &out.Hosts, &out.Conflicts, &out.Tickets, &out.Alarms, &out.Sites); e != nil {
+(SELECT count(*) FROM scope.sites WHERE tenant_id=$1),
+(SELECT count(*) FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=$1 AND n.active AND h.state='present' AND h.disposition='new')`, id.TenantID).Scan(&out.Systems, &out.Components, &out.Hosts, &out.Conflicts, &out.Tickets, &out.Alarms, &out.Sites, &out.DiscoveryNew); e != nil {
 		return out, e
 	}
 	mine, e := r.Owners.Worklist(ctx, tx, id.TenantID, id.UserID, "mine", "", 999)

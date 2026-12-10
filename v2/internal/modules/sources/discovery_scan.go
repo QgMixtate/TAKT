@@ -93,6 +93,9 @@ type ScanInput struct {
 	Target    string   `json:"target"`
 	Collector string   `json:"collector_id,omitempty"` // пусто — чей сегмент содержит адреса (наименьший)
 	Probes    []string `json:"probes,omitempty"`       // пусто — пробы сегмента
+	// C58.07: «собрать подробно» — после обследования найденным узлам цели сбора (учётка — заданная или из области)
+	Collect    bool   `json:"collect,omitempty"`
+	Credential string `json:"credential_id,omitempty"`
 }
 
 type ScanResult struct {
@@ -118,7 +121,7 @@ func (Store) ScanNow(ctx context.Context, tx pgx.Tx, tenant, actor string, in Sc
 	if in.Collector != "" && !identifier.Valid(in.Collector) {
 		return out, domain.Invalid
 	}
-	if len(in.Probes) > 0 && !validProbes(in.Probes) {
+	if len(in.Probes) > 0 && !validProbes(in.Probes) || in.Credential != "" && (!in.Collect || !identifier.Valid(in.Credential)) {
 		return out, domain.Invalid
 	}
 	if e = lockSegments(ctx, tx, tenant); e != nil {
@@ -151,8 +154,8 @@ ORDER BY masklen(n.cidr) DESC, n.network_id LIMIT 1 FOR UPDATE`, tenant, from.St
 		probes = in.Probes
 	}
 	out.Run = identifier.New()
-	if _, e = tx.Exec(ctx, `INSERT INTO sources.discovery_runs(tenant_id,run_id,network_id,trigger,requested_by,range_from,range_to,probes) VALUES($1,$2,$3,'scan',$4,$5::inet,$6::inet,$7)`,
-		tenant, out.Run, out.Network, actor, rangeFrom, rangeTo, probes); e != nil {
+	if _, e = tx.Exec(ctx, `INSERT INTO sources.discovery_runs(tenant_id,run_id,network_id,trigger,requested_by,range_from,range_to,probes,collect,collect_credential) VALUES($1,$2,$3,'scan',$4,$5::inet,$6::inet,$7,$8,NULLIF($9,'')::uuid)`,
+		tenant, out.Run, out.Network, actor, rangeFrom, rangeTo, probes, in.Collect, in.Credential); e != nil {
 		if errors.Is(discoveryConflict(e), domain.Conflict) {
 			return out, ErrSegmentBusy
 		}
@@ -216,6 +219,7 @@ type SiteSchedule struct {
 	Site      string     `json:"site_id"`
 	SiteName  string     `json:"site_name"`
 	Minutes   *int       `json:"schedule_minutes"` // nil — нет расписания
+	AtMinute  *int       `json:"at_minute"`        // C58.07: время запуска (UTC, минуты от полуночи) у «ежедневно/еженедельно»
 	Active    bool       `json:"active"`
 	Segments  int        `json:"segments"`
 	ChangedBy *string    `json:"changed_by"`
@@ -226,7 +230,7 @@ type SiteSchedule struct {
 
 // SiteSchedules — все площадки организации с их расписанием (site — одна площадка).
 func (Store) SiteSchedules(ctx context.Context, tx pgx.Tx, tenant, site string) ([]SiteSchedule, error) {
-	rows, e := tx.Query(ctx, `SELECT st.site_id::text,st.name,s.schedule_minutes,COALESCE(s.active,false),
+	rows, e := tx.Query(ctx, `SELECT st.site_id::text,st.name,s.schedule_minutes,s.at_minute,COALESCE(s.active,false),
  (SELECT count(*) FROM sources.discovery_networks n WHERE n.tenant_id=st.tenant_id AND n.site_id=st.site_id AND n.active)::int,
  s.changed_by,s.changed_at,
  (SELECT max(r.requested_at) FROM sources.discovery_runs r JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE r.tenant_id=st.tenant_id AND n.site_id=st.site_id AND r.trigger='site_schedule'),
@@ -241,12 +245,17 @@ WHERE st.tenant_id=$1 AND ($2='' OR st.site_id::text=$2) ORDER BY lower(st.name)
 	for rows.Next() {
 		var x SiteSchedule
 		var m *int32
-		if e = rows.Scan(&x.Site, &x.SiteName, &m, &x.Active, &x.Segments, &x.ChangedBy, &x.ChangedAt, &x.LastRunAt, &x.Revision); e != nil {
+		var at *int16
+		if e = rows.Scan(&x.Site, &x.SiteName, &m, &at, &x.Active, &x.Segments, &x.ChangedBy, &x.ChangedAt, &x.LastRunAt, &x.Revision); e != nil {
 			return nil, e
 		}
 		if m != nil {
 			v := int(*m)
 			x.Minutes = &v
+		}
+		if at != nil {
+			v := int(*at)
+			x.AtMinute = &v
 		}
 		out = append(out, x)
 	}
@@ -254,9 +263,11 @@ WHERE st.tenant_id=$1 AND ($2='' OR st.site_id::text=$2) ORDER BY lower(st.name)
 }
 
 // SiteScheduleInput — задать (минуты 60…10080) или снять (null) расписание площадки; revision — как в списке.
+// AtMinute (0…1439, UTC) — время запуска, только у «ежедневно» (1440) и «еженедельно» (10080).
 type SiteScheduleInput struct {
 	Revision string `json:"revision"`
 	Minutes  *int   `json:"schedule_minutes"`
+	AtMinute *int   `json:"at_minute,omitempty"`
 }
 
 func (st Store) SetSiteSchedule(ctx context.Context, tx pgx.Tx, tenant, actor, site string, in SiteScheduleInput) (SiteSchedule, error) {
@@ -273,15 +284,15 @@ func (st Store) SetSiteSchedule(ctx context.Context, tx pgx.Tx, tenant, actor, s
 	if list[0].Revision != in.Revision {
 		return list[0], domain.Revision
 	}
-	if in.Minutes != nil && !validSchedule(in.Minutes) {
+	if in.Minutes != nil && !validSchedule(in.Minutes) || in.AtMinute != nil && (in.Minutes == nil || *in.AtMinute < 0 || *in.AtMinute > 1439 || (*in.Minutes != 1440 && *in.Minutes != 10080)) {
 		return list[0], domain.Invalid
 	}
 	if in.Minutes == nil {
 		_, e = tx.Exec(ctx, `UPDATE sources.site_discovery_schedules SET active=false,changed_by=$3,changed_at=now(),revision=revision+1 WHERE tenant_id=$1 AND site_id=$2`, tenant, site, actor)
 	} else {
-		_, e = tx.Exec(ctx, `INSERT INTO sources.site_discovery_schedules(tenant_id,site_id,schedule_minutes,active,changed_by) VALUES($1,$2,$3,true,$4)
-ON CONFLICT (tenant_id,site_id) DO UPDATE SET schedule_minutes=EXCLUDED.schedule_minutes,active=true,changed_by=EXCLUDED.changed_by,changed_at=now(),revision=sources.site_discovery_schedules.revision+1`,
-			tenant, site, *in.Minutes, actor)
+		_, e = tx.Exec(ctx, `INSERT INTO sources.site_discovery_schedules(tenant_id,site_id,schedule_minutes,active,changed_by,at_minute) VALUES($1,$2,$3,true,$4,$5)
+ON CONFLICT (tenant_id,site_id) DO UPDATE SET schedule_minutes=EXCLUDED.schedule_minutes,at_minute=EXCLUDED.at_minute,active=true,changed_by=EXCLUDED.changed_by,changed_at=now(),revision=sources.site_discovery_schedules.revision+1`,
+			tenant, site, *in.Minutes, actor, in.AtMinute)
 	}
 	if e != nil {
 		return list[0], e

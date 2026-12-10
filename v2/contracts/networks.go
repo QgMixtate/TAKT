@@ -41,7 +41,8 @@ type NetworksReport struct {
 	Source      string             `json:"source_id"`
 	Generation  string             `json:"generation_id"`
 	CollectedAt time.Time          `json:"collected_at"`
-	Platform    string             `json:"platform"` // linux|windows
+	Platform    string             `json:"platform"`          // linux|windows
+	OSName      string             `json:"os_name,omitempty"` // C58.07: «Astra Linux 1.7», «Windows Server 2022» — для списка коллекторов
 	Interfaces  []NetworkInterface `json:"interfaces"`
 	Routes      []NetworkRoute     `json:"routes"`
 	Neighbors   []NetworkNeighbor  `json:"neighbors"`
@@ -69,7 +70,7 @@ func shortName(s string) bool {
 func (r NetworksReport) Check(now time.Time) error {
 	bad := errors.New("networks report invalid")
 	if r.Major != 1 || !metricsUUID.MatchString(r.ReportID) || !metricsUUID.MatchString(r.Tenant) || !metricsUUID.MatchString(r.Source) || !metricsUUID.MatchString(r.Generation) ||
-		r.CollectedAt.Before(now.Add(-time.Hour)) || r.CollectedAt.After(now.Add(2*time.Minute)) || (r.Platform != "linux" && r.Platform != "windows") ||
+		r.CollectedAt.Before(now.Add(-time.Hour)) || r.CollectedAt.After(now.Add(2*time.Minute)) || (r.Platform != "linux" && r.Platform != "windows") || (r.OSName != "" && !shortName(r.OSName)) ||
 		r.Interfaces == nil || r.Routes == nil || r.Neighbors == nil || len(r.Interfaces) > 256 || len(r.Routes) > 1024 || len(r.Neighbors) > 4096 {
 		return bad
 	}

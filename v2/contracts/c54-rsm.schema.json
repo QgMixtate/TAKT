@@ -2363,6 +2363,10 @@
     "sites": {
      "type": "integer",
      "minimum": 0
+    },
+    "discovery_new": {
+     "type": "integer",
+     "minimum": 0
     }
    },
    "required": [
@@ -2373,7 +2377,8 @@
     "my_tasks",
     "tickets_open",
     "alarms_open",
-    "sites"
+    "sites",
+    "discovery_new"
    ],
    "additionalProperties": false
   },

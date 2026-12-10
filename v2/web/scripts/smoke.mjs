@@ -105,33 +105,32 @@ try{
  await page.getByRole('button',{name:'Загрузить'}).click();await expect(page.getByRole('status').filter({hasText:'размещено: 1'})).toBeVisible();await expect(page.getByText('SITE_NOT_FOUND')).toBeVisible();
  await expect(page.locator('.infra-table')).toContainText('APC SRT 6kVA');
  checks.push('C55.03 infrastructure axis: room, rack, host placed by units, impact with systems, CSV import with per-line errors');
- // C51: «Обнаружение» — вкладки, подсеть из боковой панели, запуск, результат настоящего collector
+ // C58.07 (итоговые макеты 13–14): «Обнаружение» — сводка, «Коллекторы и сегменты» выезжает и закрывается по Esc
  await page.getByRole('button',{name:/Обнаружение/}).click();await expect(page.getByRole('heading',{name:'Обнаружение.'})).toBeVisible();
- // C58.06 (макет 22): по умолчанию — «Обнаруженные устройства»: сводка, «Сканировать сейчас», справа коллекторы и сегменты
- await expect(page.getByRole('toolbar',{name:'Сводка обнаружения'})).toContainText('обнаружено');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);await page.getByRole('button',{name:/коллекторов/}).click();await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);
- await page.getByRole('tab',{name:/^Сегменты/}).click();
- await page.getByRole('button',{name:'+ Новая подсеть'}).click();let drawer=page.getByRole('dialog',{name:'Новая подсеть'});
- await drawer.getByLabel('Название').fill('Loopback');await drawer.getByLabel('Подсеть (CIDR)').fill('10.0.0.0/16');await drawer.getByRole('button',{name:/Добавить подсеть/}).click();await expect(drawer.getByRole('alert')).toBeVisible();
- await drawer.getByLabel('Подсеть (CIDR)').fill('127.0.0.0/30');await drawer.getByRole('button',{name:/Добавить подсеть/}).click();await expect(drawer).toBeHidden();
- await expect(page.getByRole('button',{name:/Loopback/})).toBeVisible();
- await page.getByRole('button',{name:'Сканировать',exact:true}).click();await expect(page.getByText('завершено').first()).toBeVisible({timeout:150000});
- await expect(page.locator('.systems-main').getByRole('cell',{name:/^127\.0\.0\.1(\s|$)/})).toBeVisible(); // C57.03: под адресом — имя по обратному DNS, если оно есть у резолвера collector
- await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:'../.local/c51-discovery-web.png',fullPage:true});checks.push('C51 discovery: tabs, /16 refused with a visible error in the drawer, subnet created, run by button, real collector result shown');
- // C58.06 (макет 23): «Площадки» — площадка стенда, коллектор и его сегмент 127.0.0.0/30; «Обнаруженные устройства» — найденные узлы
- await page.getByRole('button',{name:/^Площадки/}).click();await expect(page.locator('.site-item').first()).toBeVisible();await expect(page.locator('.segments-table')).toContainText('127.0.0.0/30');
- await page.getByRole('button',{name:/Обнаружение/}).click();await page.getByRole('tab',{name:'Обнаруженные устройства'}).click();await page.getByLabel('Представление').selectOption({label:'Представление: Все'});await expect(page.locator('.devices-table')).toContainText('127.0.0.1');
- await page.screenshot({path:'../.local/c58-sites-devices-web.png',fullPage:true});checks.push('C58.06: Sites shows the stand site, collector and segment; discovered devices list shows the found node');
- // C51.03: учётка в боковой панели (секрет не возвращается), «Собирать…» у узла без отпечатка ключа → цель сбора
- await page.getByRole('tab',{name:'Учётки сбора'}).click();await page.getByRole('button',{name:'+ Новая учётка'}).click();drawer=page.getByRole('dialog',{name:'Новая учётка'});
+ await expect(page.getByRole('toolbar',{name:'Сводка обнаружения'})).toContainText('обнаружено');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);await page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/коллектор/}).click();await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);
+ // C51 в «Площадках»: сегмент вручную (шире /22 — ошибка в окне), обнаружение по «Сканировать» у коллектора, результат настоящего collector
+ await page.getByRole('button',{name:/^Площадки/}).click();await expect(page.locator('.sites-col tbody tr').first()).toBeVisible();
+ await page.getByRole('button',{name:'+ Сегмент вручную'}).click();let drawer=page.getByRole('dialog',{name:'Новый сегмент'});
+ await drawer.getByLabel('Название сегмента').fill('Loopback');await drawer.getByLabel('Сеть',{exact:true}).fill('10.0.0.0/16');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer.getByRole('alert')).toBeVisible();
+ await drawer.getByLabel('Сеть',{exact:true}).fill('127.0.0.0/30');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer).toBeHidden();
+ await expect(page.locator('.mk table').last()).toContainText('127.0.0.0/30');
+ await page.getByRole('button',{name:'Сканировать',exact:true}).first().click();
+ await page.getByRole('button',{name:/Обнаружение/}).click();await page.getByRole('button',{name:/обнаружено/}).click();
+ await expect(async()=>{await page.getByRole('button',{name:/обнаружено/}).click();await expect(page.getByRole('cell',{name:/^127\.0\.0\.1(\s|$)/})).toBeVisible({timeout:3000})}).toPass({timeout:150000});
+ await page.setViewportSize({width:1600,height:1000});await page.screenshot({path:'../.local/c58-discovery-web.png'});
+ await page.getByRole('button',{name:/^Площадки/}).click();await page.screenshot({path:'../.local/c58-sites-web.png'});
+ checks.push('C51/C58.07 discovery: manual segment in Sites (/16 refused in the dialog), scan by collector, real collector result in discovered devices; screens 13–14');
+ // C51.03: учётка — в «Источниках» (секрет не возвращается); «Собрать подробно» у найденного узла → цель сбора
+ await page.getByRole('button',{name:/^Источники/}).click();await page.getByRole('tab',{name:'Учётки сбора'}).click();await page.getByRole('button',{name:'+ Новая учётка'}).click();drawer=page.getByRole('dialog',{name:'Новая учётка'});
  await drawer.getByLabel('Название').fill('Linux RO');await drawer.getByLabel('Логин').fill('scanprobe');await drawer.getByLabel('по паролю').check();await drawer.getByLabel('Пароль').fill('web-smoke-secret-51');
  const credReply=page.waitForResponse(r=>r.url().endsWith('/api/v1/discovery/credentials')&&r.request().method()==='POST');await drawer.getByRole('button',{name:/Сохранить учётку/}).click();
  const credBody=await (await credReply).text();if(credBody.includes('web-smoke-secret-51'))throw new Error('collect credential secret returned to the browser');
  await expect(page.getByRole('cell',{name:'Linux RO'})).toBeVisible();await expect(page.getByRole('heading',{name:/CA домена для WinRM/})).toBeVisible();await expect(page.getByRole('button',{name:'+ Загрузить сертификат CA'})).toBeVisible();
- await page.getByRole('tab',{name:/^Сегменты/}).click();await page.getByRole('row',{name:/127\.0\.0\.1/}).getByRole('button',{name:'Собирать…'}).click();
- drawer=page.getByRole('dialog',{name:'Собирать 127.0.0.1'});await expect(drawer.getByLabel(/Отпечаток ключа хоста/)).toBeVisible();
- await drawer.getByRole('button',{name:/Создать цель сбора/}).click();await expect(page.getByRole('cell',{name:'127.0.0.1:22'})).toBeVisible();await expect(page.getByRole('tab',{name:'Цели сбора'})).toHaveAttribute('aria-selected','true');await expect(page.getByRole('tab',{name:'Подсети'})).toHaveAttribute('aria-selected','false');await page.mouse.move(0,0);await page.waitForTimeout(300);
+ await page.getByRole('button',{name:/Обнаружение/}).click();await page.getByRole('button',{name:/обнаружено/}).click();
+ await page.getByRole('checkbox',{name:'Выбрать 127.0.0.1'}).click();await page.getByRole('button',{name:'Собрать подробно'}).click();await expect(page.getByRole('status')).toContainText(/выполнено|цель уже есть/);
+ await page.getByRole('button',{name:/^Источники/}).click();await page.getByRole('tab',{name:'Цели сбора'}).click();await expect(page.getByRole('cell',{name:'127.0.0.1:22'})).toBeVisible();await page.mouse.move(0,0);await page.waitForTimeout(300);
  if((await page.content()).includes('web-smoke-secret-51'))throw new Error('secret visible in the page');
- await page.screenshot({path:'../.local/c51-collect-web.png',fullPage:true});checks.push('C51.03 credential saved from the drawer without the secret coming back; collect target created from a discovered host without a host key fingerprint');
+ await page.screenshot({path:'../.local/c51-collect-web.png',fullPage:true});checks.push('C51.03 credential saved in Sources without the secret coming back; collect target created by «Собрать подробно» on a discovered host');
  // C22.04: редактируемая схема — своё устройство сохраняется в центре и видно после перезагрузки
  await page.getByRole('button',{name:/Схема сети/}).click();await page.getByRole('button',{name:'✎ Редактировать'}).click();
  await page.getByLabel('Добавить устройство').selectOption('switch');await page.locator('.topo-side').getByLabel('Название').fill('Коммутатор smoke');

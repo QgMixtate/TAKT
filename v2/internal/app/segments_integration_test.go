@@ -61,7 +61,7 @@ func TestC58CollectorNetworksSegments(t *testing.T) {
 	a, b := newCollector(strings.Repeat("a5", 32)), newCollector(strings.Repeat("b5", 32))
 	now := time.Now().UTC()
 	report := func(c col, at time.Time, ifaces []contracts.NetworkInterface, routes []contracts.NetworkRoute) contracts.NetworksReport {
-		return contracts.NetworksReport{Major: 1, ReportID: identifier.New(), Tenant: tenant, Source: c.source, Generation: c.gen, CollectedAt: at, Platform: "linux",
+		return contracts.NetworksReport{Major: 1, ReportID: identifier.New(), Tenant: tenant, Source: c.source, Generation: c.gen, CollectedAt: at, Platform: "linux", OSName: "Astra Linux 1.7",
 			Interfaces: ifaces, Routes: routes, Neighbors: []contracts.NetworkNeighbor{{IP: "10.170.108.1", MAC: "52:54:00:aa:bb:cc", Interface: "eth0"}}}
 	}
 	sign := func(c col, r contracts.NetworksReport, prefix string) []byte {
@@ -257,7 +257,7 @@ func TestC58CollectorNetworksSegments(t *testing.T) {
 		t.Fatalf("collectors %+v", cols)
 	}
 	for _, c := range cols.Items {
-		if c.ID == a.source && (c.Address == nil || *c.Address != "10.170.108.15" || c.Platform == nil || c.Segments != 2 || c.Proposals != 1) {
+		if c.ID == a.source && (c.Address == nil || *c.Address != "10.170.108.15" || c.Platform == nil || c.Segments != 2 || c.Proposals != 1 || c.OSName == nil || *c.OSName != "Astra Linux 1.7") {
 			t.Fatalf("collector a %+v", c)
 		}
 	}

@@ -183,6 +183,7 @@ func (c *Collector) networksReport(now time.Time) (contracts.NetworksReport, err
 	if runtime.GOOS == "windows" {
 		r.Platform = "windows"
 	}
+	r.OSName = osName()
 	var e error
 	if r.Interfaces, e = readInterfaces(); e != nil {
 		return r, e

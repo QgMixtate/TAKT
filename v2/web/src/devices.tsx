@@ -1,159 +1,249 @@
-import {useEffect,useMemo,useState} from 'react';
-import {api,ApiError,c58,errorMessage,type C58Collector,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComponentRow,type Segment,type SegmentProposal,type SiteSchedule} from './api';
-import {fmt,useLoad} from './ui';
+import {Fragment,useEffect,useMemo,useState} from 'react';
+import {api,ApiError,c58,errorMessage,type C58Collector,type CollectCredential,type Device,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComposition,type Segment,type SegmentProposal,type SiteSchedule} from './api';
+import {useLoad} from './ui';
+import {Cb,Drop,Th,hm,n,plural,seen,since,span,useOutside} from './mk';
+import {schedLabel} from './sites';
 
-// C58.06 — «Обнаружение» по макету 22 (decisions/C58-mockups): сводка, «Сканировать сейчас» (адрес, диапазон, подсеть —
-// только внутри сегментов), «Обнаружить всё» и расписание, обнаруженные устройства с фильтрами и групповыми
-// действиями («Взять в учёт», «Привязать к системе…» — всплывающим окном, «Собрать подробно», «Ещё»), справа —
-// коллекторы и сегменты по площадкам с сетями, ждущими решения.
+// C58.07 — «Обнаружение» точно по итоговому макету 14 (decisions/final-mockups/14-obnaruzhenie.png): заголовок и полоса
+// счётчиков (обнаружено, не в учёте, коллекторов, сети ждут решения), справа расписание и «Обнаружить всё» (главная);
+// строка «Сканировать адрес, диапазон или подсеть» (коллектор, учётные данные, «собрать подробно»); фильтры по шаблону 19
+// («Представление ▾», поиск, «Группировать ▾», «Сохранить», чипы, «+ Фильтр», «Сбросить»); полоса выбранных с групповыми
+// действиями и «все N по фильтру»; таблица устройств; «Коллекторы и сегменты» — выезжающая панель («×»/Esc).
 
-const kindName:Record<DeviceKind,[string,string]>={windows:['С','Windows'],linux:['С','Linux'],network:['К','сетевое (SNMP)'],web:['В','веб-интерфейс'],unknown:['?','нет данных']};
-const views:[string,string,Partial<DeviceQuery>][]=[['new','Не в учёте',{disposition:'new',state:'present'}],['all','Все',{}],['taken','В учёте',{disposition:'taken'}],['ignored','Не учитывать',{disposition:'ignored'}],['missing','Пропали',{state:'missing'}]];
-const day=(v:string)=>{const d=new Date(v),t=new Date();return d.toDateString()===t.toDateString()?'сегодня '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})};
-const ago=(v:string|null)=>{if(!v)return '';const m=Math.floor((Date.now()-new Date(v).getTime())/60000);return m<60?m+' мин':m<2880?Math.floor(m/60)+' ч':Math.floor(m/1440)+' дн'};
+const kindName:Record<DeviceKind,[string,string]>={windows:['С','Windows'],linux:['С','Linux'],network:['К','сетевое устройство (SNMP)'],web:['В','веб-интерфейс'],unknown:['?','нет данных']};
+type View={key:string;label:string;q:Partial<DeviceQuery>;mine?:boolean};
+const builtin:View[]=[{key:'new',label:'Не в учёте',q:{disposition:'new',state:'present'}},{key:'all',label:'Все',q:{}},{key:'taken',label:'В учёте',q:{disposition:'taken'}},{key:'ignored',label:'Не учитывать',q:{disposition:'ignored'}},{key:'missing',label:'Пропали',q:{state:'missing'}}];
+const groups:[string,string][]=[['network','сегмент'],['site','площадка'],['disposition','учёт'],['kind','тип'],['','нет']];
 const codeName:Record<string,string>={REQUESTED:'ждёт коллектор',IN_REGISTRY:'уже в реестре',BOUND:'привязан',TAKE_PENDING:'уже ждёт коллектор',IGNORED:'не учитывается',NOT_FOUND:'не найдено',TAKEN:'уже в учёте',NOT_IGNORED:'не было в «Не учитывать»',NO_METHOD:'нет SSH/WinRM/SNMP',NO_CREDENTIAL:'нет учётных данных в области коллектора',TARGET_EXISTS:'цель уже есть',INVALID:'ошибка',QUEUED:'в очереди',AGENT_PRESENT:'агент уже есть',INSTALL_RUNNING:'установка уже идёт'};
 const summary=(items:DeviceOutcome[])=>{const m=new Map<string,number>();for(const o of items){const k=o.result==='done'?(o.code?codeName[o.code]??o.code:'выполнено'):codeName[o.code??'']??o.code??o.result;m.set(k,(m.get(k)??0)+1)}return [...m.entries()].map(([k,v])=>k+': '+v).join(' · ')};
-const schedules:[number|null,string][]=[[null,'вручную'],[60,'каждый час'],[360,'каждые 6 ч'],[1440,'ежедневно'],[10080,'еженедельно']];
 const reasonName:Record<SegmentProposal['reason'],string>={routed:'найдена за маршрутизатором',too_wide:'шире /22 — включить частями',other_collector:'уже у другого коллектора'};
+const periods:[string,string][]=[['','вручную'],['60','каждый час'],['360','каждые 6 ч'],['1440','ежедневно'],['10080','еженедельно']];
+const savedKey='takt.discovery.views';
+const loadSaved=():View[]=>{try{return JSON.parse(localStorage.getItem(savedKey)??'[]')}catch{return []}};
+const ip4=(s:string)=>s.split('.').reduce((x,o)=>x*256+Number(o),0);
+const inCidr=(a:string,cidr:string)=>{const [b,m]=cidr.split('/');const size=2**(32-Number(m));const x=ip4(a),base=ip4(b);return x>=base&&x<base+size};
+const firstAddr=(t:string)=>{const m=t.trim().match(/^(\d+\.\d+\.\d+\.\d+)/);return m?m[1]:''};
+const utcAt=(at:number)=>{const d=new Date();d.setUTCHours(Math.floor(at/60),at%60,0,0);return d.toISOString()};
+const ALL_LIMIT=5000;
 
-export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void}){
- const [view,setView]=useState('new'),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[site,setSite]=useState(''),[kind,setKind]=useState<DeviceKind|''>(''),[seen,setSeen]=useState(''),[port,setPort]=useState(''),[network,setNetwork]=useState(''),[addMenu,setAddMenu]=useState(false);
- const [sort,setSort]=useState('ip'),[desc,setDesc]=useState(false),[offset,setOffset]=useState(0),[n,setN]=useState(0);
- const [sel,setSel]=useState<DeviceRef[]>([]),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[err,setErr]=useState<unknown>(null),[bind,setBind]=useState(false),[more,setMore]=useState(false),[side,setSide]=useState(false);
- const [target,setTarget]=useState(''),[scanCollector,setScanCollector]=useState('');
+export function DevicesTab({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void}){
+ const [saved,setSaved]=useState<View[]>(loadSaved);
+ const [view,setView]=useState('new'),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[group,setGroup]=useState('network');
+ const [site,setSite]=useState(''),[kind,setKind]=useState<DeviceKind|''>(''),[since7,setSince]=useState(''),[port,setPort]=useState(''),[network,setNetwork]=useState('');
+ const [sort,setSort]=useState('first_seen'),[desc,setDesc]=useState(true),[offset,setOffset]=useState(0),[limit,setLimit]=useState(100),[ver,setVer]=useState(0);
+ const [sel,setSel]=useState<DeviceRef[]>([]),[allSel,setAllSel]=useState(false),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[err,setErr]=useState<unknown>(null);
+ const [bind,setBind]=useState(false),[more,setMore]=useState(false),[side,setSide]=useState(false),[addMenu,setAddMenu]=useState(false);
  useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
- const v=views.find(x=>x[0]===view)!;
- const query:DeviceQuery={...v[2],q:q||undefined,site:site||undefined,kind,network:network||undefined,port:port?Number(port):undefined,seen_from:seen?new Date(Date.now()-Number(seen)*86400000).toISOString().replace(/\.\d+Z$/,'Z'):undefined,sort,order:desc?'desc':'asc',offset,limit:100};
- const [page,error]=useLoad(()=>c58.devices(query),[JSON.stringify(query),n],onExpired);
- const [all]=useLoad(()=>c58.devices({limit:1}),[n],onExpired);
- const [fresh]=useLoad(()=>c58.devices({disposition:'new',state:'present',limit:1}),[n],onExpired);
- const [cols]=useLoad(()=>c58.collectors(),[n],onExpired);
- const [segs]=useLoad(()=>c58.segments({state:'active'}),[n],onExpired);
- const [props]=useLoad(()=>c58.proposals(),[n],onExpired);
- const [scheds]=useLoad(()=>c58.siteSchedules(),[n],onExpired);
- useEffect(()=>{setSel([])},[JSON.stringify(query)]);
+ const v=[...builtin,...saved].find(x=>x.key===view)??builtin[0];
+ const seenFrom=since7?new Date(Date.now()-Number(since7)*86400000).toISOString().replace(/\.\d+Z$/,'Z'):undefined;
+ const filter:DeviceQuery={...v.q,q:q||undefined,site:site||undefined,kind,network:network||undefined,port:port?Number(port):undefined,seen_from:seenFrom};
+ const query:DeviceQuery={...filter,group:group||undefined,sort,order:desc?'desc':'asc',offset,limit};
+ const [page,error]=useLoad(()=>c58.devices(query),[JSON.stringify(query),ver],onExpired);
+ const [all]=useLoad(()=>c58.devices({limit:1}),[ver],onExpired);
+ const [fresh]=useLoad(()=>c58.devices({disposition:'new',state:'present',limit:1}),[ver],onExpired);
+ const [cols]=useLoad(()=>c58.collectors(),[ver],onExpired);
+ const [segs]=useLoad(()=>c58.segments({state:'active'}),[ver],onExpired);
+ const [props]=useLoad(()=>c58.proposals(),[ver],onExpired);
+ const [scheds]=useLoad(()=>c58.siteSchedules(),[ver],onExpired);
+ useEffect(()=>{setSel([]);setAllSel(false)},[JSON.stringify(filter)]);
  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),9000);return()=>clearTimeout(t)},[note]);
  const items=page?.items??[];
- const key=(d:DeviceRef)=>d.network_id+'|'+d.ip,isSel=(d:DeviceRef)=>sel.some(x=>key(x)===key(d));
- async function act(fn:()=>Promise<string>){setBusy(true);setErr(null);try{setNote(await fn());setN(x=>x+1)}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
- const device=(action:'take'|'collect'|'ignore'|'unignore'|'install',extra={})=>act(async()=>{const r=await c58.deviceAction(csrf,action,sel,extra);setSel([]);setMore(false);return summary(r.items)});
+ const key=(d:DeviceRef)=>d.network_id+'|'+d.ip,isSel=(d:DeviceRef)=>allSel||sel.some(x=>key(x)===key(d));
+ const count=allSel?Math.min(page?.total??0,ALL_LIMIT):sel.length;
+ async function act(fn:()=>Promise<string>){setBusy(true);setErr(null);try{setNote(await fn());setVer(x=>x+1)}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
+ // «все N по фильтру» — адреса по фильтру страницами по 500, действие — пачками по 500 (до 5 000)
+ async function refs():Promise<DeviceRef[]>{if(!allSel)return sel;const out:DeviceRef[]=[];for(let o=0;o<ALL_LIMIT;o+=500){const p=await c58.devices({...filter,sort:'ip',offset:o,limit:500});out.push(...p.items.map(d=>({network_id:d.network_id,ip:d.ip})));if(p.items.length<500)break}return out}
+ async function batched(action:Parameters<typeof c58.deviceAction>[1],list:DeviceRef[],extra:Parameters<typeof c58.deviceAction>[3]={}){const out:DeviceOutcome[]=[];for(let i=0;i<list.length;i+=500)out.push(...(await c58.deviceAction(csrf,action,list.slice(i,i+500),extra)).items);return out}
+ const device=(action:'take'|'collect'|'ignore'|'unignore'|'install',extra={})=>act(async()=>{const r=await batched(action,await refs(),extra);setSel([]);setAllSel(false);setMore(false);return summary(r)});
  const offline=(cols?.items??[]).filter(c=>!c.online).length;
- const sortBy=(k:string)=>{if(sort===k)setDesc(!desc);else{setSort(k);setDesc(false)}setOffset(0)};
- const th=(k:string,label:string)=><th aria-sort={sort===k?(desc?'descending':'ascending'):undefined}><button className="th-sort" onClick={()=>sortBy(k)}>{label}{sort===k?(desc?' ↓':' ↑'):''}</button></th>;
- // расписание: одно значение для площадки фильтра (или для всех площадок)
+ const onSort=(k:string)=>{if(sort===k)setDesc(!desc);else{setSort(k);setDesc(k==='first_seen'||k==='last_seen')}setOffset(0)};
+ // расписание — для площадки фильтра или для всех площадок
  const targetScheds=(scheds?.items??[]).filter(s=>!site||s.site_id===site);
- const schedNow=targetScheds.length&&targetScheds.every(s=>(s.active?s.schedule_minutes:null)===(targetScheds[0].active?targetScheds[0].schedule_minutes:null))?(targetScheds[0].active?targetScheds[0].schedule_minutes:null):undefined;
- const setSchedule=(m:number|null)=>act(async()=>{for(const s of targetScheds)if((s.active?s.schedule_minutes:null)!==m)await c58.setSiteSchedule(csrf,s.site_id,s.revision,m);return 'Расписание: '+schedules.find(x=>x[0]===m)?.[1]+(site?'':' — для всех площадок')});
+ const same=(a:SiteSchedule,b:SiteSchedule)=>(a.active?a.schedule_minutes:null)===(b.active?b.schedule_minutes:null)&&schedLabel(a)===schedLabel(b);
+ const schedText=!targetScheds.length?'вручную':targetScheds.every(s=>same(s,targetScheds[0]))?(()=>{const s=targetScheds[0];const l=schedLabel(s);return s.active&&s.at_minute!=null?(s.schedule_minutes===1440?'ежедневно ':'еженедельно ')+l:l})():'по площадкам';
  const siteName=(cols?.items??[]).find(c=>c.site_id===site)?.site_name??(segs?.items??[]).find(s=>s.site_id===site)?.site_name;
- const chips=<>
-  {site?<span className="chip">Площадка: {siteName??'…'} <button className="chip-x" aria-label="Убрать фильтр площадки" onClick={()=>setSite('')}>×</button></span>:null}
-  {network?<span className="chip">Сегмент: {(segs?.items??[]).find(s=>s.network_id===network)?.name??'…'} <button className="chip-x" aria-label="Убрать фильтр сегмента" onClick={()=>setNetwork('')}>×</button></span>:null}
-  {kind?<span className="chip">Тип: {kindName[kind][1]} <button className="chip-x" aria-label="Убрать фильтр типа" onClick={()=>setKind('')}>×</button></span>:null}
-  {seen?<span className="chip">Отвечал: {seen} дн <button className="chip-x" aria-label="Убрать фильтр ответа" onClick={()=>setSeen('')}>×</button></span>:null}
-  {port?<span className="chip">Порт: {port} <button className="chip-x" aria-label="Убрать фильтр порта" onClick={()=>setPort('')}>×</button></span>:null}</>;
- return <div className="discovery-devices">
-  <div className="count-strip" role="toolbar" aria-label="Сводка обнаружения">
-   <button className={'count'+(view==='all'?' active':'')} onClick={()=>{setView('all');setOffset(0)}}><b>{all?fmt(all.total):'…'}</b> обнаружено</button>
-   <button className={'count'+(view==='new'?' active':'')+(fresh?.total?' warn':'')} onClick={()=>{setView('new');setOffset(0)}}><b>{fresh?fmt(fresh.total):'…'}</b> не в учёте</button>
-   <button className="count" aria-expanded={side} onClick={()=>setSide(true)}><b>{cols?fmt(cols.total):'…'}</b> коллекторов{offline?<span className="problem-text"> · {offline} без связи</span>:null}{props?.items.length?<span className="amber-text"> · {props.items.length} сет. ждут</span>:null} ›</button>
-   <span className={'count'+(props?.total?' amber':'')}><b>{props?fmt(props.total):'…'}</b> сети ждут решения</span>
-   <span className="spacer"/>
-   {canRun?<><select aria-label="Расписание обнаружения" value={schedNow===undefined?'mixed':String(schedNow)} disabled={busy||!targetScheds.length} onChange={e=>{if(e.target.value!=='mixed')void setSchedule(e.target.value==='null'?null:Number(e.target.value))}}>
-    {schedNow===undefined?<option value="mixed">Расписание: по площадкам</option>:null}{schedules.map(([m,l])=><option key={String(m)} value={String(m)}>Расписание: {l}</option>)}</select>
-    <button className="button primary" disabled={busy} onClick={()=>void act(async()=>{const r=await c58.scanAll(csrf,site?{site_id:site}:{});return 'Обнаружение поставлено: сегментов '+r.queued+(r.busy?', уже идёт: '+r.busy:'')})}>Обнаружить всё</button></>:null}
+ const clear=()=>{setSite('');setNetwork('');setKind('');setSince('');setPort('');setTyped('');setOffset(0)};
+ function saveView(){const name=window.prompt('Название представления (видно только вам, в этом браузере)','')?.trim();if(!name)return;const x:View={key:'mine:'+Date.now(),label:name,q:{...v.q,site:site||undefined,kind,network:network||undefined,port:port?Number(port):undefined},mine:true};const next=[...saved,x];setSaved(next);try{localStorage.setItem(savedKey,JSON.stringify(next))}catch{/* без хранилища — до перезагрузки */}setView(x.key);setNote('Представление «'+name+'» сохранено')}
+ const chip=(label:string,clearFn:()=>void,aria:string)=><span className="chip">{label} <button className="chip-x" aria-label={aria} onClick={()=>{clearFn();setOffset(0)}}>×</button></span>;
+ const pageRefs=()=>items.map(x=>({network_id:x.network_id,ip:x.ip}));
+ const toggle=(d:Device,on:boolean)=>{const base=allSel?pageRefs():sel;setAllSel(false);setSel(on?[...base.filter(x=>key(x)!==key(d)),{network_id:d.network_id,ip:d.ip}]:base.filter(x=>key(x)!==key(d)))};
+ const shown=offset+items.length;
+ return <div className="mk">
+  <div className="ttl"><h1>Обнаружение <small>{all?n(all.total):''}</small></h1></div>
+  <div className="kpis" role="toolbar" aria-label="Сводка обнаружения">
+   <button className={'kpi'+(view==='all'?' on':'')} onClick={()=>{setView('all');setOffset(0)}}><b>{all?n(all.total):'…'}</b>обнаружено</button>
+   <button className={'kpi m'+(view==='new'?' on':'')} onClick={()=>{setView('new');setOffset(0)}}><b>{fresh?n(fresh.total):'…'}</b>не в учёте</button>
+   <button className="kpi" aria-expanded={side} onClick={()=>setSide(true)}><b>{cols?n(cols.total):'…'}</b>{plural(cols?.total??0,'коллектор','коллектора','коллекторов')}{offline?<> · <span style={{color:'var(--bad)'}}>{offline} без связи</span></>:null}</button>
+   <button className="kpi w" onClick={()=>setSide(true)}><b>{props?n(props.total):'…'}</b>{plural(props?.total??0,'сеть ждёт','сети ждут','сетей ждут')} решения</button>
+   <div style={{marginLeft:'auto',display:'flex',gap:8,paddingBottom:8}}>
+    {canRun?<ScheduleDrop label={schedText} scheds={targetScheds} disabled={busy} site={site} onSet={(m,at)=>act(async()=>{for(const s of targetScheds)await c58.setSiteSchedule(csrf,s.site_id,s.revision,m,at);return 'Расписание обнаружения'+(site?'':' всех площадок')+': '+(m?periods.find(p=>p[0]===String(m))?.[1]+(at!=null?' '+hm(utcAt(at)):''):'вручную')})}/>:null}
+    {canRun?<button className="btn p" disabled={busy} onClick={()=>void act(async()=>{const r=await c58.scanAll(csrf,site?{site_id:site}:{});return 'Обнаружение поставлено: сегментов '+r.queued+(r.busy?', уже идёт: '+r.busy:'')})}>Обнаружить всё</button>:null}
+   </div>
   </div>
-  <div className="discovery-grid">
-   <section className="discovery-main">
-    {canRun?<form className="panel scan-form" onSubmit={e=>{e.preventDefault();if(!target.trim())return;void act(async()=>{const r=await c58.scan(csrf,target.trim(),scanCollector||undefined);setTarget('');return 'Сканирование поставлено: '+r.network_name+' ('+r.cidr+'), адресов '+r.addresses})}}>
-     <label className="field grow"><span>Сканировать адрес, диапазон или подсеть · только внутри сегментов</span><input aria-label="Адрес, диапазон или подсеть" placeholder="10.10.4.50-10.10.4.80" value={target} onChange={e=>setTarget(e.target.value)}/></label>
-     <label className="field"><span>Коллектор</span><select aria-label="Коллектор для сканирования" value={scanCollector} onChange={e=>setScanCollector(e.target.value)}><option value="">авто (чей сегмент)</option>{(cols?.items??[]).map(c=><option key={c.collector_id} value={c.collector_id}>{c.name}{c.address?' · '+c.address:''}</option>)}</select></label>
-     <button className="button primary" disabled={busy||!target.trim()}>Сканировать сейчас</button>
-    </form>:null}
-    <div className="systems-toolbar">
-     <select className="view-select" aria-label="Представление" value={view} onChange={e=>{setView(e.target.value);setOffset(0)}}>{views.map(([k,l])=><option key={k} value={k}>Представление: {l}</option>)}</select>
-     <input className="toolbar-search" aria-label="Поиск устройств" placeholder="Поиск: адрес, диапазон, подсеть, имя, MAC" value={typed} onChange={e=>setTyped(e.target.value)}/>
+  <div className="body"><div className="content">
+   {canRun?<ScanCard csrf={csrf} isAdmin={isAdmin} busy={busy} collectors={cols?.items??[]} segments={segs?.items??[]} act={act} onExpired={onExpired}/>:null}
+   <div style={{display:'flex',flexDirection:'column',gap:7}}>
+    <div className="toolbar">
+     <Drop aria="Представление" label={'Представление: '+v.label} value={view} options={[...builtin,...saved].map(x=>[x.key,x.mine?'Моё: '+x.label:x.label] as [string,string])} onChange={k=>{setView(k);const s=saved.find(x=>x.key===k);if(s){setSite(s.q.site??'');setKind((s.q.kind??'') as DeviceKind|'');setNetwork(s.q.network??'');setPort(s.q.port?String(s.q.port):'')}setOffset(0)}}/>
+     <input className="inp" style={{flex:1,width:'auto'}} aria-label="Поиск устройств" placeholder="Поиск: адрес, имя, ОС, порт" value={typed} onChange={e=>setTyped(e.target.value)}/>
+     <Drop aria="Группировать" label={'Группировать: '+(groups.find(g=>g[0]===group)?.[1]??'нет')} value={group} options={groups} onChange={g=>{setGroup(g);setOffset(0)}}/>
+     <button className="btn s" onClick={saveView}>Сохранить</button>
     </div>
-    <div className="systems-toolbar">{chips}
-     <span className="menu-anchor"><button className="chip add" aria-expanded={addMenu} onClick={()=>setAddMenu(!addMenu)}>+ Фильтр</button>{addMenu?<div className="popover filter-menu">
-      <label>Площадка<select value={site} onChange={e=>{setSite(e.target.value);setAddMenu(false);setOffset(0)}}><option value="">любая</option>{[...new Map((segs?.items??[]).map(s=>[s.site_id,s.site_name])).entries()].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
-      <label>Тип<select value={kind} onChange={e=>{setKind(e.target.value as DeviceKind|'');setAddMenu(false);setOffset(0)}}><option value="">любой</option>{(Object.keys(kindName) as DeviceKind[]).map(k=><option key={k} value={k}>{kindName[k][1]}</option>)}</select></label>
-      <label>Отвечал за последние<select value={seen} onChange={e=>{setSeen(e.target.value);setAddMenu(false);setOffset(0)}}><option value="">когда угодно</option><option value="1">1 день</option><option value="7">7 дней</option><option value="30">30 дней</option></select></label>
-      <label>Открыт порт<select value={port} onChange={e=>{setPort(e.target.value);setAddMenu(false);setOffset(0)}}><option value="">любой</option>{[22,80,135,161,443,445,3389,5985,5986].map(p=><option key={p} value={String(p)}>{p}</option>)}</select></label>
-     </div>:null}</span>
-     {site||network||kind||seen||port?<button className="link" onClick={()=>{setSite('');setNetwork('');setKind('');setSeen('');setPort('');setOffset(0)}}>Сбросить</button>:null}
+    <div className="toolbar">
+     {site?chip('Площадка: '+(siteName??'…'),()=>setSite(''),'Убрать фильтр площадки'):null}
+     {network?chip('Сегмент: '+((segs?.items??[]).find(s=>s.network_id===network)?.name??'…'),()=>setNetwork(''),'Убрать фильтр сегмента'):null}
+     {kind?chip('Тип: '+kindName[kind][1],()=>setKind(''),'Убрать фильтр типа'):null}
+     {since7?chip('Впервые: '+since7+' дн',()=>setSince(''),'Убрать фильтр «Впервые»'):null}
+     {port?chip('Порт: '+port,()=>setPort(''),'Убрать фильтр порта'):null}
+     <AddFilter open={addMenu} setOpen={setAddMenu} sites={[...new Map((segs?.items??[]).map(s=>[s.site_id,s.site_name])).entries()]} segments={segs?.items??[]}
+      onSite={x=>{setSite(x);setOffset(0)}} onNetwork={x=>{setNetwork(x);setOffset(0)}} onKind={x=>{setKind(x);setOffset(0)}} onSince={x=>{setSince(x);setOffset(0)}} onPort={x=>{setPort(x);setOffset(0)}}/>
+     <button className="a" style={{fontSize:12,marginLeft:4,color:'var(--muted)'}} onClick={clear}>Сбросить</button>
     </div>
-    {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}{err?<div className="error" role="alert">{errorMessage(err)}</div>:null}{note?<div className="notice" role="status">{note}</div>:null}
-    {sel.length&&canRun?<div className="bulk-bar"><b>Выбрано: {sel.length}</b>
-     <button className="button small primary-sm" disabled={busy} onClick={()=>void device('take')}>Взять в учёт</button>
-     <button className="button small" disabled={busy} aria-expanded={bind} onClick={()=>setBind(true)}>Привязать к системе…</button>
-     {isAdmin?<button className="button small" disabled={busy} onClick={()=>void device('collect')}>Собрать подробно</button>:null}
-     <span className="menu-anchor"><button className="button small" aria-expanded={more} onClick={()=>setMore(!more)}>Ещё ▾</button>{more?<div className="popover menu">
-      <button className="menu-item" onClick={()=>{const r=window.prompt('Почему не учитывать эти устройства? (видно в списке «Не учитывать»)')?.trim();if(r)void device('ignore',{reason:r})}}>Не учитывать…</button>
-      <button className="menu-item" onClick={()=>void device('unignore')}>Вернуть в «не в учёте»</button>
-      {isAdmin?<button className="menu-item" onClick={()=>{if(window.confirm('Установить агент на '+sel.length+' устройств(а) с коллектора учётными данными «для установки»?'))void device('install')}}>Установить агент…</button>:null}
-     </div>:null}</span>
-     <button className="link" onClick={()=>setSel([])}>Снять выбор</button>
-    </div>:null}
-    {bind?<BindDialog isAdmin={isAdmin} csrf={csrf} count={sel.length} newCount={items.filter(d=>isSel(d)&&!d.asset_uid).length} onClose={()=>setBind(false)} onDone={(text)=>{setBind(false);setSel([]);setNote(text);setN(x=>x+1)}} items={sel} onExpired={onExpired}/>:null}
-    <div className="table-panel dense"><div className="table-scroll"><table className="systems-table devices-table"><thead><tr>
-     {canRun?<th className="check"><input type="checkbox" aria-label="Выбрать все на странице" checked={!!items.length&&items.every(isSel)} onChange={e=>setSel(e.target.checked?items.map(d=>({network_id:d.network_id,ip:d.ip})):[])}/></th>:null}
-     {th('ip','Адрес')}{th('ptr','Имя')}{th('kind','ОС / устройство')}<th>Порты</th>{th('network','Сегмент')}{th('first_seen','Впервые')}{th('disposition','Учёт')}</tr></thead>
-     <tbody>{items.map(d=><tr key={key(d)} className={isSel(d)?'selected':''}>
-      {canRun?<td className="check"><input type="checkbox" aria-label={'Выбрать '+d.ip} checked={isSel(d)} onChange={e=>setSel(s=>e.target.checked?[...s,{network_id:d.network_id,ip:d.ip}]:s.filter(x=>key(x)!==key(d)))}/></td>:null}
-      <td className="mono">{d.ip}{d.state==='missing'?<small className="problem-text"> · пропал</small>:null}</td>
-      <td><span className="kind-badge" title={kindName[d.kind][1]}>{kindName[d.kind][0]}</span> {d.asset_uid&&onOpenAsset?<button className="asset-link plain" onClick={()=>onOpenAsset(d.asset_uid!)}>{d.ptr_name??'—'}</button>:d.ptr_name??<span className="muted">—</span>}</td>
-      <td>{d.kind==='unknown'?<span className="muted">нет данных</span>:kindName[d.kind][1]}{d.mac?<small className="muted mono"> · {d.mac}</small>:null}</td>
-      <td className="mono">{d.ports.length?d.ports.join(' '):(d.icmp?'пинг':'—')}</td>
-      <td title={d.cidr}>{d.network_name}</td>
-      <td className="time">{day(d.first_seen)}</td>
-      <td>{d.disposition==='ignored'?<span className="badge state-unknown" title={d.disposition_reason??''}><i/>не учитывать</span>:d.take_state==='requested'?<span className="badge state-pending"><i/>ждёт коллектор</span>:d.asset_uid?<span className="badge state-ok"><i/>в учёте{d.systems.length?' · '+d.systems.join(', '):''}</span>:<span className="badge state-unavailable"><i/>не в учёте</span>}</td>
-     </tr>)}</tbody></table></div>
-     {page&&!items.length?<div className="empty"><span>⌖</span><h3>{all?.total?'Совпадений нет':'Устройств пока нет'}</h3><p>{all?.total?'Измените представление, поиск или фильтры.':'Включите сегменты коллекторов и нажмите «Обнаружить всё».'}</p></div>:!page?<div className="empty" role="status">Загрузка…</div>:null}</div>
-    <div className="systems-footer"><span>Показаны {page&&items.length?fmt(offset+1)+'–'+fmt(offset+items.length):'0'} из {fmt(page?.total??0)} · 100 на странице</span><span className="spacer"/>
-     <button className="button small" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-100))}>← Назад</button><button className="button small" disabled={!page||offset+items.length>=page.total} onClick={()=>setOffset(offset+100)}>Дальше →</button></div>
-   </section>
-   {side?<div className="drawer-shade" onClick={()=>setSide(false)}><div className="side-drawer" onClick={e=>e.stopPropagation()}><CollectorsPanel onClose={()=>setSide(false)} csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} schedules={scheds?.items??[]} network={network} onNetwork={id=>{setNetwork(id);setOffset(0);setSide(false)}} onChanged={(t)=>{setNote(t);setN(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/></div></div>:null}
+   </div>
+   {error?<div className="err" role="alert">{errorMessage(error)}</div>:null}{err?<div className="err" role="alert">{errorMessage(err)}</div>:null}{note?<div className="note" role="status">{note}</div>:null}
+   {count&&canRun?<div className="actbar"><Cb on label="Снять выбор" onChange={()=>{setSel([]);setAllSel(false)}}/> <b>Выбрано {n(count)}</b>
+    {!allSel&&page&&page.total>sel.length?<span className="muted">· <button className="a" onClick={()=>setAllSel(true)}>все {n(page.total)} по фильтру</button></span>:allSel?<span className="muted">· все по фильтру{(page?.total??0)>ALL_LIMIT?' (первые '+n(ALL_LIMIT)+')':''}</span>:null}
+    <button style={{marginLeft:12,borderColor:'var(--blue)',color:'var(--blue)',fontWeight:600}} className="btn s" disabled={busy} onClick={()=>void device('take')}>Взять в учёт</button>
+    <span style={{position:'relative'}}><button className="btn s o" disabled={busy} aria-expanded={bind} onClick={()=>setBind(!bind)}>Привязать к системе…</button>
+     {bind?<BindPop isAdmin={isAdmin} count={count} newCount={allSel?undefined:items.filter(d=>isSel(d)&&!d.asset_uid).length} onClose={()=>setBind(false)} onExpired={onExpired}
+      onBind={(component,detail)=>act(async()=>{const list=await refs();const r=await batched('bind',list,{component_id:component});let t='Привязка: '+summary(r);if(detail)t+=' · собрать подробно: '+summary(await batched('collect',list));setBind(false);setSel([]);setAllSel(false);return t})}/>:null}</span>
+    {isAdmin?<button className="btn s" disabled={busy} onClick={()=>void device('collect')}>Собрать подробно</button>:null}
+    <MoreMenu open={more} setOpen={setMore} isAdmin={isAdmin} count={count} onIgnore={r=>void device('ignore',{reason:r})} onUnignore={()=>void device('unignore')} onInstall={()=>void device('install')}/>
+   </div>:null}
+   <div className="card" style={{overflow:'hidden'}}>
+    <table><thead><tr><th style={{width:30}}/>
+     <Th k="ip" label="Адрес" sort={sort} desc={desc} onSort={onSort}/><Th k="ptr" label="Имя" sort={sort} desc={desc} onSort={onSort}/><Th k="kind" label="ОС / устройство" sort={sort} desc={desc} onSort={onSort}/><th>Открытые порты</th>
+     <Th k="network" label="Сегмент" sort={sort} desc={desc} onSort={onSort}/><Th k="first_seen" label="Впервые" sort={sort} desc={desc} onSort={onSort}/><Th k="disposition" label="Учёт" sort={sort} desc={desc} onSort={onSort}/></tr></thead>
+     <tbody>{items.map(d=><Row key={key(d)} d={d} sel={isSel(d)} canRun={canRun} onSel={on=>toggle(d,on)} onOpenAsset={onOpenAsset}/>)}
+      {page&&!items.length?<tr className="empty-row"><td colSpan={8}>{all?.total?'Совпадений нет — измените представление, поиск или фильтры':'Устройств пока нет — включите сегменты коллекторов и нажмите «Обнаружить всё»'}</td></tr>:!page?<tr className="empty-row"><td colSpan={8}>Загрузка…</td></tr>:null}</tbody></table>
+    <div className="t2" style={{padding:'8px 12px',fontSize:12,display:'flex',alignItems:'center',gap:4}}>Показаны {page?(items.length&&offset?n(offset+1)+'–'+n(shown):n(shown)):'…'} из {n(page?.total??0)} ·
+     <Drop aria="Строк на странице" style={{border:0,padding:0,fontWeight:400,fontSize:12,color:'var(--text-2)',background:'none'}} label={limit+' на странице'} value={String(limit)} options={[['50','50 на странице'],['100','100 на странице'],['200','200 на странице'],['500','500 на странице']]} onChange={x=>{setLimit(Number(x));setOffset(0)}}/>
+     {offset?<> · <button className="a" onClick={()=>setOffset(Math.max(0,offset-limit))}>← назад</button></>:null}
+     {page&&shown<page.total?<> · <button className="a" onClick={()=>setOffset(offset+limit)}>дальше →</button></>:null}</div>
+   </div>
+  </div>
+  {side?<CollectorsDrawer csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} network={network} onClose={()=>setSide(false)} onOpenSites={onOpenSites}
+    onNetwork={id=>{setNetwork(network===id?'':id);setOffset(0);setSide(false)}} onChanged={t=>{setNote(t);setVer(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/>:null}
   </div>
  </div>;
 }
 
-// Выезжает справа по «N коллекторов» (×/Esc) — коллекторы и сегменты по площадкам; сети, ждущие решения, — «Включить · Нет».
-export function CollectorsPanel({onClose,csrf,isAdmin,collectors,segments,proposals,schedules,network,onNetwork,onChanged,onError,title='Коллекторы и сегменты'}:{onClose?:()=>void;csrf:string;isAdmin:boolean;collectors:C58Collector[];segments:Segment[];proposals:SegmentProposal[];schedules:SiteSchedule[];network?:string;onNetwork?:(id:string)=>void;onChanged:(note:string)=>void;onError:(e:unknown)=>void;title?:string}){
- const [open,setOpen]=useState<Record<string,boolean>>({});
- useEffect(()=>{if(!onClose)return;const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[onClose]);
- const sites=useMemo(()=>{const m=new Map<string,{name:string;cols:C58Collector[]}>();for(const c of collectors){const s=m.get(c.site_id)??{name:c.site_name,cols:[]};s.cols.push(c);m.set(c.site_id,s)}return [...m.entries()]},[collectors]);
- async function decide(p:SegmentProposal,accept:boolean){try{if(accept){let parts:string[]|undefined;if(p.reason==='too_wide'){const v=window.prompt('Сеть '+p.cidr+' шире /22. Какие части включить (через запятую, каждая не шире /22)?','');if(!v)return;parts=v.split(',').map(x=>x.trim()).filter(Boolean)}await c58.acceptProposal(csrf,p.proposal_id,p.revision,parts);onChanged('Сеть '+p.cidr+' включена')}else{await c58.rejectProposal(csrf,p.proposal_id,p.revision);onChanged('Сеть '+p.cidr+' не сканируется')}}catch(e){onError(e)}}
- return <aside className="panel collectors-panel" aria-label={title}><header className="panel-head"><h2>{title}</h2>{onClose?<button className="open-card" aria-label="Закрыть" onClick={onClose}>×</button>:null}</header>
-  {!collectors.length?<p className="muted small">Коллекторов нет. Установите коллектор на площадке («Источники» → «Установка»): он сам сообщит свои сети.</p>:null}
-  {sites.map(([sid,s])=>{const opened=open[sid]??true,sched=schedules.find(x=>x.site_id===sid);return <div key={sid} className="site-block">
-   <button className="tree-item site-head" aria-expanded={opened} onClick={()=>setOpen(o=>({...o,[sid]:!opened}))}><span className="caret">{opened?'▾':'▸'}</span><b>{s.name}</b><span className="muted">{s.cols.length} колл.{sched?.active&&sched.schedule_minutes?' · по расписанию':''}</span></button>
-   {opened?s.cols.map(c=><div key={c.collector_id} className="collector-block">
-    <div className="collector-row"><span className={'hdot '+(c.online?'h-green':'h-red')} aria-label={c.online?'на связи':'нет связи'}/><b>{c.name}</b>{c.address?<span className="muted"> · {c.address}</span>:null}{c.online?<span className="status muted">{c.last_run_at?'обнаружение '+ago(c.last_run_at)+' назад':'ещё не сканировал'}</span>:<span className="status problem-text">нет связи{c.last_contact_at?' '+ago(c.last_contact_at):''}</span>}</div>
-    {segments.filter(g=>g.collector_id===c.collector_id).map(g=><button key={g.network_id} className={'tree-item child segment-row'+(network===g.network_id?' active':'')} title={g.stale?'коллектор больше не сообщает эту сеть':''} onClick={()=>onNetwork?.(network===g.network_id?'':g.network_id)}><span>{g.name} <span className="muted mono">{g.cidr}</span>{g.stale?<span className="amber-text"> · не сообщается</span>:null}</span><span>{fmt(g.present_hosts)}{g.new_hosts?<span className="problem-text"> · {g.new_hosts} новых</span>:null}</span></button>)}
-    {proposals.filter(p=>p.collector_id===c.collector_id).map(p=><div key={p.proposal_id} className="proposal-row"><span className="amber-text">{reasonName[p.reason]}<br/><span className="mono">{p.cidr}</span>{p.via?<span className="muted"> · через {p.via}</span>:null}</span><span className="spacer"/>{isAdmin?<><button className="link" onClick={()=>void decide(p,true)}>Включить</button> · <button className="link" onClick={()=>void decide(p,false)}>Нет</button></>:<span className="muted small">решает администратор</span>}</div>)}
-   </div>):null}
-  </div>})}
- </aside>;
+function Row({d,sel,canRun,onSel,onOpenAsset}:{d:Device;sel:boolean;canRun:boolean;onSel:(on:boolean)=>void;onOpenAsset?:(uid:string)=>void}){
+ const [letter,os]=kindName[d.kind];
+ const tag=d.disposition==='ignored'?<span className="tag" title={d.disposition_reason??''}>не учитывать</span>:d.take_state==='requested'?<span className="tag y">ждёт коллектор</span>:d.asset_uid?<span className="tag g">в учёте{d.systems.length?' · '+d.systems.join(', '):''}</span>:<span className="tag m">не в учёте</span>;
+ return <tr className={sel?'sel':''}>
+  <td>{canRun?<Cb on={sel} label={'Выбрать '+d.ip} onChange={onSel}/>:null}</td>
+  <td className="mono">{d.ip}{d.state==='missing'?<span className="muted"> · пропал</span>:null}</td>
+  <td><span className="ico" title={os}>{letter}</span>{d.ptr_name?(d.asset_uid&&onOpenAsset?<button className="a" style={{color:'var(--text)'}} onClick={()=>onOpenAsset(d.asset_uid!)}>{d.ptr_name}</button>:d.ptr_name):<span className="muted">—</span>}</td>
+  <td title={d.mac??undefined}>{os}</td>
+  <td className="mono t2">{d.ports.length?d.ports.join(' '):(d.icmp?'пинг':'—')}</td>
+  <td className="t2" title={d.cidr}>{d.network_name}</td>
+  <td className="t2">{seen(d.first_seen)}</td>
+  <td>{tag}</td>
+ </tr>;
 }
 
-// «Привязать N устройств»: система → среда → компонент; новые сначала берутся в учёт (актив — наблюдением коллектора).
-function BindDialog({isAdmin,csrf,count,newCount,items,onClose,onDone,onExpired}:{isAdmin:boolean;csrf:string;count:number;newCount:number;items:DeviceRef[];onClose:()=>void;onDone:(t:string)=>void;onExpired:()=>void}){
- const [q,setQ]=useState(''),[comp,setComp]=useState(''),[detail,setDetail]=useState(false),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
- const [list]=useLoad(()=>api.rsmComponents(q,0),[q],onExpired);
- const systems=useMemo(()=>{const m=new Map<string,{name:string;envs:Map<string,RSMComponentRow[]>}>();for(const c of list?.items??[]){const s=m.get(c.service_uid)??{name:c.system_name,envs:new Map()};s.envs.set(c.environment_name,[...(s.envs.get(c.environment_name)??[]),c]);m.set(c.service_uid,s)}return m},[list]);
- const [sys,setSys]=useState(''),[env,setEnv]=useState('');
- const envs=sys?[...(systems.get(sys)?.envs.keys()??[])]:[],comps=sys&&env?systems.get(sys)?.envs.get(env)??[]:[];
+// «Расписание: ежедневно 02:00 ▾» — период и время (местное; хранится в UTC)
+function ScheduleDrop({label,scheds,disabled,site,onSet}:{label:string;scheds:SiteSchedule[];disabled:boolean;site:string;onSet:(m:number|null,at:number|null)=>void}){
+ const [open,setOpen]=useState(false);const ref=useOutside(open,()=>setOpen(false));
+ const cur=scheds[0];const [period,setPeriod]=useState(''),[time,setTime]=useState('02:00');
+ useEffect(()=>{if(!open)return;setPeriod(cur?.active&&cur.schedule_minutes?String(cur.schedule_minutes):'');setTime(cur?.at_minute!=null?hm(utcAt(cur.at_minute)):'02:00')},[open]);
+ const timed=period==='1440'||period==='10080';
+ const atUTC=()=>{const [h,m]=time.split(':').map(Number);const d=new Date();d.setHours(h,m,0,0);return d.getUTCHours()*60+d.getUTCMinutes()};
+ return <div className="drop" ref={ref}>
+  <button type="button" className="sel-in" style={{fontWeight:400}} disabled={disabled||!scheds.length} aria-expanded={open} aria-label="Расписание обнаружения" onClick={()=>setOpen(!open)}>Расписание: {label} ▾</button>
+  {open?<div className="pop" role="dialog" aria-label="Расписание обнаружения" style={{right:0,top:'calc(100% + 4px)',width:280}}>
+   <b style={{fontSize:13.5}}>Расписание {site?'площадки':'всех площадок'}</b>
+   <div style={{display:'flex',gap:8}}><div style={{flex:1.4}}><div className="lbl">Период</div><select className="inp" aria-label="Период" value={period} onChange={e=>setPeriod(e.target.value)}>{periods.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></div>
+    <div style={{flex:1}}><div className="lbl">Время</div><input className="inp" type="time" aria-label="Время запуска" value={time} disabled={!timed} onChange={e=>setTime(e.target.value)}/></div></div>
+   <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}><button className="btn s" onClick={()=>setOpen(false)}>Отмена</button><button className="btn s p" onClick={()=>{setOpen(false);onSet(period?Number(period):null,timed?atUTC():null)}}>Сохранить</button></div>
+  </div>:null}
+ </div>;
+}
+
+// «Сканировать адрес, диапазон или подсеть · только внутри сегментов» — коллектор (авто — чей сегмент), учётные данные
+// (из сегмента или выбранная), «собрать подробно» (цели сбора найденным узлам — администратор).
+function ScanCard({csrf,isAdmin,busy,collectors,segments,act,onExpired}:{csrf:string;isAdmin:boolean;busy:boolean;collectors:C58Collector[];segments:Segment[];act:(fn:()=>Promise<string>)=>Promise<void>;onExpired:()=>void}){
+ const [target,setTarget]=useState(''),[collector,setCollector]=useState(''),[cred,setCred]=useState(''),[detail,setDetail]=useState(isAdmin);
+ const [creds]=useLoad<{items:CollectCredential[]}>(()=>isAdmin?api.collectCredentials():Promise.resolve({items:[]}),[isAdmin],onExpired);
+ const addr=firstAddr(target);
+ const seg=useMemo(()=>addr?segments.filter(s=>s.active&&inCidr(addr,s.cidr)&&(!collector||s.collector_id===collector)).sort((a,b)=>Number(b.cidr.split('/')[1])-Number(a.cidr.split('/')[1]))[0]:undefined,[addr,collector,segments]);
+ const colName=(id:string)=>collectors.find(c=>c.collector_id===id)?.name??'коллектор';
+ const autoLabel=seg?'авто: '+colName(seg.collector_id)+' (сегмент '+seg.name+')':'авто (чей сегмент)';
+ const inScope=(c:CollectCredential)=>c.active&&c.purpose==='collect'&&(c.scope.all||!seg||c.scope.collector_ids.includes(seg.collector_id)||c.scope.network_ids.includes(seg.network_id));
+ const scoped=(creds?.items??[]).filter(inScope);
+ const credLabel=cred?((creds?.items??[]).find(c=>c.credential_id===cred)?.name??'…'):'из сегмента'+(isAdmin?': '+scoped.length:'');
+ return <form className="card" style={{padding:'12px 14px',display:'flex',gap:12,alignItems:'flex-end',overflow:'visible'}} onSubmit={e=>{e.preventDefault();if(!target.trim())return;void act(async()=>{const r=await c58.scan(csrf,target.trim(),collector||undefined,detail&&isAdmin?{credential_id:cred||undefined}:undefined);setTarget('');return 'Сканирование поставлено: '+r.network_name+' ('+r.cidr+'), адресов '+n(r.addresses)+(detail&&isAdmin?' · затем собрать подробно':'')})}}>
+  <div style={{flex:1.6}}><div className="lbl">Сканировать адрес, диапазон или подсеть <span style={{color:'var(--text-2)'}}>· только внутри сегментов</span></div><input className="inp" aria-label="Адрес, диапазон или подсеть" placeholder="10.10.4.50-10.10.4.80" value={target} onChange={e=>setTarget(e.target.value)}/></div>
+  <div style={{flex:1,minWidth:0}}><div className="lbl">Коллектор</div><Drop block variant="inp" aria="Коллектор для сканирования" style={{whiteSpace:'normal'}} label={collector?colName(collector):autoLabel} value={collector} options={[['','авто (чей сегмент)'],...collectors.map(c=>[c.collector_id,c.name+(c.address?' · '+c.address:'')] as [string,string])]} onChange={setCollector}/></div>
+  <div style={{flex:1,minWidth:0}}><div className="lbl">Учётные данные</div><Drop block variant="inp" aria="Учётные данные для сбора" disabled={!isAdmin} style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}} label={credLabel} value={cred} options={[['','из сегмента (подходящая по портам)'],...scoped.map(c=>[c.credential_id,c.name+' · '+c.kind.toUpperCase()] as [string,string])]} onChange={setCred}/></div>
+  {isAdmin?<label style={{paddingBottom:8,whiteSpace:'nowrap',display:'flex',gap:5,alignItems:'center'}}><Cb on={detail} label="Собрать подробно после сканирования" onChange={setDetail}/> собрать подробно</label>:null}
+  <button className="btn o" disabled={busy||!target.trim()}>Сканировать сейчас</button>
+ </form>;
+}
+
+function AddFilter({open,setOpen,sites,segments,onSite,onNetwork,onKind,onSince,onPort}:{open:boolean;setOpen:(v:boolean)=>void;sites:[string,string][];segments:Segment[];onSite:(v:string)=>void;onNetwork:(v:string)=>void;onKind:(v:DeviceKind|'')=>void;onSince:(v:string)=>void;onPort:(v:string)=>void}){
+ const ref=useOutside(open,()=>setOpen(false));
+ const pick=(fn:()=>void)=>{fn();setOpen(false)};
+ return <div className="drop" ref={ref}><button type="button" className="chip d" aria-expanded={open} onClick={()=>setOpen(!open)}>+ Фильтр</button>
+  {open?<div className="pop" role="dialog" aria-label="Добавить фильтр" style={{left:0,top:'calc(100% + 4px)',width:300}}>
+   <div><div className="lbl">Площадка</div><select className="inp" aria-label="Площадка" defaultValue="" onChange={e=>pick(()=>onSite(e.target.value))}><option value="">выберите…</option>{sites.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></div>
+   <div><div className="lbl">Сегмент</div><select className="inp" aria-label="Сегмент" defaultValue="" onChange={e=>pick(()=>onNetwork(e.target.value))}><option value="">выберите…</option>{segments.map(s=><option key={s.network_id} value={s.network_id}>{s.name} · {s.cidr}</option>)}</select></div>
+   <div style={{display:'flex',gap:8}}><div style={{flex:1}}><div className="lbl">Тип</div><select className="inp" aria-label="Тип" defaultValue="" onChange={e=>pick(()=>onKind(e.target.value as DeviceKind))}><option value="">выберите…</option>{(Object.keys(kindName) as DeviceKind[]).map(k=><option key={k} value={k}>{kindName[k][1]}</option>)}</select></div>
+    <div style={{flex:1}}><div className="lbl">Впервые</div><select className="inp" aria-label="Впервые за" defaultValue="" onChange={e=>pick(()=>onSince(e.target.value))}><option value="">выберите…</option><option value="1">1 дн</option><option value="7">7 дн</option><option value="30">30 дн</option></select></div></div>
+   <div><div className="lbl">Открыт порт</div><select className="inp" aria-label="Открыт порт" defaultValue="" onChange={e=>pick(()=>onPort(e.target.value))}><option value="">выберите…</option>{[22,80,135,161,443,445,3389,5985,5986,9100].map(p=><option key={p} value={String(p)}>{p}</option>)}</select></div>
+  </div>:null}</div>;
+}
+
+function MoreMenu({open,setOpen,isAdmin,count,onIgnore,onUnignore,onInstall}:{open:boolean;setOpen:(v:boolean)=>void;isAdmin:boolean;count:number;onIgnore:(r:string)=>void;onUnignore:()=>void;onInstall:()=>void}){
+ const ref=useOutside(open,()=>setOpen(false));
+ return <div className="drop" ref={ref}><button type="button" className="btn s" aria-expanded={open} onClick={()=>setOpen(!open)}>Ещё ▾</button>
+  {open?<div className="menu" role="menu"><button role="menuitem" onClick={()=>{const r=window.prompt('Почему не учитывать эти устройства? (видно в представлении «Не учитывать»)')?.trim();setOpen(false);if(r)onIgnore(r)}}>Не учитывать…</button>
+   <button role="menuitem" onClick={()=>{setOpen(false);onUnignore()}}>Вернуть в «не в учёте»</button>
+   {isAdmin?<><div className="sep"/><button role="menuitem" onClick={()=>{setOpen(false);if(window.confirm('Установить агент на '+n(count)+' устройств(а) с коллектора учётными данными «для установки»?'))onInstall()}}>Установить агент…</button></>:null}</div>:null}</div>;
+}
+
+// «Привязать N устройств»: система → среда → компонент; «сначала взять в учёт» (новые — после наблюдения коллектора),
+// «собрать подробно» (администратор)
+function BindPop({isAdmin,count,newCount,onClose,onBind,onExpired}:{isAdmin:boolean;count:number;newCount?:number;onClose:()=>void;onBind:(component:string,detail:boolean)=>void;onExpired:()=>void}){
+ const ref=useOutside(true,onClose);
+ const [sys,setSys]=useState(''),[env,setEnv]=useState(''),[comp,setComp]=useState(''),[take,setTake]=useState(true),[detail,setDetail]=useState(false);
+ const [systems]=useLoad(()=>api.rsmSystems({limit:500}),[],onExpired);
+ const [compo]=useLoad<RSMComposition|null>(()=>sys?api.rsmComposition(sys,'','',false):Promise.resolve(null),[sys],onExpired);
+ const envs=compo?.environments??[],comps=envs.find(e=>e.environment_id===env)?.components??[];
+ return <div className="pop" ref={ref} role="dialog" aria-label={'Привязать '+count+' устройств'} style={{left:0,top:'calc(100% + 6px)',width:340}}>
+  <b style={{fontSize:13.5}}>Привязать {n(count)} {plural(count,'устройство','устройства','устройств')}</b>
+  <div><div className="lbl">Система</div><Drop block variant="inp" aria="Система" label={(systems?.items??[]).find(s=>s.service_uid===sys)?.name??'выберите…'} value={sys} options={(systems?.items??[]).map(s=>[s.service_uid,s.name] as [string,string])} onChange={x=>{setSys(x);setEnv('');setComp('')}}/></div>
+  <div style={{display:'flex',gap:8}}><div style={{flex:1,minWidth:0}}><div className="lbl">Среда</div><Drop block variant="inp" aria="Среда" disabled={!sys} label={envs.find(e=>e.environment_id===env)?.name??'…'} value={env} options={envs.map(e=>[e.environment_id,e.name] as [string,string])} onChange={x=>{setEnv(x);setComp('')}}/></div>
+   <div style={{flex:1.6,minWidth:0}}><div className="lbl">Компонент</div><Drop block variant="inp" aria="Компонент" disabled={!env} style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}} label={comps.find(c=>c.component_id===comp)?.name??'выберите…'} value={comp} options={comps.map(c=>[c.component_id,c.name] as [string,string])} onChange={setComp}/></div></div>
+  <div style={{fontSize:12,display:'flex',gap:5,alignItems:'center',flexWrap:'wrap'}} className="t2"><Cb on={take} label="Сначала взять в учёт" onChange={setTake}/> сначала взять в учёт{newCount!=null?' ('+newCount+' не в учёте)':''}{isAdmin?<> · <Cb on={detail} label="Собрать подробно" onChange={setDetail}/> собрать подробно</>:null}</div>
+  <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}><button className="btn s" onClick={onClose}>Отмена</button><button className="btn s p" disabled={!comp||!take} title={!take?'Привязать можно только узел в учёте: новые берутся в учёт наблюдением коллектора':undefined} onClick={()=>onBind(comp,detail)}>Привязать</button></div>
+ </div>;
+}
+
+// «Коллекторы и сегменты» — выезжает по счётчику коллекторов или сетей (×/Esc); первые две площадки раскрыты
+function CollectorsDrawer({csrf,isAdmin,collectors,segments,proposals,network,onClose,onOpenSites,onNetwork,onChanged,onError}:{csrf:string;isAdmin:boolean;collectors:C58Collector[];segments:Segment[];proposals:SegmentProposal[];network:string;onClose:()=>void;onOpenSites?:()=>void;onNetwork:(id:string)=>void;onChanged:(t:string)=>void;onError:(e:unknown)=>void}){
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[]);
- async function go(){setBusy(true);setErr(null);try{const r=await c58.deviceAction(csrf,'bind',items,{component_id:comp});let t='Привязка: '+summary(r.items);if(detail){const d=await c58.deviceAction(csrf,'collect',items);t+=' · собрать подробно: '+summary(d.items)}onDone(t)}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
- return <div className="drawer-shade" onClick={onClose}><section className="popover bind-dialog" role="dialog" aria-modal="true" aria-label={'Привязать '+count+' устройств'} onClick={e=>e.stopPropagation()}>
-  <h3>Привязать {count} устройств{count===1?'о':count<5?'а':''}</h3>
-  <label className="field"><span>Найти компонент или систему</span><input aria-label="Найти компонент" value={q} onChange={e=>setQ(e.target.value)} placeholder="1С, СУБД, веб…"/></label>
-  <label className="field"><span>Система</span><select aria-label="Система" value={sys} onChange={e=>{setSys(e.target.value);setEnv('');setComp('')}}><option value="">выберите…</option>{[...systems.entries()].map(([id,s])=><option key={id} value={id}>{s.name}</option>)}</select></label>
-  <div className="form-row"><label className="field"><span>Среда</span><select aria-label="Среда" value={env} disabled={!sys} onChange={e=>{setEnv(e.target.value);setComp('')}}><option value="">выберите…</option>{envs.map(x=><option key={x} value={x}>{x}</option>)}</select></label>
-   <label className="field"><span>Компонент</span><select aria-label="Компонент" value={comp} disabled={!env} onChange={e=>setComp(e.target.value)}><option value="">выберите…</option>{comps.map(c=><option key={c.component_id} value={c.component_id}>{c.name}</option>)}</select></label></div>
-  {newCount?<p className="muted small">Сначала будут взяты в учёт ({newCount} не в учёте): актив создаёт наблюдение коллектора, привязка — сразу после него.</p>:null}
-  {isAdmin?<label className="inline-check"><input type="checkbox" checked={detail} onChange={e=>setDetail(e.target.checked)}/> собрать подробно (учётки сбора в области коллектора)</label>:null}
-  {err?<div className="error" role="alert">{errorMessage(err)}</div>:null}
-  <div className="form-actions"><button className="button" onClick={onClose}>Отмена</button><button className="button primary" disabled={busy||!comp} onClick={()=>void go()}>Привязать</button></div>
- </section></div>;
+ const sites=useMemo(()=>{const m=new Map<string,{name:string;cols:C58Collector[]}>();for(const c of collectors){const s=m.get(c.site_id)??{name:c.site_name,cols:[]};s.cols.push(c);m.set(c.site_id,s)}return [...m.entries()]},[collectors]);
+ const [open,setOpen]=useState<Record<string,boolean>>({}),[rest,setRest]=useState(false);
+ async function decide(p:SegmentProposal,accept:boolean){try{if(accept){let parts:string[]|undefined;if(p.reason==='too_wide'){const v=window.prompt('Сеть '+p.cidr+' шире /22. Какие части включить (через запятую, каждая не шире /22)?','');if(!v)return;parts=v.split(',').map(x=>x.trim()).filter(Boolean)}await c58.acceptProposal(csrf,p.proposal_id,p.revision,parts);onChanged('Сеть '+p.cidr+' включена')}else{await c58.rejectProposal(csrf,p.proposal_id,p.revision);onChanged('Сеть '+p.cidr+' не сканируется')}}catch(e){onError(e)}}
+ const shown=rest?sites:sites.slice(0,2),hidden=rest?[]:sites.slice(2);
+ const hiddenCols=hidden.reduce((x,[,s])=>x+s.cols.length,0);
+ return <div className="side-r slide" role="complementary" aria-label="Коллекторы и сегменты">
+  <button className="drawer-x" aria-label="Закрыть" onClick={onClose}>×</button>
+  <div style={{display:'flex',alignItems:'center'}}><b style={{fontSize:14}}>Коллекторы и сегменты</b>{onOpenSites?<button className="a" style={{marginLeft:'auto',fontSize:12.5}} onClick={onOpenSites}>Все площадки →</button>:null}</div>
+  {!collectors.length?<p className="note">Коллекторов нет. Установите коллектор на площадке («Источники» → «Установка»): он сам сообщит свои сети.</p>:null}
+  <table style={{fontSize:12.5}}><tbody>
+   {shown.map(([sid,s])=>{const opened=open[sid]??true;return <Fragment key={sid}>
+    <tr className="grp"><td><button className="a" style={{color:'var(--text)',fontWeight:600}} aria-expanded={opened} onClick={()=>setOpen(o=>({...o,[sid]:!opened}))}>{opened?'▾':'▸'} {s.name}</button></td><td style={{fontWeight:400}} className="t2">{s.cols.length} {plural(s.cols.length,'коллектор','коллектора','коллекторов')}</td></tr>
+    {opened?s.cols.map(c=><Fragment key={c.collector_id}>
+     <tr><td><span className={'dot '+(c.online?'ok':'ba')}/><b style={{fontWeight:600}}>{c.name}</b> <span className="muted">{c.address?'· '+c.address:''}</span></td>
+      {c.online?<td className="t2">{c.last_done_at?hm(c.last_done_at)+(c.last_done_seconds!=null?' · '+span(c.last_done_seconds):''):'ещё не было'}</td>:<td style={{color:'var(--bad)'}}>нет связи {since(c.last_contact_at)}</td>}</tr>
+     {segments.filter(g=>g.collector_id===c.collector_id).map(g=><tr key={g.network_id} className={'click'+(network===g.network_id?' sel':'')} onClick={()=>onNetwork(g.network_id)} title="Показать устройства сегмента"><td style={{paddingLeft:24}}>{g.name} <span className="muted">{g.cidr}</span></td><td className="t2">{n(g.present_hosts)}{g.new_hosts?<> · <span style={{color:'var(--bad)'}}>{g.new_hosts} {plural(g.new_hosts,'новый','новых','новых')}</span></>:null}</td></tr>)}
+     {proposals.filter(p=>p.collector_id===c.collector_id).map(p=><tr key={p.proposal_id}><td style={{paddingLeft:24,color:'#86600A'}}>{reasonName[p.reason]} <span className="mono">{p.cidr}</span></td><td>{isAdmin?<><button className="a" onClick={()=>void decide(p,true)}>Включить</button> · <button className="a" style={{color:'var(--text-2)'}} onClick={()=>void decide(p,false)}>Нет</button></>:<span className="muted">решает администратор</span>}</td></tr>)}
+    </Fragment>):null}
+   </Fragment>})}
+   {hidden.length?<tr className="grp click" onClick={()=>setRest(true)}><td>▸ Ещё {hidden.length} {plural(hidden.length,'площадка','площадки','площадок')}</td><td style={{fontWeight:400}} className="t2">{hiddenCols} {plural(hiddenCols,'коллектор','коллектора','коллекторов')}</td></tr>:null}
+  </tbody></table>
+ </div>;
 }

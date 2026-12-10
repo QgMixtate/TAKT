@@ -167,11 +167,11 @@ func (Store) ApplyNetworksReport(ctx context.Context, tx pgx.Tx, tenant, collect
 	routes, _ := json.Marshal(r.Routes)
 	neighbors, _ := json.Marshal(r.Neighbors)
 	ign, _ := json.Marshal(ignored)
-	_, e = tx.Exec(ctx, `INSERT INTO sources.collector_network_reports(tenant_id,collector_id,report_id,platform,collected_at,received_at,interfaces,routes,neighbors,ignored)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+	_, e = tx.Exec(ctx, `INSERT INTO sources.collector_network_reports(tenant_id,collector_id,report_id,platform,collected_at,received_at,interfaces,routes,neighbors,ignored,os_name)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''))
 ON CONFLICT (tenant_id,collector_id) DO UPDATE SET report_id=EXCLUDED.report_id,platform=EXCLUDED.platform,collected_at=EXCLUDED.collected_at,received_at=EXCLUDED.received_at,
-interfaces=EXCLUDED.interfaces,routes=EXCLUDED.routes,neighbors=EXCLUDED.neighbors,ignored=EXCLUDED.ignored`,
-		tenant, collector, r.ReportID, r.Platform, r.CollectedAt, now, ifaces, routes, neighbors, ign)
+interfaces=EXCLUDED.interfaces,routes=EXCLUDED.routes,neighbors=EXCLUDED.neighbors,ignored=EXCLUDED.ignored,os_name=EXCLUDED.os_name`,
+		tenant, collector, r.ReportID, r.Platform, r.CollectedAt, now, ifaces, routes, neighbors, ign, r.OSName)
 	return out, e
 }
 
@@ -245,12 +245,15 @@ type Segment struct {
 	Missing     int        `json:"missing_hosts"`
 	LastRunAt   *time.Time `json:"last_run_at"`
 	LastRunDone *string    `json:"last_run_state"`
-	Revision    string     `json:"revision"`
-	CreatedAt   time.Time  `json:"created_at"`
+	// C58.07 (макет 13, «Учётные данные»): способы учёток сбора, в область которых входит сегмент (ssh|winrm|snmp)
+	Credentials []string  `json:"credentials"`
+	Revision    string    `json:"revision"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type SegmentQuery struct {
 	Site, Collector, Origin, State, Q string
+	Credential                        string // ssh|winrm|snmp — есть учётка этого способа; none — нет ни одной
 	Stale                             bool
 	Sort                              string // name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at
 	Desc                              bool
@@ -262,7 +265,8 @@ var segmentSorts = map[string]bool{"": true, "name": true, "cidr": true, "site":
 // ValidSegmentQuery — известные значения фильтров.
 func ValidSegmentQuery(q SegmentQuery) bool {
 	return segmentSorts[q.Sort] && (q.Site == "" || identifier.Valid(q.Site)) && (q.Collector == "" || identifier.Valid(q.Collector)) &&
-		(q.Origin == "" || q.Origin == "manual" || q.Origin == "reported") && (q.State == "" || q.State == "active" || q.State == "inactive") &&
+		(q.Origin == "" || q.Origin == "manual" || q.Origin == "reported") &&
+		(q.Credential == "" || q.Credential == "ssh" || q.Credential == "winrm" || q.Credential == "snmp" || q.Credential == "none") && (q.State == "" || q.State == "active" || q.State == "inactive") &&
 		len(q.Q) <= 128 && q.Offset >= 0 && q.Limit >= 1 && q.Limit <= 500
 }
 
@@ -286,7 +290,9 @@ SELECT n.network_id::text AS id,n.site_id::text AS site,COALESCE(st.name,'') AS 
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present')::int AS present,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='missing')::int AS missing,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present' AND h.disposition='new')::int AS new_hosts,
- lr.requested_at AS last_run_at,lr.state AS last_run_state,n.revision::text AS revision,n.created_at
+ lr.requested_at AS last_run_at,lr.state AS last_run_state,n.revision::text AS revision,n.created_at,
+ (SELECT COALESCE(array_agg(DISTINCT c.kind ORDER BY c.kind),'{}') FROM sources.collect_credentials c WHERE c.tenant_id=n.tenant_id AND c.active AND c.purpose='collect'
+  AND (c.scope_all OR n.collector_id=ANY(c.scope_collectors) OR n.network_id=ANY(c.scope_networks))) AS creds
 FROM sources.discovery_networks n
 LEFT JOIN scope.sites st ON st.tenant_id=n.tenant_id AND st.site_id=n.site_id
 LEFT JOIN sources.collector_network_reports r ON r.tenant_id=n.tenant_id AND r.collector_id=n.collector_id
@@ -294,8 +300,8 @@ LEFT JOIN LATERAL (SELECT x.requested_at,x.state FROM sources.discovery_runs x W
 WHERE n.tenant_id=$1 AND ($2='' OR n.site_id::text=$2) AND ($3='' OR n.collector_id::text=$3) AND ($4='' OR n.origin=$4)
  AND ($5='' OR n.active=($5='active')) AND ($6='' OR n.cidr >>= NULLIF($6,'')::inet) AND ($7='' OR n.cidr <<= NULLIF($7,'')::cidr)
  AND ($8='' OR position($8 in lower(n.name))>0 OR position($8 in lower(COALESCE(st.name,'')))>0))
-SELECT id,site,site_name,collector,name,cidr_text,origin,interface,active,probes,schedule_minutes,reported_at,stale,present,missing,new_hosts,last_run_at,last_run_state,revision,created_at,count(*) OVER()
-FROM s WHERE (NOT $9 OR stale)
+SELECT id,site,site_name,collector,name,cidr_text,origin,interface,active,probes,schedule_minutes,reported_at,stale,present,missing,new_hosts,last_run_at,last_run_state,revision,created_at,creds,count(*) OVER()
+FROM s WHERE (NOT $9 OR stale) AND ($14='' OR ($14='none' AND cardinality(creds)=0) OR $14=ANY(creds))
 ORDER BY
  CASE WHEN $10='name' AND NOT $11 THEN lower(name) END, CASE WHEN $10='name' AND $11 THEN lower(name) END DESC,
  CASE WHEN $10 IN ('','cidr') AND NOT $11 THEN cidr END, CASE WHEN $10 IN ('','cidr') AND $11 THEN cidr END DESC,
@@ -307,7 +313,7 @@ ORDER BY
  CASE WHEN $10='new_hosts' AND NOT $11 THEN new_hosts END, CASE WHEN $10='new_hosts' AND $11 THEN new_hosts END DESC,
  CASE WHEN $10='last_run_at' AND NOT $11 THEN last_run_at END, CASE WHEN $10='last_run_at' AND $11 THEN last_run_at END DESC NULLS LAST,
  cidr,id
-OFFSET $12 LIMIT $13`, tenant, q.Site, q.Collector, q.Origin, q.State, ip, net, text, q.Stale, q.Sort, q.Desc, q.Offset, q.Limit)
+OFFSET $12 LIMIT $13`, tenant, q.Site, q.Collector, q.Origin, q.State, ip, net, text, q.Stale, q.Sort, q.Desc, q.Offset, q.Limit, q.Credential)
 	if e != nil {
 		return nil, 0, e
 	}
@@ -317,7 +323,7 @@ OFFSET $12 LIMIT $13`, tenant, q.Site, q.Collector, q.Origin, q.State, ip, net, 
 		var s Segment
 		var sched *int32
 		if e = rows.Scan(&s.ID, &s.Site, &s.SiteName, &s.Collector, &s.Name, &s.CIDR, &s.Origin, &s.Interface, &s.Active, &s.Probes, &sched, &s.ReportedAt, &s.Stale,
-			&s.Present, &s.Missing, &s.New, &s.LastRunAt, &s.LastRunDone, &s.Revision, &s.CreatedAt, &total); e != nil {
+			&s.Present, &s.Missing, &s.New, &s.LastRunAt, &s.LastRunDone, &s.Revision, &s.CreatedAt, &s.Credentials, &total); e != nil {
 			return nil, 0, e
 		}
 		if sched != nil {

@@ -149,7 +149,19 @@ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6::int[],now()-interval '1 day',now
 	if p := list("disposition=new&site=" + siteID + "&limit=2"); p.Total != 5 || len(p.Items) != 2 {
 		t.Fatalf("new devices page %+v", p)
 	}
-	for _, bad := range []string{"kind=x", "port=0", "in_registry=yes", "seen_from=today", "sort=x", "disposition=x"} {
+	// C58.07 «Группировать: сегмент» — сначала по сегменту (имени), внутри — по выбранному столбцу
+	if p := list("group=network&sort=ip&order=desc"); p.Total < 2 || func() bool {
+		for i := 1; i < len(p.Items); i++ {
+			a, b := strings.ToLower(p.Items[i-1].NetworkName), strings.ToLower(p.Items[i].NetworkName)
+			if a > b || a == b && p.Items[i-1].Network == p.Items[i].Network && p.Items[i-1].IP < p.Items[i].IP && len(p.Items[i-1].IP) == len(p.Items[i].IP) {
+				return true
+			}
+		}
+		return false
+	}() {
+		t.Fatalf("grouped by segment %+v", p)
+	}
+	for _, bad := range []string{"kind=x", "port=0", "in_registry=yes", "seen_from=today", "sort=x", "disposition=x", "group=x"} {
 		view("GET", "/api/v1/discovery/devices?"+bad, "", 400, "")
 	}
 	ref := func(net string, ips ...string) string {

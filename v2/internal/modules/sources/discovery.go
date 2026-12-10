@@ -409,12 +409,17 @@ ON CONFLICT DO NOTHING`, tenant)
 	if e != nil {
 		return 0, e
 	}
-	// C58.03: расписание площадки — все активные сегменты площадки, у которых не было обследования за период
+	// C58.03: расписание площадки — все активные сегменты площадки, у которых не было обследования за период;
+	// C58.07: со временем запуска — после последнего срока (сегодня/вчера в at_minute UTC, у еженедельного — в день недели
+	// изменения расписания), если полного обследования с этого срока ещё не было
 	site, e := tx.Exec(ctx, `INSERT INTO sources.discovery_runs(tenant_id,run_id,network_id,trigger,requested_by)
 SELECT n.tenant_id,gen_random_uuid(),n.network_id,'site_schedule','schedule' FROM sources.discovery_networks n
 JOIN sources.site_discovery_schedules s ON s.tenant_id=n.tenant_id AND s.site_id=n.site_id AND s.active
 WHERE n.tenant_id=$1 AND n.active
-AND NOT EXISTS(SELECT 1 FROM sources.discovery_runs r WHERE r.tenant_id=n.tenant_id AND r.network_id=n.network_id AND (r.state IN ('queued','running') OR (r.range_from IS NULL AND r.requested_at > now()-make_interval(mins => s.schedule_minutes))))
+AND (s.at_minute IS NULL OR sources.discovery_slot(s.at_minute, s.schedule_minutes, s.changed_at, now()) > s.changed_at)
+AND NOT EXISTS(SELECT 1 FROM sources.discovery_runs r WHERE r.tenant_id=n.tenant_id AND r.network_id=n.network_id AND (r.state IN ('queued','running') OR (r.range_from IS NULL AND
+ CASE WHEN s.at_minute IS NULL THEN r.requested_at > now()-make_interval(mins => s.schedule_minutes)
+ ELSE r.requested_at >= sources.discovery_slot(s.at_minute, s.schedule_minutes, s.changed_at, now()) END)))
 ON CONFLICT DO NOTHING`, tenant)
 	if e != nil {
 		return 0, e
@@ -478,11 +483,12 @@ func (Store) CompleteDiscovery(ctx context.Context, tx pgx.Tx, tenant, collector
 	if !identifier.Valid(run) || addresses < 0 || len(hosts) > 1024 || len(errs) > 32 {
 		return out, domain.Invalid
 	}
-	var network, cidr, state, rangeFrom, rangeTo string
+	var network, cidr, state, rangeFrom, rangeTo, collectCredential string
 	var found, newHosts, missing *int
-	e := tx.QueryRow(ctx, `SELECT r.network_id::text,n.cidr::text,r.state,r.found,r.new_hosts,r.missing,COALESCE(host(r.range_from),''),COALESCE(host(r.range_to),'')
+	var collect bool
+	e := tx.QueryRow(ctx, `SELECT r.network_id::text,n.cidr::text,r.state,r.found,r.new_hosts,r.missing,COALESCE(host(r.range_from),''),COALESCE(host(r.range_to),''),r.collect,COALESCE(r.collect_credential::text,'')
 FROM sources.discovery_runs r JOIN sources.discovery_networks n USING(tenant_id,network_id)
-WHERE r.tenant_id=$1 AND r.run_id=$2 AND n.collector_id=$3 FOR UPDATE OF r`, tenant, run, collector).Scan(&network, &cidr, &state, &found, &newHosts, &missing, &rangeFrom, &rangeTo)
+WHERE r.tenant_id=$1 AND r.run_id=$2 AND n.collector_id=$3 FOR UPDATE OF r`, tenant, run, collector).Scan(&network, &cidr, &state, &found, &newHosts, &missing, &rangeFrom, &rangeTo, &collect, &collectCredential)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return out, domain.NotFound
 	}
@@ -607,6 +613,17 @@ WHERE tenant_id=$1 AND network_id=$2 AND state='present' AND last_run_id<>$3 AND
 	// обследование с ошибками, но с найденными узлами: найденные обновлены, пропуски не засчитаны (неполный проход)
 	_, e = tx.Exec(ctx, `UPDATE sources.discovery_runs SET state=$3,finished_at=now(),addresses=$4,found=$5,new_hosts=$6,missing=$7,errors=$8 WHERE tenant_id=$1 AND run_id=$2`,
 		tenant, run, final, addresses, out.Found, out.New, out.Missing, cleanErrs)
+	if e != nil || !collect || len(clean) == 0 {
+		return out, e
+	}
+	// C58.07: «Сканировать сейчас» с «собрать подробно» — найденным узлам цели сбора учёткой в области collector
+	// (заданной или подходящей по портам); итог по узлам — в целях сбора, запрос — в аудите scan_requested.
+	items := make([]DeviceRef, 0, len(clean))
+	for ip := range clean {
+		items = append(items, DeviceRef{Network: network, IP: ip})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].IP < items[j].IP })
+	_, e = Store{}.CollectDevices(ctx, tx, tenant, items, CollectInput{Credential: collectCredential})
 	return out, e
 }
 

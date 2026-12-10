@@ -38,6 +38,23 @@ func (r *Registry) Sites(ctx context.Context, id accessport.Identity, q scope.Si
 	return out, tx.Commit(ctx)
 }
 
+// siteRead — чтение по площадке организации (нет площадки — 404).
+func (r *Registry) siteRead(ctx context.Context, id accessport.Identity, site string, fn func(pgx.Tx) (any, error)) (any, error) {
+	tx, e := r.readTx(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	defer tx.Rollback(ctx)
+	if _, e = r.Scope.Site(ctx, tx, id.TenantID, site); e != nil {
+		return nil, e
+	}
+	out, e := fn(tx)
+	if e != nil {
+		return nil, e
+	}
+	return out, tx.Commit(ctx)
+}
+
 var siteBlockerText = map[string]string{"collectors": "коллекторы", "agents": "агенты", "assets": "активы", "networks": "подсети обнаружения",
 	"infra_objects": "помещения, стойки или устройства", "history": "история (выведенные источники или активы)", "last_site": "это единственная площадка"}
 
@@ -65,7 +82,7 @@ func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWr
 		return route
 	}
 	h["GET /api/v1/sites"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
-		v, ok := queryOnly(w, req, "q", "has", "fallback", "sort", "order", "offset", "limit")
+		v, ok := queryOnly(w, req, "q", "has", "state", "fallback", "sort", "order", "offset", "limit")
 		if !ok {
 			return
 		}
@@ -73,7 +90,7 @@ func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWr
 		if !ok {
 			return
 		}
-		q := scope.SiteQuery{Q: v.Get("q"), Has: v.Get("has"), Fallback: v.Get("fallback"), Sort: v.Get("sort"), Desc: v.Get("order") == "desc", Offset: offset, Limit: limit}
+		q := scope.SiteQuery{Q: v.Get("q"), Has: v.Get("has"), State: v.Get("state"), Fallback: v.Get("fallback"), Sort: v.Get("sort"), Desc: v.Get("order") == "desc", Offset: offset, Limit: limit}
 		if o := v.Get("order"); (o != "" && o != "asc" && o != "desc") || !scope.ValidSiteQuery(q) {
 			access.APIError(w, 400, "INVALID_QUERY")
 			return
@@ -97,6 +114,45 @@ func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWr
 			var e error
 			out, e = r.Scope.Update(ctx, tx, id.TenantID, site, *body.(*scope.SitePatch))
 			return site, e
+		})
+		reply(w, req, out, e)
+	})
+	// C58.07: вкладки карточки площадки «Системы · N» и «История»
+	h["GET /api/v1/sites/{site_id}/systems"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		v, ok := queryOnly(w, req, "q", "offset", "limit")
+		if !ok {
+			return
+		}
+		offset, limit, ok := offsetLimit(w, v)
+		if !ok {
+			return
+		}
+		if len(v.Get("q")) > 128 || limit > 500 {
+			access.APIError(w, 400, "INVALID_QUERY")
+			return
+		}
+		out, e := r.siteRead(ctx, id, req.PathValue("site_id"), func(tx pgx.Tx) (any, error) {
+			items, total, e := r.Scope.SiteSystems(ctx, tx, id.TenantID, req.PathValue("site_id"), v.Get("q"), offset, limit)
+			return map[string]any{"items": items, "total": total}, e
+		})
+		reply(w, req, out, e)
+	})
+	h["GET /api/v1/sites/{site_id}/history"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		v, ok := queryOnly(w, req, "offset", "limit")
+		if !ok {
+			return
+		}
+		offset, limit, ok := offsetLimit(w, v)
+		if !ok {
+			return
+		}
+		if limit > 500 {
+			access.APIError(w, 400, "INVALID_QUERY")
+			return
+		}
+		out, e := r.siteRead(ctx, id, req.PathValue("site_id"), func(tx pgx.Tx) (any, error) {
+			items, total, e := r.Scope.SiteHistory(ctx, tx, id.TenantID, req.PathValue("site_id"), offset, limit)
+			return map[string]any{"items": items, "total": total}, e
 		})
 		reply(w, req, out, e)
 	})

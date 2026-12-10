@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,9 @@ import (
 // Площадка создаётся вместе с сетевой областью «default» — без неё collector и агенты площадки не регистрируются
 // (выдача grant берёт единственную область площадки). Удалить можно только пустую площадку (FK RESTRICT).
 type Store struct{}
+
+// collectorOnline — collector «в сети», если связь была не позже (как sources.CollectorOnline).
+const collectorOnline = 5 * time.Minute
 
 // ErrNotEmpty — площадку держат collector, агенты, активы, подсети, стойки, история или она последняя (см. Blockers).
 var ErrNotEmpty = errors.New("site is not empty")
@@ -33,6 +37,20 @@ type Site struct {
 	Assets     int    `json:"assets"`
 	Networks   int    `json:"networks"`
 	Infra      int    `json:"infra_objects"`
+	// C58.07 (итоговый макет 13): код, адрес, организация, помещения/стойки, системы, коллекторы без связи, сети
+	// ждут решения; State — точка площадки: unknown (нет коллектора), failure (коллектор без связи > 5 мин),
+	// warning (сети ждут решения или сегменты больше не сообщаются), ok.
+	Code         string     `json:"code"`
+	Address      string     `json:"address"`
+	Organization string     `json:"organization"`
+	Rooms        int        `json:"rooms"`
+	Racks        int        `json:"racks"`
+	Systems      int        `json:"systems"`
+	Offline      int        `json:"collectors_offline"`
+	OfflineSince *time.Time `json:"offline_since"`
+	Waiting      int        `json:"networks_waiting"`
+	Stale        int        `json:"networks_stale"`
+	State        string     `json:"state"`
 	// Blockers — почему площадку нельзя удалить (пусто — можно): collectors, agents, assets, networks, infra_objects,
 	// history (выведенные источники/активы, прежние подсети), last_site (единственная площадка организации).
 	Blockers []string `json:"blockers"`
@@ -41,12 +59,22 @@ type Site struct {
 type SiteInput struct {
 	Name       string `json:"name"`
 	FallbackID string `json:"fallback_subject_id"`
+	Code       string `json:"code,omitempty"`
+	Address    string `json:"address,omitempty"`
 }
 
 type SitePatch struct {
 	Revision   string  `json:"revision"`
 	Name       *string `json:"name,omitempty"`
 	FallbackID *string `json:"fallback_subject_id,omitempty"`
+	Code       *string `json:"code,omitempty"`
+	Address    *string `json:"address,omitempty"`
+}
+
+// cleanText — код (≤ 32) или адрес (≤ 256) площадки: одна строка, пусто — нет.
+func cleanText(s string, max int) (string, bool) {
+	s = strings.TrimSpace(s)
+	return s, utf8.RuneCountInString(s) <= max && !strings.ContainsAny(s, "\r\n\t")
 }
 
 func cleanName(s string) (string, bool) {
@@ -67,9 +95,24 @@ EXISTS(SELECT 1 FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_
  OR EXISTS(SELECT 1 FROM assets.assets a WHERE a.tenant_id=s.tenant_id AND a.site_id=s.site_id)
  OR EXISTS(SELECT 1 FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.site_id=s.site_id)
  OR EXISTS(SELECT 1 FROM infra.objects o WHERE o.tenant_id=s.tenant_id AND o.site_id=s.site_id),
-(SELECT count(*) FROM scope.sites z WHERE z.tenant_id=s.tenant_id)
+(SELECT count(*) FROM scope.sites z WHERE z.tenant_id=s.tenant_id),
+s.code,s.address,COALESCE(tn.name,''),
+(SELECT count(*) FROM infra.objects o WHERE o.tenant_id=s.tenant_id AND o.site_id=s.site_id AND o.retired_at IS NULL AND o.kind='room'),
+(SELECT count(*) FROM infra.objects o WHERE o.tenant_id=s.tenant_id AND o.site_id=s.site_id AND o.retired_at IS NULL AND o.kind='rack'),
+(SELECT count(DISTINCT e.service_uid) FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id AND c.retired_at IS NULL
+  JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id AND e.retired_at IS NULL
+  JOIN assets.assets a ON a.tenant_id=b.tenant_id AND a.asset_uid=b.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
+  WHERE b.tenant_id=s.tenant_id AND a.site_id=s.site_id AND b.status='active' AND b.valid_to IS NULL),
+(SELECT count(*) FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id AND x.source_kind='collector' AND x.state IN ('pending','active')
+  AND (x.last_contact_at IS NULL OR x.last_contact_at < now()-$3::interval)),
+(SELECT min(x.last_contact_at) FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id AND x.source_kind='collector' AND x.state IN ('pending','active')
+  AND x.last_contact_at < now()-$3::interval),
+(SELECT count(*) FROM sources.segment_proposals p WHERE p.tenant_id=s.tenant_id AND p.site_id=s.site_id AND p.state='proposed'),
+(SELECT count(*) FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.site_id=s.site_id AND n.active AND n.origin='reported'
+  AND n.reported_at < (SELECT max(r.received_at) FROM sources.collector_network_reports r WHERE r.tenant_id=n.tenant_id AND r.collector_id=n.collector_id))
 FROM scope.sites s LEFT JOIN responsibility.subjects t ON t.tenant_id=s.tenant_id AND t.subject_id=s.fallback_subject_id
-WHERE s.tenant_id=$1 AND ($2='' OR s.site_id::text=$2) ORDER BY lower(s.name),s.site_id`, tenant, site)
+LEFT JOIN access.tenants tn ON tn.tenant_id=s.tenant_id
+WHERE s.tenant_id=$1 AND ($2='' OR s.site_id::text=$2) ORDER BY lower(s.name),s.site_id`, tenant, site, collectorOnline.String())
 	if e != nil {
 		return nil, e
 	}
@@ -79,8 +122,19 @@ WHERE s.tenant_id=$1 AND ($2='' OR s.site_id::text=$2) ORDER BY lower(s.name),s.
 		var x Site
 		var history bool
 		var total int
-		if e = rows.Scan(&x.ID, &x.Name, &x.FallbackID, &x.Fallback, &x.Revision, &x.Collectors, &x.Agents, &x.Assets, &x.Networks, &x.Infra, &history, &total); e != nil {
+		if e = rows.Scan(&x.ID, &x.Name, &x.FallbackID, &x.Fallback, &x.Revision, &x.Collectors, &x.Agents, &x.Assets, &x.Networks, &x.Infra, &history, &total,
+			&x.Code, &x.Address, &x.Organization, &x.Rooms, &x.Racks, &x.Systems, &x.Offline, &x.OfflineSince, &x.Waiting, &x.Stale); e != nil {
 			return nil, e
+		}
+		switch {
+		case x.Collectors == 0:
+			x.State = "unknown"
+		case x.Offline > 0:
+			x.State = "failure"
+		case x.Waiting > 0 || x.Stale > 0:
+			x.State = "warning"
+		default:
+			x.State = "ok"
 		}
 		x.Blockers = []string{}
 		for _, b := range []struct {
@@ -144,7 +198,9 @@ func pgError(e error) error {
 // Create — новая площадка с сетевой областью «default». Резервная команда — действующая команда (проверяет триггер).
 func (Store) Create(ctx context.Context, tx pgx.Tx, tenant string, in SiteInput) (Site, error) {
 	name, ok := cleanName(in.Name)
-	if !ok || !identifier.Valid(in.FallbackID) {
+	code, okCode := cleanText(in.Code, 32)
+	address, okAddr := cleanText(in.Address, 256)
+	if !ok || !okCode || !okAddr || !identifier.Valid(in.FallbackID) {
 		return Site{}, domain.Invalid
 	}
 	if taken, e := nameTaken(ctx, tx, tenant, name, ""); e != nil {
@@ -153,7 +209,7 @@ func (Store) Create(ctx context.Context, tx pgx.Tx, tenant string, in SiteInput)
 		return Site{}, domain.Conflict
 	}
 	id := identifier.New()
-	if _, e := tx.Exec(ctx, `INSERT INTO scope.sites(tenant_id,site_id,name,fallback_subject_id) VALUES($1,$2,$3,$4)`, tenant, id, name, in.FallbackID); e != nil {
+	if _, e := tx.Exec(ctx, `INSERT INTO scope.sites(tenant_id,site_id,name,fallback_subject_id,code,address) VALUES($1,$2,$3,$4,$5,$6)`, tenant, id, name, in.FallbackID, code, address); e != nil {
 		return Site{}, pgError(e)
 	}
 	if _, e := tx.Exec(ctx, `INSERT INTO scope.network_scopes(tenant_id,scope_id,site_id,namespace) VALUES($1,$2,$3,'default')`, tenant, identifier.New(), id); e != nil {
@@ -168,13 +224,26 @@ func (st Store) Update(ctx context.Context, tx pgx.Tx, tenant, id string, in Sit
 	if e != nil {
 		return cur, e
 	}
-	if in.Name == nil && in.FallbackID == nil {
+	if in.Name == nil && in.FallbackID == nil && in.Code == nil && in.Address == nil {
 		return cur, domain.Invalid
 	}
 	if in.Revision != cur.Revision {
 		return cur, domain.Revision
 	}
-	name, fallback := cur.Name, cur.FallbackID
+	name, fallback, code, address := cur.Name, cur.FallbackID, cur.Code, cur.Address
+	for _, f := range []struct {
+		in  *string
+		dst *string
+		max int
+	}{{in.Code, &code, 32}, {in.Address, &address, 256}} {
+		if f.in != nil {
+			v, ok := cleanText(*f.in, f.max)
+			if !ok {
+				return cur, domain.Invalid
+			}
+			*f.dst = v
+		}
+	}
 	if in.Name != nil {
 		var ok bool
 		if name, ok = cleanName(*in.Name); !ok {
@@ -192,10 +261,10 @@ func (st Store) Update(ctx context.Context, tx pgx.Tx, tenant, id string, in Sit
 		}
 		fallback = *in.FallbackID
 	}
-	if name == cur.Name && fallback == cur.FallbackID {
+	if name == cur.Name && fallback == cur.FallbackID && code == cur.Code && address == cur.Address {
 		return cur, nil
 	}
-	if _, e = tx.Exec(ctx, `UPDATE scope.sites SET name=$3,fallback_subject_id=$4,revision=revision+1 WHERE tenant_id=$1 AND site_id=$2`, tenant, id, name, fallback); e != nil {
+	if _, e = tx.Exec(ctx, `UPDATE scope.sites SET name=$3,fallback_subject_id=$4,code=$5,address=$6,revision=revision+1 WHERE tenant_id=$1 AND site_id=$2`, tenant, id, name, fallback, code, address); e != nil {
 		return cur, pgError(e)
 	}
 	return st.Site(ctx, tx, tenant, id)
@@ -234,10 +303,11 @@ func (st Store) Delete(ctx context.Context, tx pgx.Tx, tenant, id, revision stri
 
 // SiteQuery — фильтры и сортировка списка площадок (решение пользователя 04.12: фильтрация во всех списках).
 type SiteQuery struct {
-	Q        string // часть имени площадки или резервной команды, без учёта регистра
+	Q        string // часть имени, кода, адреса площадки или резервной команды, без учёта регистра
+	State    string // ok|warning|failure|unknown (C58.07: «Состояние ▾»)
 	Has      string // collectors|agents|assets|networks|infra_objects|empty|deletable
 	Fallback string // резервная команда (subject_id)
-	Sort     string // name|collectors|agents|assets|networks|infra_objects|fallback
+	Sort     string // name|collectors|agents|assets|networks|infra_objects|systems|fallback
 	Desc     bool
 	Offset   int
 	Limit    int
@@ -246,7 +316,7 @@ type SiteQuery struct {
 var siteSorts = map[string]func(Site) int{
 	"collectors": func(s Site) int { return s.Collectors }, "agents": func(s Site) int { return s.Agents },
 	"assets": func(s Site) int { return s.Assets }, "networks": func(s Site) int { return s.Networks },
-	"infra_objects": func(s Site) int { return s.Infra },
+	"infra_objects": func(s Site) int { return s.Infra }, "systems": func(s Site) int { return s.Systems },
 }
 
 // ValidSiteQuery — известные значения фильтров и сортировки.
@@ -254,6 +324,11 @@ func ValidSiteQuery(q SiteQuery) bool {
 	_, numeric := siteSorts[q.Sort]
 	switch q.Has {
 	case "", "collectors", "agents", "assets", "networks", "infra_objects", "empty", "deletable":
+	default:
+		return false
+	}
+	switch q.State {
+	case "", "ok", "warning", "failure", "unknown":
 	default:
 		return false
 	}
@@ -266,7 +341,10 @@ func Filter(all []Site, q SiteQuery) (page []Site, total int) {
 	needle := strings.ToLower(strings.TrimSpace(q.Q))
 	out := []Site{}
 	for _, s := range all {
-		if needle != "" && !strings.Contains(strings.ToLower(s.Name), needle) && !strings.Contains(strings.ToLower(s.Fallback), needle) {
+		if needle != "" && !strings.Contains(strings.ToLower(s.Name+"\x00"+s.Fallback+"\x00"+s.Code+"\x00"+s.Address), needle) {
+			continue
+		}
+		if q.State != "" && s.State != q.State {
 			continue
 		}
 		if q.Fallback != "" && s.FallbackID != q.Fallback {

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -256,5 +257,75 @@ func TestC58ScanNowScanAllSiteSchedule(t *testing.T) {
 	var audited int
 	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM audit.audit_events WHERE tenant_id=$1 AND action IN ('discovery.scan_requested','discovery.scan_all_requested','discovery.site_schedule_changed')", tenant).Scan(&audited); e != nil || audited != 6 {
 		t.Fatalf("audit %d %v", audited, e)
+	}
+
+	// C58.07: время запуска — только у «ежедневно/еженедельно»; срок — последний at_minute (UTC) после изменения
+	op("PUT", "/api/v1/discovery/site-schedules/"+siteID, `{"revision":"2","schedule_minutes":120,"at_minute":60}`, 422, "")
+	op("PUT", "/api/v1/discovery/site-schedules/"+siteID, `{"revision":"2","schedule_minutes":1440,"at_minute":1440}`, 422, "")
+	at := (time.Now().UTC().Hour()*60 + time.Now().UTC().Minute() + 1440 - 60) % 1440 // час назад
+	_ = json.Unmarshal(op("PUT", "/api/v1/discovery/site-schedules/"+siteID, fmt.Sprintf(`{"revision":"2","schedule_minutes":1440,"at_minute":%d}`, at), 200, "SiteSchedule"), &one)
+	if one.AtMinute == nil || *one.AtMinute != at || *one.Minutes != 1440 {
+		t.Fatalf("schedule with time %+v", one)
+	}
+	if n := due(); n != 0 {
+		t.Fatalf("slot before the change must not run: %d", n)
+	}
+	exec("UPDATE sources.site_discovery_schedules SET changed_at=now()-interval '2 days' WHERE tenant_id=$1", tenant)
+	if n := due(); n != 2 {
+		t.Fatalf("daily slot an hour ago queues both segments: %d", n)
+	}
+	exec("UPDATE sources.discovery_runs SET state='done',finished_at=now() WHERE tenant_id=$1 AND state='queued'", tenant)
+	if n := due(); n != 0 {
+		t.Fatalf("slot already served: %d", n)
+	}
+	var slot time.Time
+	if e := f.pool.QueryRow(ctx, "SELECT sources.discovery_slot(120, 10080, '2026-12-01 10:00+00'::timestamptz, '2026-12-09 01:00+00'::timestamptz)").Scan(&slot); e != nil ||
+		!slot.Equal(time.Date(2026, 12, 8, 2, 0, 0, 0, time.UTC)) {
+		t.Fatalf("weekly slot (Tue anchor, Wed 01:00 → Tue 02:00): %v %v", slot, e)
+	}
+
+	// C58.07: «собрать подробно» — найденным узлам цели сбора учёткой из области; учётки сегмента — в списке и фильтре
+	cred := identifier.New()
+	exec("INSERT INTO sources.collect_credentials(tenant_id,credential_id,name,kind,username) VALUES($1,$2,'linux-ro','ssh','scan')", tenant, cred)
+	op("POST", "/api/v1/discovery/scan", `{"target":"10.170.108.30-40","credential_id":"`+cred+`"}`, 422, "")
+	op("POST", "/api/v1/discovery/scan", `{"target":"10.170.108.30-40","collect":true}`, 403, "") // цели сбора ставит администратор
+	_ = json.Unmarshal(as("admin")("POST", "/api/v1/discovery/scan", `{"target":"10.170.108.30-40","collect":true}`, 202, "ScanResult"), &scan)
+	if job, e = machine.DiscoveryJob(ctx, a.fp); e != nil || job == nil || job.Run != scan.Run {
+		t.Fatalf("collect scan job %+v %v", job, e)
+	}
+	submit(a, job.Run, []sources.FoundHost{{IP: "10.170.108.31", Ports: []int{22}}, {IP: "10.170.108.32", Ports: []int{80}}}, 11)
+	var targets int
+	_ = f.pool.QueryRow(ctx, "SELECT count(*) FROM sources.remote_targets WHERE tenant_id=$1 AND address='10.170.108.31' AND credential_id=$2", tenant, cred).Scan(&targets)
+	if targets != 1 {
+		t.Fatalf("collect after scan: targets %d", targets)
+	}
+	_ = f.pool.QueryRow(ctx, "SELECT count(*) FROM sources.remote_targets WHERE tenant_id=$1 AND address='10.170.108.32'", tenant).Scan(&targets)
+	if targets != 0 {
+		t.Fatal("no ssh/winrm port — no target")
+	}
+	var segs struct {
+		Items []sources.Segment `json:"items"`
+		Total int               `json:"total"`
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/segments?credential=ssh&state=active", "", 200, "SegmentPage"), &segs)
+	if segs.Total != 2 || len(segs.Items[0].Credentials) != 1 || segs.Items[0].Credentials[0] != "ssh" {
+		t.Fatalf("segments with ssh credential %+v", segs)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/segments?credential=none", "", 200, "SegmentPage"), &segs)
+	if segs.Total != 0 {
+		t.Fatalf("segments without credentials %+v", segs)
+	}
+	view("GET", "/api/v1/segments?credential=ftp", "", 400, "")
+	var cols struct {
+		Items []sources.Collector `json:"items"`
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/collectors", "", 200, "CollectorPage"), &cols)
+	for _, c := range cols.Items {
+		if c.Credentials != 1 {
+			t.Fatalf("collector credentials in scope %+v", c)
+		}
+		if c.ID == a.source && (c.LastDoneAt == nil || c.LastDoneSecond == nil) {
+			t.Fatalf("last finished discovery of collector a %+v", c)
+		}
 	}
 }

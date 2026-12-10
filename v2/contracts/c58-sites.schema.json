@@ -60,6 +60,60 @@
       ]
      },
      "uniqueItems": true
+    },
+    "code": {
+     "type": "string",
+     "maxLength": 32
+    },
+    "address": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "organization": {
+     "type": "string"
+    },
+    "rooms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "racks": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "systems": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "collectors_offline": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "offline_since": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "networks_waiting": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "networks_stale": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "state": {
+     "enum": [
+      "ok",
+      "warning",
+      "failure",
+      "unknown"
+     ]
     }
    },
    "required": [
@@ -73,7 +127,18 @@
     "assets",
     "networks",
     "infra_objects",
-    "blockers"
+    "blockers",
+    "code",
+    "address",
+    "organization",
+    "rooms",
+    "racks",
+    "systems",
+    "collectors_offline",
+    "offline_since",
+    "networks_waiting",
+    "networks_stale",
+    "state"
    ],
    "additionalProperties": false
   },
@@ -108,6 +173,16 @@
     "fallback_subject_id": {
      "type": "string",
      "format": "uuid"
+    },
+    "code": {
+     "type": "string",
+     "maxLength": 32,
+     "pattern": "^[^\\r\\n\\t]*$"
+    },
+    "address": {
+     "type": "string",
+     "maxLength": 256,
+     "pattern": "^[^\\r\\n\\t]*$"
     }
    },
    "required": [
@@ -131,6 +206,16 @@
     "fallback_subject_id": {
      "type": "string",
      "format": "uuid"
+    },
+    "code": {
+     "type": "string",
+     "maxLength": 32,
+     "pattern": "^[^\\r\\n\\t]*$"
+    },
+    "address": {
+     "type": "string",
+     "maxLength": 256,
+     "pattern": "^[^\\r\\n\\t]*$"
     }
    },
    "minProperties": 2,
@@ -188,8 +273,124 @@
    "additionalProperties": false
   },
   "SiteListQuery": {
-   "description": "GET /api/v1/sites: q (часть имени площадки или резервной команды), has (collectors|agents|assets|networks|infra_objects|empty|deletable), fallback (subject_id), sort (name|fallback|collectors|agents|assets|networks|infra_objects), order (asc|desc), offset (0..10000), limit (1..500, по умолчанию 100)",
+   "description": "GET /api/v1/sites: q (часть имени, кода, адреса площадки или резервной команды), has (collectors|agents|assets|networks|infra_objects|empty|deletable), state (ok|warning|failure|unknown — точка площадки: нет коллектора — unknown, коллектор без связи > 5 мин — failure, сети ждут решения или не сообщаются — warning), fallback (subject_id), sort (name|fallback|collectors|agents|assets|networks|infra_objects|systems), order (asc|desc), offset (0..10000), limit (1..500, по умолчанию 100)",
    "type": "object"
+  },
+  "SiteSystem": {
+   "type": "object",
+   "properties": {
+    "service_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string"
+    },
+    "criticality": {
+     "enum": [
+      "unknown",
+      "low",
+      "medium",
+      "high",
+      "critical"
+     ]
+    },
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "components": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "environments": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "service_uid",
+    "name",
+    "criticality",
+    "hosts",
+    "components",
+    "environments"
+   ],
+   "additionalProperties": false
+  },
+  "SiteSystemPage": {
+   "description": "GET /api/v1/sites/{site_id}/systems?q=&offset=&limit= — системы с хостами на площадке (активные привязки), по числу хостов",
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SiteSystem"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false
+  },
+  "SiteEvent": {
+   "type": "object",
+   "properties": {
+    "occurred_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "actor": {
+     "type": "string"
+    },
+    "action": {
+     "type": "string"
+    },
+    "object_type": {
+     "type": "string"
+    },
+    "object_id": {
+     "type": "string"
+    },
+    "object_label": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "occurred_at",
+    "actor",
+    "action",
+    "object_type",
+    "object_id",
+    "object_label"
+   ],
+   "additionalProperties": false
+  },
+  "SiteHistoryPage": {
+   "description": "GET /api/v1/sites/{site_id}/history?offset=&limit= — журнал аудита площадки: сама площадка, расписание, сегменты, предложения сетей, запуски обнаружения; новые сверху",
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SiteEvent"
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "total"
+   ],
+   "additionalProperties": false
   }
  }
 }

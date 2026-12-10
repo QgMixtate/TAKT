@@ -4,6 +4,7 @@ import (
 	"net"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
@@ -67,5 +68,18 @@ func TestNetworksReportFromOS(t *testing.T) {
 	}
 	if len(r.Interfaces) != 2 || r.Interfaces[0].Kind != "loopback" || r.Interfaces[1].Kind != "tunnel" || len(r.Routes) != 4 || len(r.Neighbors) != 2 {
 		t.Fatalf("report %+v", r)
+	}
+}
+
+func TestOSName(t *testing.T) {
+	if got := parseOSRelease("NAME=\"Astra Linux\"\nVERSION_ID=1.7_x86-64\nPRETTY_NAME=\"Astra Linux 1.7 x86-64\"\n"); got != "Astra Linux 1.7 x86-64" {
+		t.Fatal(got)
+	}
+	if got := parseOSRelease("NAME=Debian\nVERSION_ID=\"12\"\n"); got != "Debian 12" {
+		t.Fatal(got)
+	}
+	long := clipOSName("Операционная система специального назначения «Астра Линукс» 1.7\tверсия")
+	if len(long) > 64 || !utf8.ValidString(long) {
+		t.Fatal(long)
 	}
 }

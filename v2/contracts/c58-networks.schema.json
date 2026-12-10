@@ -133,6 +133,12 @@
       "windows"
      ]
     },
+    "os_name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64,
+     "pattern": "^[^\\x00\\r\\n\\t]+$"
+    },
     "interfaces": {
      "type": "array",
      "maxItems": 256,
@@ -454,6 +460,13 @@
     "new_hosts": {
      "type": "integer",
      "minimum": 0
+    },
+    "credentials": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "uniqueItems": true
     }
    },
    "required": [
@@ -476,7 +489,8 @@
     "last_run_state",
     "revision",
     "created_at",
-    "new_hosts"
+    "new_hosts",
+    "credentials"
    ],
    "additionalProperties": false
   },
@@ -676,7 +690,7 @@
    "additionalProperties": false
   },
   "SegmentListQuery": {
-   "description": "GET /api/v1/segments: site, collector (uuid), origin (manual|reported), state (active|inactive), stale (true|false), q (часть имени сегмента или площадки; адрес — сегменты, содержащие его; CIDR — сегменты внутри), sort (name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at), order (asc|desc), offset, limit (1..500). GET /api/v1/segments/proposals: site, collector, reason (routed|too_wide|other_collector), state (proposed по умолчанию|accepted|rejected|all), q (адрес или CIDR), sort (last_reported|first_reported|cidr|site|reason), order, offset, limit.",
+   "description": "GET /api/v1/segments: site, collector (uuid), origin (manual|reported), state (active|inactive), stale (true|false), credential (ssh|winrm|snmp — есть учётка сбора этого способа в области сегмента; none — нет ни одной), q (часть имени сегмента или площадки; адрес — сегменты, содержащие его; CIDR — сегменты внутри), sort (name|cidr|site|origin|reported_at|created_at|present_hosts|last_run_at), order (asc|desc), offset, limit (1..500). GET /api/v1/segments/proposals: site, collector, reason (routed|too_wide|other_collector), state (proposed по умолчанию|accepted|rejected|all), q (адрес или CIDR), sort (last_reported|first_reported|cidr|site|reason), order, offset, limit.",
    "type": "object"
   },
   "ScanInput": {
@@ -703,13 +717,20 @@
        "icmp"
       ]
      }
+    },
+    "collect": {
+     "type": "boolean"
+    },
+    "credential_id": {
+     "type": "string",
+     "format": "uuid"
     }
    },
    "required": [
     "target"
    ],
    "additionalProperties": false,
-   "description": "POST /api/v1/discovery/scan (jobs:write): адрес «10.0.0.5», диапазон «10.0.0.10-10.0.0.50» или «10.0.0.10-50», подсеть «10.0.0.0/24»; не больше 1024 адресов (422 SCAN_TOO_WIDE), целиком внутри одного активного сегмента (422 OUTSIDE_SEGMENTS); у сегмента уже идёт обнаружение — 409 SEGMENT_DISCOVERY_RUNNING"
+   "description": "POST /api/v1/discovery/scan (jobs:write): адрес «10.0.0.5», диапазон «10.0.0.10-10.0.0.50» или «10.0.0.10-50», подсеть «10.0.0.0/24»; не больше 1024 адресов (422 SCAN_TOO_WIDE), целиком внутри одного активного сегмента (422 OUTSIDE_SEGMENTS); у сегмента уже идёт обнаружение — 409 SEGMENT_DISCOVERY_RUNNING; collect=true — «собрать подробно»: после обследования найденным узлам цели сбора учёткой credential_id (без неё — подходящей по портам из области collector/сегмента); credential_id без collect — 422; collect требует sources:admin (цели сбора ставит администратор)"
   },
   "ScanResult": {
    "type": "object",
@@ -871,6 +892,18 @@
     "revision": {
      "type": "string",
      "pattern": "^[0-9]+$"
+    },
+    "at_minute": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 1439
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -882,7 +915,8 @@
     "changed_by",
     "changed_at",
     "last_run_at",
-    "revision"
+    "revision",
+    "at_minute"
    ],
    "additionalProperties": false
   },
@@ -919,6 +953,11 @@
        "type": "null"
       }
      ]
+    },
+    "at_minute": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1439
     }
    },
    "required": [
@@ -926,7 +965,7 @@
     "schedule_minutes"
    ],
    "additionalProperties": false,
-   "description": "PUT /api/v1/discovery/site-schedules/{site_id} (jobs:write); null — снять расписание; revision «0» — расписания ещё не было"
+   "description": "PUT /api/v1/discovery/site-schedules/{site_id} (jobs:write); null — снять расписание; revision «0» — расписания ещё не было; at_minute — время запуска (минуты от полуночи UTC) только у schedule_minutes 1440 (ежедневно) и 10080 (еженедельно, в день недели изменения)"
   },
   "RunRow": {
    "type": "object",
@@ -1524,7 +1563,7 @@
    "description": "POST /api/v1/machine/discovery-take (mTLS collector, тело {}): {items: [TakeItem]} — узлы «Взять в учёт»; collector отправляет по каждому подписанное наблюдение C03 (origin collector, source_record host/source_local_id)"
   },
   "DeviceListQuery": {
-   "description": "GET /api/v1/discovery/devices (sources:read): site, collector, network (uuid), q (адрес, диапазон a-b, подсеть — по адресу; иначе часть имени DNS или MAC), kind (windows|linux|network|web|unknown — по открытым портам), disposition (new|taken|ignored), state (present|missing), port (открыт), in_registry, bound (true|false), seen_from (последний ответ не раньше), seen_to (впервые найден не позже) — RFC 3339; sort (ip|ptr|first_seen|last_seen|network|site|disposition|kind), order, offset, limit (1..500)",
+   "description": "GET /api/v1/discovery/devices (sources:read): site, collector, network (uuid), q (адрес, диапазон a-b, подсеть — по адресу; иначе часть имени DNS или MAC), kind (windows|linux|network|web|unknown — по открытым портам), disposition (new|taken|ignored), state (present|missing), port (открыт), in_registry, bound (true|false), seen_from (последний ответ не раньше), seen_to (впервые найден не позже) — RFC 3339; group (network|site|disposition|kind — «Группировать»: сначала по нему, затем по sort), sort (ip|ptr|first_seen|last_seen|network|site|disposition|kind), order, offset, limit (1..500)",
    "type": "object"
   },
   "Install": {
@@ -1858,6 +1897,43 @@
        "type": "null"
       }
      ]
+    },
+    "os_name": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 64
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "credentials": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "last_done_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_done_seconds": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -1875,7 +1951,11 @@
     "devices",
     "new_hosts",
     "proposals",
-    "last_run_at"
+    "last_run_at",
+    "os_name",
+    "credentials",
+    "last_done_at",
+    "last_done_seconds"
    ],
    "additionalProperties": false
   },

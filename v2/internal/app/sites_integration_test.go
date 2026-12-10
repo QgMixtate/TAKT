@@ -142,6 +142,53 @@ func TestC58SitesAdmin(t *testing.T) {
 		t.Fatalf("audit events %d %v", audited, e)
 	}
 
+	// C58.07 (макет 13): код и адрес, поиск по ним, точка состояния, системы и история площадки
+	var spb scope.Site
+	_ = json.Unmarshal(admin("POST", "/api/v1/sites", `{"name":"Офис СПб","fallback_subject_id":"`+team+`","code":"SPB-1","address":"Санкт-Петербург, Невский, 1"}`, 201, "Site"), &spb)
+	if spb.Code != "SPB-1" || spb.Address != "Санкт-Петербург, Невский, 1" || spb.State != "unknown" || spb.Organization == "" {
+		t.Fatalf("code/address/state %+v", spb)
+	}
+	admin("POST", "/api/v1/sites", `{"name":"Склад-2","fallback_subject_id":"`+team+`","address":"a\nb"}`, 422, "")
+	_ = json.Unmarshal(admin("PATCH", "/api/v1/sites/"+spb.ID, `{"revision":"1","address":"СПб, Невский, 2"}`, 200, "Site"), &spb)
+	if spb.Address != "СПб, Невский, 2" || spb.Code != "SPB-1" || spb.Revision != "2" {
+		t.Fatalf("address patch %+v", spb)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/sites?q=%D0%BD%D0%B5%D0%B2%D1%81%D0%BA", "", 200, "SiteList"), &list)
+	if list.Total != 1 || list.Items[0].ID != spb.ID {
+		t.Fatalf("search by address %+v", list)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/sites?q=spb-1&state=unknown", "", 200, "SiteList"), &list)
+	if list.Total != 1 || list.Items[0].ID != spb.ID {
+		t.Fatalf("search by code + state %+v", list)
+	}
+	view("GET", "/api/v1/sites?state=nope", "", 400, "")
+	// коллектор без связи — failure; системы площадки — по активным привязкам её хостов
+	if _, e := f.pool.Exec(ctx, "INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id,last_contact_at) VALUES($1,$2,'collector',$3,'active',$4,now()-interval '3 hours')", tenant, identifier.New(), spb.ID, identifier.New()); e != nil {
+		t.Fatal(e)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/sites?state=failure", "", 200, "SiteList"), &list)
+	if list.Total != 1 || list.Items[0].ID != spb.ID || list.Items[0].Offline != 1 || list.Items[0].OfflineSince == nil {
+		t.Fatalf("offline collector → failure %+v", list)
+	}
+	var systems struct {
+		Items []scope.SiteSystem `json:"items"`
+		Total int                `json:"total"`
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/sites/"+spb.ID+"/systems", "", 200, "SiteSystemPage"), &systems)
+	if systems.Total != 0 || len(systems.Items) != 0 {
+		t.Fatalf("systems of empty site %+v", systems)
+	}
+	view("GET", "/api/v1/sites/"+identifier.New()+"/systems", "", 404, "")
+	view("GET", "/api/v1/sites/"+spb.ID+"/systems?limit=501", "", 400, "")
+	var history struct {
+		Items []scope.SiteEvent `json:"items"`
+		Total int               `json:"total"`
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/sites/"+spb.ID+"/history", "", 200, "SiteHistoryPage"), &history)
+	if history.Total != 2 || history.Items[0].Action != "scope.site_updated" || history.Items[0].Actor != "admin" || history.Items[1].Action != "scope.site_created" {
+		t.Fatalf("site history %+v", history)
+	}
+
 	// площадка, на которую ссылается только выведенный источник, — тоже «не пустая» (FK), транзакция не ломается
 	var minsk scope.Site
 	_ = json.Unmarshal(admin("POST", "/api/v1/sites", `{"name":"Минск","fallback_subject_id":"`+team+`"}`, 201, "Site"), &minsk)

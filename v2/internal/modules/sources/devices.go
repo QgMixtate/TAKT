@@ -55,6 +55,7 @@ type DeviceQuery struct {
 	InRegistry, Bound                                     string // "" | true | false
 	SeenFrom, SeenTo                                      *time.Time
 	Sort                                                  string // ip|ptr|first_seen|last_seen|network|site|disposition|kind
+	Group                                                 string // C58.07 «Группировать»: network|site|disposition|kind — сначала по нему, затем Sort
 	Desc                                                  bool
 	Offset, Limit                                         int
 }
@@ -70,7 +71,7 @@ func ValidDeviceQuery(q DeviceQuery) bool {
 	tri := func(s string) bool { return s == "" || s == "true" || s == "false" }
 	return (q.Kind == "" || DeviceKinds[q.Kind]) && (q.Disposition == "" || q.Disposition == "new" || q.Disposition == "taken" || q.Disposition == "ignored") &&
 		(q.State == "" || q.State == "present" || q.State == "missing") && q.Port >= 0 && q.Port <= 65535 && tri(q.InRegistry) && tri(q.Bound) &&
-		deviceSorts[q.Sort] && len(q.Q) <= 128 && q.Offset >= 0 && q.Limit >= 1 && q.Limit <= 500
+		deviceSorts[q.Sort] && (q.Group == "" || q.Group == "network" || q.Group == "site" || q.Group == "disposition" || q.Group == "kind") && len(q.Q) <= 128 && q.Offset >= 0 && q.Limit >= 1 && q.Limit <= 500
 }
 
 // deviceQ — q: адрес, подсеть или диапазон «a-b» — по адресу; иначе часть имени DNS или MAC.
@@ -121,6 +122,8 @@ SELECT network,network_name,cidr,site,site_name,collector,host(ip),mac,ptr_name,
  take_state,asset,systems,bind_component,targets,count(*) OVER()
 FROM s WHERE ($13='' OR kind=$13) AND ($14='' OR (asset IS NOT NULL)=($14='true')) AND ($15='' OR (cardinality(systems)>0)=($15='true'))
 ORDER BY
+ CASE WHEN $20='network' THEN lower(network_name) END, CASE WHEN $20='network' THEN network END, CASE WHEN $20='site' THEN lower(site_name) END,
+ CASE WHEN $20='disposition' THEN disposition END, CASE WHEN $20='kind' THEN kind END,
  CASE WHEN $16 IN ('','ip') AND NOT $17 THEN ip END, CASE WHEN $16 IN ('','ip') AND $17 THEN ip END DESC,
  CASE WHEN $16='ptr' AND NOT $17 THEN ptr_name END, CASE WHEN $16='ptr' AND $17 THEN ptr_name END DESC NULLS LAST,
  CASE WHEN $16='first_seen' AND NOT $17 THEN first_seen END, CASE WHEN $16='first_seen' AND $17 THEN first_seen END DESC,
@@ -130,7 +133,7 @@ ORDER BY
  CASE WHEN $16='disposition' AND NOT $17 THEN disposition END, CASE WHEN $16='disposition' AND $17 THEN disposition END DESC,
  CASE WHEN $16='kind' AND NOT $17 THEN kind END, CASE WHEN $16='kind' AND $17 THEN kind END DESC,
  ip,network
-OFFSET $18 LIMIT $19`, tenant, q.Site, q.Collector, q.Network, from, to, text, q.Disposition, q.State, q.Port, q.SeenFrom, q.SeenTo, q.Kind, q.InRegistry, q.Bound, q.Sort, q.Desc, q.Offset, q.Limit)
+OFFSET $18 LIMIT $19`, tenant, q.Site, q.Collector, q.Network, from, to, text, q.Disposition, q.State, q.Port, q.SeenFrom, q.SeenTo, q.Kind, q.InRegistry, q.Bound, q.Sort, q.Desc, q.Offset, q.Limit, q.Group)
 	if e != nil {
 		return nil, 0, e
 	}
