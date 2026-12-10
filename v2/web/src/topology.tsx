@@ -236,7 +236,7 @@ export function TopologyView({csrf,canWrite,onOpenAsset,onExpired,focus='',sites
     <button className="button small" onClick={discard} disabled={loading||saving}>↻ Обновить</button><button className="button small" onClick={exportSvg} disabled={!visible.length}>Экспорт SVG</button>
     {canWrite?<button className={'button small'+(edit?' primary-small':'')} aria-pressed={edit} onClick={()=>{setEdit(v=>!v);setLinking(false)}}>{edit?'✓ Готово':'✎ Редактировать'}</button>:null}</div>
    {edit?<div className="map-toolbar" role="toolbar" aria-label="Редактирование схемы">
-    <label className="map-add"><span>+ Устройство</span><select aria-label="Добавить устройство" value="" onChange={e=>{if(e.target.value)addDevice(e.target.value as DeviceType)}}><option value="">выберите тип…</option>{deviceTypes.map(t=><option key={t} value={t}>{deviceName[t]}</option>)}</select></label>
+    <label className="map-add"><span>+ Устройство</span><select aria-label="Добавить устройство" disabled={loading} value="" onChange={e=>{if(e.target.value)addDevice(e.target.value as DeviceType)}}><option value="">выберите тип…</option>{deviceTypes.map(t=><option key={t} value={t}>{deviceName[t]}</option>)}</select></label>
     <button className={'button small'+(linking!==false?' primary-small':'')} aria-pressed={linking!==false} onClick={()=>setLinking(l=>l===false?null:false)}>⟷ Связь</button>
     {linking!==false?<select aria-label="Тип новой связи" value={linkKind} onChange={e=>setLinkKind(e.target.value as LinkKind)}>{(Object.keys(linkName) as LinkKind[]).map(k=><option key={k} value={k}>{linkName[k]}</option>)}</select>:null}
     <button className="button small" onClick={addGroup}>▢ Зона</button><button className="button small" onClick={addNote}>✎ Подпись</button>
