@@ -61,7 +61,12 @@ def scenario(**s):
         assert t['host_key_sha256'] == fingerprint and t['host_key_origin'] == 'first_use', t
         checks.append('collector read the SSH host key on first connection and pinned it at the center (first_use, audited)')
         agent = t['agent_source_id']
+        # данные цели идут через spool коллектора асинхронно: last_collected_at ставится раньше, чем центр примет запись
+        waited = time.time()
         records = s['sql'](f"SELECT count(*) FROM assets.source_records WHERE source_id='{agent}'")
+        while int(records) < 1 and time.time() - waited < 60:
+            time.sleep(2)
+            records = s['sql'](f"SELECT count(*) FROM assets.source_records WHERE source_id='{agent}'")
         platform = s['sql'](f"SELECT inventory_platform||'/'||acquisition FROM sources.agents WHERE source_id='{agent}'")
         assert int(records) >= 1 and platform == 'linux/amd64/ssh', (records, platform)
         checks.append(f'collector registered a separate agent source for the target (linux/amd64, ssh) and delivered its data in {elapsed:.0f}s without any file on the host')
