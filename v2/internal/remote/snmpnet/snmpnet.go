@@ -99,6 +99,10 @@ type Interface struct {
 	SpeedMbps               uint64
 	AdminUp, OperUp         bool
 	Addresses               []netip.Prefix
+	// C58.09: счётчики трафика (ifHCInOctets/ifHCOutOctets, 64 бит) и агрегат LACP, в который входит порт (ifIndex)
+	InOctets, OutOctets uint64
+	Counters            bool
+	LAG                 int
 }
 type ARPEntry struct {
 	IfIndex int
@@ -142,7 +146,45 @@ const (
 	oidBasePort = ".1.3.6.1.2.1.17.1.4.1.2"
 	oidLLDPRem  = ".1.0.8802.1.1.2.1.4.1.1"
 	oidVLANName = ".1.3.6.1.2.1.17.7.1.4.3.1.1"
+	oidLAGPort  = ".1.2.840.10006.300.43.1.2.1.1.13" // dot3adAggPortAttachedAggID (IEEE8023-LAG-MIB)
 )
+
+func pduUint64(p gosnmp.SnmpPDU) (uint64, bool) {
+	switch v := p.Value.(type) {
+	case uint64:
+		return v, true
+	case uint:
+		return uint64(v), true
+	case uint32:
+		return uint64(v), true
+	case int64:
+		if v >= 0 {
+			return uint64(v), true
+		}
+	case int:
+		if v >= 0 {
+			return uint64(v), true
+		}
+	}
+	return 0, false
+}
+
+// parseLAG — членство портов в агрегатах LACP: ifIndex порта → ifIndex агрегата (0 — не в агрегате).
+func parseLAG(ifs []Interface, pdus []gosnmp.SnmpPDU) {
+	agg := map[int]int{}
+	for _, p := range pdus {
+		if s, ok := suffix(p.Name, oidLAGPort); ok {
+			if i, err := strconv.Atoi(s); err == nil && i > 0 {
+				if v, ok := pduInt(p); ok && v > 0 && int(v) != i {
+					agg[i] = int(v)
+				}
+			}
+		}
+	}
+	for k := range ifs {
+		ifs[k].LAG = agg[ifs[k].Index]
+	}
+}
 
 // suffix возвращает индекс (хвост OID) строки после префикса таблицы+столбца или "" если OID не из этого столбца.
 func suffix(name, prefix string) (string, bool) {
@@ -255,6 +297,21 @@ func parseInterfaces(ifTable, ifX, ipAddr []gosnmp.SnmpPDU) []Interface {
 		if s, ok := suffix(p.Name, oidIfX+".1"); ok {
 			if i, err := strconv.Atoi(s); err == nil && i > 0 {
 				get(i).Name = pduString(p)
+			}
+		}
+		for col, in := range map[string]bool{".6": true, ".10": false} { // ifHCInOctets / ifHCOutOctets
+			if s, ok := suffix(p.Name, oidIfX+col); ok {
+				if i, err := strconv.Atoi(s); err == nil && i > 0 {
+					if v, ok := pduUint64(p); ok {
+						x := get(i)
+						if in {
+							x.InOctets = v
+						} else {
+							x.OutOctets = v
+						}
+						x.Counters = true
+					}
+				}
 			}
 		}
 		if s, ok := suffix(p.Name, oidIfX+".15"); ok { // ifHighSpeed, Мбит/с
@@ -505,6 +562,7 @@ func Gather(ctx context.Context, w Walker, maxRows int) Result {
 	r.System = parseSystem(walk("system", oidSystem))
 	ifT, ifX, ipA := walk("if_table", oidIfTable), walk("if_x_table", oidIfX), walk("ip_addr", oidIPAddr)
 	r.Interfaces = parseInterfaces(ifT, ifX, ipA)
+	parseLAG(r.Interfaces, walk("lag", oidLAGPort))
 	r.ARP = parseARP(walk("arp", oidARP))
 	r.FDB = parseFDB(walk("fdb", oidFDB), walk("bridge_ports", oidBasePort))
 	r.Neighbors = parseLLDP(walk("lldp", oidLLDPRem))

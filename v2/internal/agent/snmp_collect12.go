@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/snmpnet"
 )
 
@@ -16,6 +17,8 @@ type SNMPTarget struct {
 	AuthProto string // SHA | SHA256 | SHA512
 	PrivProto string // AES | AES256
 	Keys      func(context.Context) (auth, priv []byte, err error)
+	// OnL2 — C58.09: порты, счётчики, LLDP и таблица MAC после каждого сбора (отчёт L2 collector); nil — не сообщать
+	OnL2 func(contracts.L2Report)
 }
 
 type snmpKeys struct {
@@ -45,6 +48,11 @@ func NewSNMPCollect12(t SNMPTarget) func(context.Context) (Snapshot, error) {
 		r, err := snmpnet.Collect(ctx, snmpKeys{auth, priv}, t.Addr, snmpnet.Profile{User: t.User, AuthProto: t.AuthProto, PrivProto: t.PrivProto, AuthAlias: "auth", PrivAlias: "priv", MinInterval: 20 * time.Millisecond})
 		if err != nil {
 			return Snapshot{}, err
+		}
+		if t.OnL2 != nil {
+			rep := snmpnet.L2(r)
+			rep.CollectedAt = time.Now().UTC()
+			t.OnL2(rep)
 		}
 		sections := snmpnet.Sections12(r, time.Now())
 		return Snapshot{Candidates: snmpnet.Candidates12(sections), Sections: sections}, nil

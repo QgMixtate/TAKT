@@ -13,7 +13,7 @@ func wireTargets(relay *collector.Collector) {
 	if relay.Config.CredentialState == "" {
 		return // без каталога учётных данных (dev-режим без личности) целей нет
 	}
-	m := &collecttargets.Manager{Post: relay.MachinePost, Listen: relay.Config.Listen, CollectorSource: relay.Claims.Source, CA: relay.Config.CA, StateDir: relay.Config.CredentialState, Platform: relay.SubmitPlatform}
+	m := &collecttargets.Manager{Post: relay.MachinePost, Listen: relay.Config.Listen, CollectorSource: relay.Claims.Source, CA: relay.Config.CA, StateDir: relay.Config.CredentialState, Platform: relay.SubmitPlatform, L2: relay.SubmitL2}
 	relay.TargetSync = m.Tick
 	// C58.05: «Установить агент» на узлы сегментов по SSH/WinRM учёткой «для установки»
 	installer := &agentinstall.Manager{Post: relay.MachinePost, Get: relay.MachineGet, Listen: relay.Config.Listen, LocalAddr: agentinstall.DefaultLocalAddr,

@@ -56,6 +56,35 @@ func (m *MachineAPI) networksMachine(w http.ResponseWriter, req *http.Request) {
 	registryJSON(w, out)
 }
 
+// l2Machine — C58.09: отчёт L2 устройства (цель SNMP collector) — mTLS + подпись SURVEYSCAN-L2-V1.
+func (m *MachineAPI) l2Machine(w http.ResponseWriter, req *http.Request) {
+	ctx, cancel := context.WithTimeout(req.Context(), 30*time.Second)
+	defer cancel()
+	if req.TLS == nil || len(req.TLS.VerifiedChains) == 0 || len(req.TLS.PeerCertificates) == 0 {
+		access.APIError(w, 401, "AUTHENTICATION_REQUIRED")
+		return
+	}
+	if kind, _, e := mime.ParseMediaType(req.Header.Get("Content-Type")); e != nil || kind != "application/json" || req.URL.RawQuery != "" {
+		access.APIError(w, 400, "INVALID_JSON")
+		return
+	}
+	raw, e := io.ReadAll(http.MaxBytesReader(w, req.Body, 8<<20))
+	if e != nil {
+		access.APIError(w, 413, "PAYLOAD_TOO_LARGE")
+		return
+	}
+	if m.Sources == nil || m.Sources.Pool == nil {
+		access.APIError(w, 503, "TEMPORARILY_UNAVAILABLE")
+		return
+	}
+	out, e := m.Sources.SubmitL2(ctx, pki.Fingerprint(req.TLS.PeerCertificates[0]), raw, time.Now())
+	if e != nil {
+		m.fail(w, e)
+		return
+	}
+	registryJSON(w, out)
+}
+
 type SegmentPage struct {
 	Items []sources.Segment `json:"items"`
 	Total int               `json:"total"`

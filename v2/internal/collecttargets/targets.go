@@ -68,7 +68,9 @@ type Manager struct {
 	StateDir        string
 	// Platform — C57: отправка снимка платформы (KVM по SSH и др.) с подписью collector; nil — не собирать.
 	Platform func(ctx context.Context, s contracts.PlatformSnapshot) error
-	set      targetSet
+	// L2 — C58.09: отчёт L2 устройства (порты, счётчики, LLDP, MAC) после сбора цели SNMP; nil — не отправлять.
+	L2  func(ctx context.Context, r contracts.L2Report) error
+	set targetSet
 }
 
 type targetRun struct {
@@ -373,7 +375,18 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 					s, err := c.secret(ctx, t.ID)
 					return []byte(s.Secret.AuthKey), []byte(s.Secret.PrivKey), err
 				}
-				e = agent.RunSNMP12(ctx, cfg, agent.SNMPTarget{Addr: addr, User: t.Username, AuthProto: first.Secret.AuthProtocol, PrivProto: first.Secret.PrivProtocol, Keys: keys}, report)
+				var onL2 func(contracts.L2Report)
+				if c.L2 != nil {
+					onL2 = func(r contracts.L2Report) {
+						r.Target = t.ID
+						send, cancel := context.WithTimeout(ctx, 30*time.Second)
+						defer cancel()
+						if err := c.L2(send, r); err != nil {
+							telemetry.Log(os.Stderr, "collector", "l2_report_failed")
+						}
+					}
+				}
+				e = agent.RunSNMP12(ctx, cfg, agent.SNMPTarget{Addr: addr, User: t.Username, AuthProto: first.Secret.AuthProtocol, PrivProto: first.Secret.PrivProtocol, Keys: keys, OnL2: onL2}, report)
 			}
 		}
 		if ctx.Err() != nil {

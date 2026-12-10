@@ -75,3 +75,31 @@ func (c *Collector) SubmitPlatform(ctx context.Context, s contracts.PlatformSnap
 	}
 	return nil
 }
+
+// SubmitL2 — C58.09: подписывает отчёт L2 устройства (цель SNMP этого collector) ключом collector и отправляет центру.
+func (c *Collector) SubmitL2(ctx context.Context, r contracts.L2Report) error {
+	if c.signing == nil {
+		return errors.New("collector signing key unavailable")
+	}
+	r.Major, r.ReportID = 1, identifier.New()
+	r.Tenant, r.Source, r.Generation = c.Claims.Tenant, c.Claims.Source, c.Claims.Generation
+	payload, e := json.Marshal(r)
+	if e != nil {
+		return e
+	}
+	canonical, e := wire.Canonical(payload)
+	if e != nil {
+		return e
+	}
+	sum := sha256.Sum256(canonical)
+	signature := ed25519.Sign(c.signing, append([]byte(contracts.L2SignaturePrefix), canonical...))
+	body, _ := json.Marshal(map[string]any{"payload": json.RawMessage(payload), "payload_sha256": hex.EncodeToString(sum[:]), "key_id": c.Claims.KeyID, "signature": base64.RawURLEncoding.EncodeToString(signature)})
+	code, _, e := c.post(ctx, "/api/v1/machine/l2-reports", body, "")
+	if e != nil {
+		return e
+	}
+	if code != 200 {
+		return errors.New("l2 report not accepted")
+	}
+	return nil
+}

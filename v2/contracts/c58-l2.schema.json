@@ -1,0 +1,257 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:surveyscan:c58:l2:1:0",
+ "title": "C58.09 — отчёт L2 сетевого устройства (SURVEYSCAN-L2-V1): порты, счётчики, LACP, LLDP, таблица MAC",
+ "$defs": {
+  "L2Port": {
+   "type": "object",
+   "properties": {
+    "index": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 64,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    },
+    "alias": {
+     "type": "string",
+     "maxLength": 128,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    },
+    "mac": {
+     "type": "string",
+     "pattern": "^([0-9a-f]{2}(:[0-9a-f]{2}){5})?$"
+    },
+    "speed_mbps": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4000000
+    },
+    "admin_up": {
+     "type": "boolean"
+    },
+    "oper_up": {
+     "type": "boolean"
+    },
+    "in_octets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "out_octets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "lag": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "index",
+    "name",
+    "alias",
+    "mac",
+    "speed_mbps",
+    "admin_up",
+    "oper_up"
+   ],
+   "additionalProperties": false,
+   "description": "ifIndex, ifName/ifDescr, ifAlias, MAC, скорость (ifHighSpeed), состояние; in/out_octets — ifHCIn/OutOctets (нет — устройство не отдаёт 64-битные счётчики); lag — ifIndex агрегата LACP (dot3adAggPortAttachedAggID)"
+  },
+  "L2Neighbor": {
+   "type": "object",
+   "properties": {
+    "local_port": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "chassis_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    },
+    "port_id": {
+     "type": "string",
+     "maxLength": 64,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    },
+    "port_desc": {
+     "type": "string",
+     "maxLength": 128,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    },
+    "sys_name": {
+     "type": "string",
+     "maxLength": 255,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    }
+   },
+   "required": [
+    "local_port",
+    "chassis_id",
+    "port_id",
+    "port_desc",
+    "sys_name"
+   ],
+   "additionalProperties": false
+  },
+  "L2MAC": {
+   "type": "object",
+   "properties": {
+    "mac": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+    },
+    "if_index": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "vlan": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4094
+    }
+   },
+   "required": [
+    "mac",
+    "if_index",
+    "vlan"
+   ],
+   "additionalProperties": false
+  },
+  "L2Report": {
+   "type": "object",
+   "properties": {
+    "major": {
+     "const": 1
+    },
+    "report_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "tenant_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "source_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "generation_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "target_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "collected_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "sys_name": {
+     "type": "string",
+     "maxLength": 255,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    },
+    "sys_descr": {
+     "type": "string",
+     "maxLength": 512,
+     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    },
+    "ports": {
+     "type": "array",
+     "maxItems": 1024,
+     "items": {
+      "$ref": "#/$defs/L2Port"
+     }
+    },
+    "neighbors": {
+     "type": "array",
+     "maxItems": 512,
+     "items": {
+      "$ref": "#/$defs/L2Neighbor"
+     }
+    },
+    "macs": {
+     "type": "array",
+     "maxItems": 16384,
+     "items": {
+      "$ref": "#/$defs/L2MAC"
+     }
+    }
+   },
+   "required": [
+    "major",
+    "report_id",
+    "tenant_id",
+    "source_id",
+    "generation_id",
+    "target_id",
+    "collected_at",
+    "sys_name",
+    "sys_descr",
+    "ports",
+    "neighbors",
+    "macs"
+   ],
+   "additionalProperties": false,
+   "description": "После каждого сбора цели SNMP; collected_at — не старше 1 ч и не позже +2 мин; target_id — цель сбора этого collector"
+  },
+  "SignedL2Report": {
+   "type": "object",
+   "properties": {
+    "payload": {
+     "$ref": "#/$defs/L2Report"
+    },
+    "payload_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "key_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "signature": {
+     "type": "string",
+     "minLength": 86,
+     "maxLength": 86
+    }
+   },
+   "required": [
+    "payload",
+    "payload_sha256",
+    "key_id",
+    "signature"
+   ],
+   "additionalProperties": false,
+   "description": "Подпись Ed25519 ключом collector над \"SURVEYSCAN-L2-V1\\n\" + канонический JSON payload (как C51/C55/C57/C58.02; C03 не меняется). POST /api/v1/machine/l2-reports (mTLS collector)."
+  },
+  "L2Result": {
+   "type": "object",
+   "properties": {
+    "report_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "ports": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "counters": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "report_id",
+    "ports",
+    "counters"
+   ],
+   "additionalProperties": false
+  }
+ }
+}
