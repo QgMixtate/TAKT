@@ -184,7 +184,7 @@ func (r *Registry) InfraTree(ctx context.Context, id accessport.Identity, site s
 FROM cmdb.platform_objects h JOIN cmdb.platform_instances i ON i.tenant_id=h.tenant_id AND i.instance_id=h.instance_id
 LEFT JOIN cmdb.platform_relations m ON m.tenant_id=h.tenant_id AND m.instance_id=h.instance_id AND m.from_ref=h.ref AND m.rel_type='member_of'
 LEFT JOIN cmdb.platform_objects c ON c.tenant_id=m.tenant_id AND c.instance_id=m.instance_id AND c.ref=m.to_ref AND c.kind='cluster' AND c.removed_at IS NULL
-WHERE h.tenant_id=$1 AND h.kind='host' AND h.removed_at IS NULL AND i.platform NOT IN ('ad','redfish') ORDER BY 3,5 LIMIT 5000`, id.TenantID)
+WHERE h.tenant_id=$1 AND h.kind='host' AND h.removed_at IS NULL AND i.platform NOT IN ('ad','redfish','kubernetes') ORDER BY 3,5 LIMIT 5000`, id.TenantID)
 	if e != nil {
 		return out, e
 	}

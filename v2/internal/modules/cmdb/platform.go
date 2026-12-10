@@ -60,8 +60,8 @@ type PlatformSnapshotResult struct {
 }
 
 var (
-	platformKinds     = map[string]bool{"kvm": true, "vsphere": true, "ovirt": true, "redfish": true, "ad": true, "hyperv": true, "proxmox": true}
-	platformObjKinds  = map[string]bool{"datacenter": true, "cluster": true, "host": true, "vm": true, "datastore": true, "network": true, "pool": true, "chassis": true, "bmc": true, "computer": true}
+	platformKinds     = map[string]bool{"kvm": true, "vsphere": true, "ovirt": true, "redfish": true, "ad": true, "hyperv": true, "proxmox": true, "kubernetes": true}
+	platformObjKinds  = map[string]bool{"datacenter": true, "cluster": true, "host": true, "vm": true, "datastore": true, "network": true, "pool": true, "chassis": true, "bmc": true, "computer": true, "namespace": true, "image": true}
 	platformRelations = map[string]bool{"runs_on": true, "member_of": true, "uses_storage": true, "connected_to": true, "located_in": true, "managed_by": true}
 	attrName          = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
 )

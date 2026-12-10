@@ -22,7 +22,9 @@
       "pool",
       "chassis",
       "bmc",
-      "computer"
+      "computer",
+      "namespace",
+      "image"
      ]
     },
     "name": {
@@ -179,7 +181,8 @@
       "redfish",
       "ad",
       "hyperv",
-      "proxmox"
+      "proxmox",
+      "kubernetes"
      ]
     },
     "instance": {
@@ -320,7 +323,8 @@
       "redfish",
       "ad",
       "hyperv",
-      "proxmox"
+      "proxmox",
+      "kubernetes"
      ]
     },
     "instance": {
@@ -422,7 +426,8 @@
       "redfish",
       "ad",
       "hyperv",
-      "proxmox"
+      "proxmox",
+      "kubernetes"
      ]
     },
     "instance_name": {
@@ -442,7 +447,9 @@
       "pool",
       "chassis",
       "bmc",
-      "computer"
+      "computer",
+      "namespace",
+      "image"
      ]
     },
     "name": {
@@ -601,6 +608,336 @@
    "required": [
     "asset_uid",
     "items"
+   ],
+   "additionalProperties": false
+  },
+  "KubernetesView": {
+   "type": "object",
+   "description": "C58.13 (макет 37): сводка кластера Kubernetes (GET /api/v1/platforms/{instance_id}/kubernetes)",
+   "properties": {
+    "instance_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "version": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "system_uid": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "uuid"
+    },
+    "criticality": {
+     "enum": [
+      "unknown",
+      "low",
+      "medium",
+      "high",
+      "critical"
+     ]
+    },
+    "last_snapshot_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "complete": {
+     "type": "boolean"
+    },
+    "errors": {
+     "type": "array",
+     "maxItems": 32,
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     }
+    },
+    "node_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "nodes_in_registry": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "namespace_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "pod_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "image_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "namespaces": {
+     "type": "array",
+     "maxItems": 20000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "system_uid": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       },
+       "system_name": {
+        "type": "string",
+        "maxLength": 512
+       },
+       "system_label": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "environment": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "owner": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "state": {
+        "enum": [
+         "ok",
+         "not_ready",
+         "restarts",
+         "no_owner"
+        ]
+       },
+       "restarts": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "not_ready": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "pods": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "workloads": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "images": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+         "type": "string",
+         "maxLength": 256
+        }
+       },
+       "image_count": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "nodes": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+         "type": "object",
+         "properties": {
+          "node": {
+           "type": "string",
+           "maxLength": 256
+          },
+          "pods": {
+           "type": "integer",
+           "minimum": 0
+          }
+         },
+         "required": [
+          "node",
+          "pods"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "created": {
+        "type": "string",
+        "maxLength": 64
+       }
+      },
+      "required": [
+       "name",
+       "system_uid",
+       "system_name",
+       "system_label",
+       "environment",
+       "owner",
+       "state",
+       "restarts",
+       "not_ready",
+       "pods",
+       "workloads",
+       "images",
+       "image_count",
+       "nodes",
+       "created"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "nodes": {
+     "type": "array",
+     "maxItems": 20000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "asset_uid": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       },
+       "ready": {
+        "type": "boolean"
+       },
+       "roles": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "kubelet": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "os_image": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "ip": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "pods": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "required": [
+       "name",
+       "asset_uid",
+       "ready",
+       "roles",
+       "kubelet",
+       "os_image",
+       "ip",
+       "pods"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "images": {
+     "type": "array",
+     "maxItems": 20000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "image": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "pods": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "namespaces": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+         "type": "string",
+         "maxLength": 256
+        }
+       }
+      },
+      "required": [
+       "image",
+       "pods",
+       "namespaces"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "history": {
+     "type": "array",
+     "maxItems": 1000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "enum": [
+         "host",
+         "namespace",
+         "image"
+        ]
+       },
+       "name": {
+        "type": "string",
+        "maxLength": 256
+       },
+       "change": {
+        "enum": [
+         "added",
+         "removed"
+        ]
+       },
+       "at": {
+        "type": "string",
+        "format": "date-time"
+       }
+      },
+      "required": [
+       "kind",
+       "name",
+       "change",
+       "at"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "instance_id",
+    "name",
+    "version",
+    "system_uid",
+    "criticality",
+    "last_snapshot_at",
+    "complete",
+    "errors",
+    "node_count",
+    "nodes_in_registry",
+    "namespace_count",
+    "pod_count",
+    "image_count",
+    "namespaces",
+    "nodes",
+    "images",
+    "history"
    ],
    "additionalProperties": false
   }

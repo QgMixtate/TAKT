@@ -15,11 +15,14 @@ import (
 // снимка становится системой с меткой «платформа · <вид>»; состав и сверка («не обследованы», «удалены») — из снимка;
 // размещение хостов на гипервизорах и риски размещения.
 
-var platformTitles = map[string]string{"kvm": "KVM", "vsphere": "vSphere", "ovirt": "zVirt / oVirt", "hyperv": "Hyper-V", "proxmox": "Proxmox", "ad": "Active Directory"}
+var platformTitles = map[string]string{"kvm": "KVM", "vsphere": "vSphere", "ovirt": "zVirt / oVirt", "hyperv": "Hyper-V", "proxmox": "Proxmox", "ad": "Active Directory", "kubernetes": "Kubernetes"}
 
 func platformSystemName(platform, name string) string {
 	if platform == "ad" {
 		return "Active Directory · " + name
+	}
+	if platform == "kubernetes" { // C58.13 (макет 37): система — сам кластер, вид — меткой и плашкой версии
+		return name
 	}
 	return "Виртуализация · " + platformTitles[platform] + " " + name
 }

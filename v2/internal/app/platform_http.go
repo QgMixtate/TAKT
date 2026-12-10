@@ -138,6 +138,27 @@ func (r *Registry) platformHandlers(h map[string]rsmRoute) {
 		}
 		registryJSON(w, map[string]any{"items": items, "total": total})
 	})
+	// C58.13 (макет 37): карточка кластера Kubernetes — пространства имён, узлы, образы, история
+	h["GET /api/v1/platforms/{instance_id}/kubernetes"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		tx, e := r.readTx(ctx, id)
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		defer tx.Rollback(ctx)
+		out, e := r.CMDB.KubernetesView(ctx, tx, id.TenantID, req.PathValue("instance_id"))
+		if e == nil {
+			e = tx.Commit(ctx)
+		}
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		registryJSON(w, out)
+	})
 	h["GET /api/v1/assets/{asset_uid}/platform"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		if _, ok := queryOnly(w, req); !ok {
 			return

@@ -1,3 +1,4 @@
+import {KubernetesCard} from './k8s';
 import {LabelEditor} from './labels';
 import {PlatformPanel} from './platforms';
 import {stateName} from './itsm';
@@ -90,6 +91,8 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
  if(error)return <Err e={error}/>;
  if(!d)return <p className="muted pad" role="status">Загрузка карточки…</p>;
  const s=d.system,st=d.state,pf=d.platform,fresh=st?.fresh??0,pt=problemsText(st);
+ // C58.13 (макет 37): система-кластер Kubernetes — своя карточка (пространства имён, узлы, образы)
+ if(pf?.platform==='kubernetes')return <KubernetesCard instance={pf.instance_id} csrf={csrf} canWrite={canWrite} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>;
  // №160: у системы-платформы хосты — из снимка платформы (как в списке «Систем»), а не из привязок компонентов
  const hosts=pf?(pf.platform==='ad'?pf.computers:pf.hosts):st?.hosts??0;
  const kinds=d.env_kinds;const matrix=d.matrix.filter(r=>!mq||r.name.toLowerCase().includes(mq.toLowerCase()));

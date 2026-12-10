@@ -1278,3 +1278,8 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .hup-block dl{display:grid;grid-template-columns:auto 1fr;margin:0}.hup-block dt,.hup-block dd{padding:8px 16px;border-bottom:1px solid var(--line-2);margin:0;font-size:14px}.hup-block dd{text-align:right}.hup-block dl>:nth-last-child(-n+2){border-bottom:0}
 .hup-logons{width:100%;border-collapse:collapse;font-size:14px}.hup-logons td{padding:8px 16px;border-bottom:1px solid var(--line-2)}.hup-logons tr:last-child td{border-bottom:0}
 .hup-actions,.hup-pick{display:flex;gap:10px;align-items:center}
+/* C58.13 (макет 37): карточка кластера Kubernetes */
+.mk .bad-t{color:var(--bad)}.mk .warn-t{color:#86600A}
+.mk td.add{color:var(--ok)}.mk td.del{color:#C4251A}
+.mk .tag.crit{background:#E8ECF4;color:#1F2E48;font-weight:600}
+.mk.k8s .card h3{margin:0;padding:11px 14px;font-size:13px;font-weight:600}

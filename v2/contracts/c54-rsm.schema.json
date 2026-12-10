@@ -3837,7 +3837,8 @@
       "redfish",
       "ad",
       "hyperv",
-      "proxmox"
+      "proxmox",
+      "kubernetes"
      ]
     },
     "instance_name": {
@@ -3927,7 +3928,8 @@
       "redfish",
       "ad",
       "hyperv",
-      "proxmox"
+      "proxmox",
+      "kubernetes"
      ]
     },
     "instance_name": {
@@ -4008,7 +4010,8 @@
       "redfish",
       "ad",
       "hyperv",
-      "proxmox"
+      "proxmox",
+      "kubernetes"
      ]
     },
     "hosts": {

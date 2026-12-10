@@ -12,7 +12,7 @@ const stateTag:Record<Site['state'],[string,string]>={ok:['g','состояни�
 const stateDot:Record<Site['state'],string>={ok:'ok',warning:'wa',failure:'ba',unknown:'gr'};
 const stateName:Record<string,string>={'':'любое',ok:'норма',warning:'внимание',failure:'авария',unknown:'нет коллектора'};
 const reasonName:Record<SegmentProposal['reason'],string>={routed:'найдена за маршрутизатором',too_wide:'шире /22 — включить частями',other_collector:'уже у другого коллектора'};
-const credName:Record<string,string>={ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'oVirt',proxmox:'Proxmox',redfish:'Redfish'};
+const credName:Record<string,string>={ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'oVirt',proxmox:'Proxmox',redfish:'Redfish',kubernetes:'Kubernetes'};
 const credList=(c:string[])=>c.length?c.map(x=>credName[x]??x).join(', '):'—';
 const critName:Record<SiteSystem['criticality'],string>={unknown:'не задана',low:'низкая',medium:'средняя',high:'высокая',critical:'критичная'};
 const actionName:Record<string,string>={'scope.site_created':'Площадка создана','scope.site_updated':'Площадка изменена','discovery.site_schedule_changed':'Расписание обнаружения изменено',

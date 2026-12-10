@@ -101,8 +101,11 @@ export type RegistryHost={asset_uid:string;name:string;ip:string;os:string;os_fa
 export type HostMainUser={asset_uid:string;state:'none'|'auto'|'manual'|'unmatched';subject_id:string|null;name:string;department:string;account:string;pinned_at:string|null;logons:{account:string;sid?:string;days:number;last:string}[];window_days:30};
 export type HostCounters={total:number;fresh:number;partial:number;stale:number;unknown:number;without_owner:number;new_7d:number;computed_at:string|null};
 export type HostRegistryPage={items:RegistryHost[];total:number;offset:number;limit:100|250|500;counters:HostCounters};
-export type PlatformKind='kvm'|'vsphere'|'ovirt'|'redfish'|'ad'|'hyperv'|'proxmox';
+export type PlatformKind='kvm'|'vsphere'|'ovirt'|'redfish'|'ad'|'hyperv'|'proxmox'|'kubernetes';
 export type PlatformObjectView={instance_id:string;platform:PlatformKind;instance_name:string;ref:string;kind:'datacenter'|'cluster'|'host'|'vm'|'datastore'|'network'|'pool'|'chassis'|'bmc'|'computer';name:string;asset_uid:string|null;attrs:Record<string,string|number|boolean|null>;first_seen:string;last_seen:string;removed_at:string|null};
+// C58.13 (макет 37): сводка кластера Kubernetes
+export type K8sNamespace={name:string;system_uid:string|null;system_name:string;system_label:string;environment:string;owner:string;state:'ok'|'not_ready'|'restarts'|'no_owner';restarts:number;not_ready:number;pods:number;workloads:number;images:string[];image_count:number;nodes:{node:string;pods:number}[];created:string};
+export type K8sView={instance_id:string;name:string;version:string;system_uid:string|null;criticality:'unknown'|'low'|'medium'|'high'|'critical';last_snapshot_at:string|null;complete:boolean;errors:string[];node_count:number;nodes_in_registry:number;namespace_count:number;pod_count:number;image_count:number;namespaces:K8sNamespace[];nodes:{name:string;asset_uid:string|null;ready:boolean;roles:string;kubelet:string;os_image:string;ip:string;pods:number}[];images:{image:string;pods:number;namespaces:string[]}[];history:{kind:'host'|'namespace'|'image';name:string;change:'added'|'removed';at:string}[]};
 export type PlatformSummary={instance_id:string;platform:PlatformKind;instance_name:string;last_snapshot_at:string|null;complete:boolean;hosts:number;vms:number;computers:number;unmatched:number;removed:number;errors:string[]};
 export type HostPlacement={asset_uid:string;platform:PlatformKind;instance_name:string;hypervisor:string;hypervisor_asset_uid:string|null;cluster:string|null};
 export type PlacementGroup={hypervisor:string;hypervisor_asset_uid:string|null;cluster:string|null;platform:PlatformKind;hosts:string[]};
@@ -211,7 +214,7 @@ export type CatalogItem={item_id:string;name:string;description:string;form:Cata
 export type TicketRequest={catalog_item_id:string;catalog_name:string;form_values:Record<string,string>;approver_id:string|null;warehouse_item_id:string|null;approval:{approver_id:string|null;decision:'approved'|'rejected';comment:string|null;decided_by:string;decided_at:string}|null};
 export type AssetPresence={asset_uid:string;miss_after:number;state:'present'|'missing'|'unknown';items:{network_id:string;network_name:string;ip:string;state:'present'|'missing';misses:number;first_seen:string;last_seen:string;missing_since:string|null}[]};
 export type DiscoveryHostEvent={ip:string;kind:'appeared'|'missing'|'returned';run_id:string;at:string};
-export type CollectKind='ssh'|'winrm'|'snmp'|'vsphere'|'ovirt'|'proxmox'|'redfish';
+export type CollectKind='ssh'|'winrm'|'snmp'|'vsphere'|'ovirt'|'proxmox'|'redfish'|'kubernetes';
 export type CredentialScope={all:boolean;collector_ids:string[];network_ids:string[]};
 export type CollectCredential={credential_id:string;name:string;kind:CollectKind;username:string;active:boolean;revision:string;secret_changed_at:string;targets:number;public_key:string|null;purpose:'collect'|'install';scope:{all:boolean;collector_ids:string[];network_ids:string[]}};
 export type CollectSecret={password?:string;private_key?:string;passphrase?:string;auth_protocol?:string;auth_key?:string;priv_protocol?:string;priv_key?:string;generate?:boolean};
@@ -328,6 +331,7 @@ export const api={
  infraUnplace:(id:string,csrf:string)=>call<{done:boolean}>('/api/v1/infra/placements/'+encodeURIComponent(id)+'/remove',undefined,{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),
  infraImport:(csrf:string,csv:string)=>call<InfraImportResult>('/api/v1/infra/import','InfraImportResult',{method:'POST',body:JSON.stringify({csv}),headers:{'X-CSRF-Token':csrf}}),
  assetPlatform:(uid:string)=>call<AssetPlatform>('/api/v1/assets/'+encodeURIComponent(uid)+'/platform','AssetPlatform'),
+ kubernetes:(instance:string)=>call<K8sView>('/api/v1/platforms/'+encodeURIComponent(instance)+'/kubernetes','KubernetesView'),
  platforms:()=>call<{items:PlatformInstance[]}>('/api/v1/platforms','PlatformInstancePage'),
  platformObjects:(id:string,f:{kind?:string;q?:string;unmatched?:boolean;removed?:boolean;offset?:number})=>call<{items:PlatformObjectView[];total:number}>('/api/v1/platforms/'+encodeURIComponent(id)+'/objects?limit=200'+(f.kind?'&kind='+f.kind:'')+(f.q?'&q='+encodeURIComponent(f.q):'')+(f.unmatched?'&unmatched=true':'')+(f.removed?'&removed=true':'')+(f.offset?'&offset='+f.offset:''),'PlatformObjectPage'),
  rsmComposition:(uid:string,q:string,env:string,problems:boolean)=>{const p=new URLSearchParams();if(q)p.set('q',q);if(env)p.set('env',env);if(problems)p.set('problems','true');const s=p.toString();return call<RSMComposition>('/api/v1/rsm/systems/'+encodeURIComponent(uid)+'/composition'+(s?'?'+s:''),'RSMComposition')},

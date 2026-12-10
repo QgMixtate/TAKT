@@ -83,11 +83,11 @@ type MachineTarget struct {
 
 func (Store) CreateTarget(ctx context.Context, tx pgx.Tx, tenant string, in RemoteTargetInput) (RemoteTarget, error) {
 	addr, e := netip.ParseAddr(in.Address)
-	if e != nil || !addr.Is4() || !identifier.Valid(in.Collector) || !identifier.Valid(in.Credential) || (in.Kind != "ssh" && in.Kind != "winrm" && in.Kind != "snmp" && in.Kind != "vsphere" && in.Kind != "ovirt" && in.Kind != "proxmox" && in.Kind != "redfish") {
+	if e != nil || !addr.Is4() || !identifier.Valid(in.Collector) || !identifier.Valid(in.Credential) || (in.Kind != "ssh" && in.Kind != "winrm" && in.Kind != "snmp" && in.Kind != "vsphere" && in.Kind != "ovirt" && in.Kind != "proxmox" && in.Kind != "redfish" && in.Kind != "kubernetes") {
 		return RemoteTarget{}, domain.Invalid
 	}
 	if in.Port == 0 {
-		in.Port = map[string]int{"ssh": 22, "winrm": 5986, "snmp": 161, "vsphere": 443, "ovirt": 443, "proxmox": 8006, "redfish": 443}[in.Kind]
+		in.Port = map[string]int{"ssh": 22, "winrm": 5986, "snmp": 161, "vsphere": 443, "ovirt": 443, "proxmox": 8006, "redfish": 443, "kubernetes": 6443}[in.Kind]
 		if in.Kind == "winrm" && in.Transport != nil && *in.Transport == "http_kerberos" {
 			in.Port = 5985
 		}
@@ -143,7 +143,7 @@ func (Store) CreateTarget(ctx context.Context, tx pgx.Tx, tenant string, in Remo
 		if in.HostKey != nil || in.CAPEM != nil || in.ServerName != nil || in.Trust != nil || in.Transport != nil {
 			return RemoteTarget{}, domain.Invalid
 		}
-	case "vsphere", "ovirt", "proxmox", "redfish":
+	case "vsphere", "ovirt", "proxmox", "redfish", "kubernetes":
 		// C57.03: API vCenter/ESXi или engine oVirt/zVirt по HTTPS. PEM необязателен: пусто — сертификат запоминается при первом подключении;
 		// с PEM имя сервера обязательно. «CA домена» и Kerberos — только для WinRM.
 		if in.HostKey != nil || in.Transport != nil || in.Trust != nil && (in.CAPEM != nil || *in.Trust != "first_use") ||
@@ -321,7 +321,7 @@ func (s *MachineService) TargetGrant(ctx context.Context, fp, target string, req
 	if e != nil {
 		return contracts.EnrollmentGrant{}, e
 	}
-	if kind == "vsphere" || kind == "ovirt" || kind == "proxmox" || kind == "redfish" { // C57.03: у цели платформы нет источника-агента — только снимок платформы от collector
+	if kind == "vsphere" || kind == "ovirt" || kind == "proxmox" || kind == "redfish" || kind == "kubernetes" { // C57.03: у цели платформы нет источника-агента — только снимок платформы от collector
 		return contracts.EnrollmentGrant{}, domain.Invalid
 	}
 	if bound != nil && *bound != req.Source {

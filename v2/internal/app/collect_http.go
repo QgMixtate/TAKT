@@ -51,7 +51,7 @@ func (s CollectSecret) valid(kind string) bool {
 			return s.Password == "" && s.PrivateKey == "" && s.Passphrase == "" && s.AuthKey == "" && s.PrivKey == ""
 		}
 		return (s.Password != "") != (s.PrivateKey != "") && s.AuthKey == "" && s.PrivKey == "" && (s.PrivateKey == "" || strings.Contains(s.PrivateKey, "PRIVATE KEY"))
-	case "winrm", "vsphere", "ovirt", "proxmox", "redfish": // платформы (C57.03–04): учётка/токен только на чтение
+	case "winrm", "vsphere", "ovirt", "proxmox", "redfish", "kubernetes": // платформы (C57.03–04): учётка/токен только на чтение
 		return s.Password != "" && s.PrivateKey == "" && s.AuthKey == "" && s.PrivKey == ""
 	case "snmp":
 		auth := s.AuthProtocol == "SHA" || s.AuthProtocol == "SHA256" || s.AuthProtocol == "SHA512"

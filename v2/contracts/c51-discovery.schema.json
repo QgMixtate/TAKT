@@ -770,7 +770,8 @@
       "vsphere",
       "ovirt",
       "proxmox",
-      "redfish"
+      "redfish",
+      "kubernetes"
      ]
     },
     "username": {
@@ -882,7 +883,8 @@
       "vsphere",
       "ovirt",
       "proxmox",
-      "redfish"
+      "redfish",
+      "kubernetes"
      ]
     },
     "port": {
