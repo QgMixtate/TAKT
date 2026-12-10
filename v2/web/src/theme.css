@@ -1229,3 +1229,4 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .sites-col{width:310px;background:#fff;border-right:1px solid var(--line);flex:none;display:flex;flex-direction:column}
 .mk .form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:10px;align-items:end;padding:12px 14px}
 @media (max-width:1400px){.mk td,.mk th{padding:7px 8px}.mk td{max-width:150px}}
+.mk .sites-col table{table-layout:fixed}.mk .sites-col th:last-child,.mk .sites-col td:last-child{width:92px}.mk .sites-col td:first-child{max-width:none}.mk .sites-col td:first-child>div{overflow:hidden;text-overflow:ellipsis}
