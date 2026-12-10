@@ -122,6 +122,8 @@ def main(agent_scenario=None,web_scenario=None,browser_origin=None,bao_settings=
     if collector_inventory12:
      collector_settings=json.loads(Path(cfg).read_text());collector_settings['inventory12_enabled']=True;Path(cfg).write_text(json.dumps(collector_settings))
     if persist:(directory/'stand.json').write_text(json.dumps({'db':db,'tenant':tenant,'site':site,'scope':scope,'subject':subject,'tls_port':tls_port,'http_port':http_port,'collector_source':collector_source,'collector_id':collector_id}))
+   if state:  # постоянный стенд (стенд 10.12): collector простоял дольше срока сертификата (24 ч) — перевыпуск без смены source_id
+    reissue_collector(command,cfg,directory)
    collector_process=start('collector',[str(ROOT/'.dist/surveyscan-collector'),'run','--config',cfg]);collector_name=collector_source+'.collector.invalid';ready(collector_port,plain,collector_name);checks.append('compiled collector enrolls and starts HTTPS daemon')
    if agent_scenario is not None:
     agent_scenario(command=command,checks=checks,save=save,request=request,sql=lambda query:sql(query,db),start=start,tenant=tenant,site=site,scope=scope,collector_port=collector_port,collector_source=collector_source,collector_id=collector_id,ca_file=ca_file,directory=directory,tls_port=tls_port,plain=plain,origin=origin,cookie=cookie,session=session,subject=subject,center_process=center_process,collector_process=collector_process,collector_config=cfg,server_environment=dict(env),collector_result=collector_result,collector_client=context(collector_cert,collector_private),grant=grant,enroll_material=enroll_material)
@@ -158,4 +160,19 @@ def main(agent_scenario=None,web_scenario=None,browser_origin=None,bao_settings=
     try:process.wait(timeout=7)
     except subprocess.TimeoutExpired:process.kill();process.wait(timeout=3)
    if created and not persist:sql('DROP DATABASE '+db+' WITH (FORCE)')
+def reissue_collector(command,cfg,directory):
+ # OPERATIONS §35: запрос подписан ключом collector (секретов в файлах нет), консоль центра выпускает сертификат с тем же
+ # source_id — цели сбора, сегменты и агенты остаются на collector. Сертификат действует дольше часа — ничего не делается.
+ req,res=directory/'reissue-request.json',directory/'reissue-result.json'
+ for f in (req,res):f.unlink(missing_ok=True)
+ p=subprocess.run([str(ROOT/'.dist/surveyscan-collector'),'reissue-request','--config',cfg,'--out',str(req)],cwd=ROOT,capture_output=True,text=True,timeout=30)
+ if p.returncode!=0:raise RuntimeError('collector reissue request failed: '+(p.stderr or p.stdout).strip()[-300:])
+ if not req.exists():return False
+ print('СЕРТИФИКАТ COLLECTOR ИСТЁК — перевыпуск через консоль центра:',p.stdout.strip(),flush=True)
+ print(command('collector-reissue','--request',str(req),'--out',str(res)).strip(),flush=True)
+ p=subprocess.run([str(ROOT/'.dist/surveyscan-collector'),'reissue-apply','--config',cfg,'--result',str(res)],cwd=ROOT,capture_output=True,text=True,timeout=30)
+ if p.returncode!=0:raise RuntimeError('collector reissue apply failed: '+(p.stderr or p.stdout).strip()[-300:])
+ print(p.stdout.strip(),flush=True)
+ for f in (req,res):f.unlink(missing_ok=True)
+ return True
 if __name__=='__main__':main()

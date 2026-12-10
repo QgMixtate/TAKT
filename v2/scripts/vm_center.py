@@ -108,6 +108,7 @@ def scenario(args, **s):
         issued = json.loads(issued_file.read_text())
     warned = set()
     deadline = time.monotonic() + args.timeout
+    cert_check = 0.0  # постоянный стенд: срок сертификата сервера центра проверяется раз в 10 мин
     last = 0.0
     (out / 'collector-status.json').unlink(missing_ok=True)
     restarts = 0
@@ -132,6 +133,9 @@ def scenario(args, **s):
                     break
                 except OSError:
                     time.sleep(0.5)
+        if getattr(args, 'settings', None) and time.monotonic() - cert_check > 600:
+            cert_check = time.monotonic()
+            restart_center_if_certificate_due(args, s)
         if s['center_process'].poll() is not None:
             print(f"ЦЕНТР ВЫШЕЛ (код {s['center_process'].returncode}) — vm_center завершается с ошибкой", flush=True)
             raise SystemExit(1)
@@ -225,7 +229,8 @@ def main():
     p.add_argument('--platform', default='windows/amd64', choices=['windows/amd64', 'linux/amd64'])
     p.add_argument('--out', default=str(ROOT / '.local/vm-center'))
     p.add_argument('--windows-root', default='C:\\surveyscan\\vm')
-    p.add_argument('--timeout', type=int, default=7 * 24 * 3600, help='через сколько секунд центр завершится и УДАЛИТ временную БД (по умолчанию 7 суток; для soak не уменьшать)')
+    p.add_argument('--timeout', type=int, default=None, help='через сколько секунд центр завершится (временный стенд — и УДАЛИТ БД; по умолчанию 7 суток). '
+                   'Постоянный стенд (--persistent) по умолчанию работает без срока (стенд 10.12: центр сам завершился через 7 суток)')
     p.add_argument('--selftest', action='store_true')
     p.add_argument('--persistent', action='store_true', help='постоянный стенд: БД, CA, ключи OpenBao и регистрации агентов сохраняются между перезапусками (обновление центра без переподключения агентов)')
     p.add_argument('--state', default=str(ROOT / '.local/vm-center-state'), help='каталог постоянного стенда (секреты, 0700; не публиковать)')
@@ -238,6 +243,10 @@ def main():
     if args.selftest:
         args.platform = 'linux/amd64'
         args.timeout = 420
+    if args.timeout is None:
+        args.timeout = float('inf') if args.persistent else 7 * 24 * 3600
+    elif args.persistent:
+        print(f'ВНИМАНИЕ: постоянный стенд завершится через {args.timeout} с (--timeout задан явно)', flush=True)
     os.environ['C15_COLLECTOR_BIND'] = args.bind or ('127.0.0.1' if args.public_host in ('127.0.0.1', 'localhost') else '0.0.0.0')
     os.environ['C15_COLLECTOR_PORT'] = str(args.collector_port)
     signal.signal(signal.SIGTERM, _stop)
@@ -391,6 +400,47 @@ def renew_server_certificate(settings):
     print(f'сертификат сервера центра перевыпущен на {SERVER_VALIDITY}', flush=True)
 
 
+def server_certificate_expires(settings):
+    from cryptography import x509
+    import datetime
+    cert = x509.load_pem_x509_certificate(Path(settings['server_certificate']).read_bytes())
+    after = getattr(cert, 'not_valid_after_utc', None) or cert.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+    return after.timestamp()
+
+
+def restart_center_if_certificate_due(args, s):
+    # Стенд 10.12: сертификат сервера центра выдаётся на 168 ч и раньше обновлялся только при старте (стенд держался на
+    # ночном перезапуске копией). Теперь за сутки до срока обвязка сама перевыпускает его (тот же CA — агенты и
+    # collector доверяют) и перезапускает только процесс центра; collector и агенты продолжают работу.
+    try:
+        left = server_certificate_expires(args.settings) - time.time()
+    except (OSError, ValueError) as e:
+        print('ВНИМАНИЕ: срок сертификата сервера центра не прочитан:', e, flush=True)
+        return
+    if left > 24 * 3600:
+        return
+    print(f'сертификат сервера центра истекает через {left / 3600:.1f} ч — плановый перевыпуск и перезапуск центра', flush=True)
+    fresh_token(args.settings['config'], args.state_dir)
+    renew_server_certificate(args.settings)
+    center = s['center_process']
+    center.terminate()
+    try:
+        center.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        center.kill()
+        center.wait(timeout=5)
+    s['center_process'] = s['start']('center', [str(ROOT / '.dist/surveyscan-server'), 'serve'])
+    for _ in range(120):
+        try:
+            if s['request'](s['tls_port'], s['plain'], 'GET', '/health/live')[0] == 200:
+                print('центр перезапущен с новым сертификатом сервера', flush=True)
+                return
+        except Exception:  # центр ещё поднимается
+            pass
+        time.sleep(0.5)
+    print('ВНИМАНИЕ: центр после планового перезапуска не отвечает', flush=True)
+
+
 def persistent(args):
     # Постоянный стенд: первый запуск создаёт ресурсы OpenBao (без удаления при выходе), CA центра, БД, админа и collector;
     # последующие — только новые миграции, свежий токен OpenBao и новые бинарники. Агентов переподключать не нужно.
@@ -444,6 +494,7 @@ def persistent(args):
     ensure_integrations(settings['config'])
     fresh_token(settings['config'], state)
     renew_server_certificate(settings)
+    args.settings, args.state_dir = settings, state  # для планового перевыпуска сертификата сервера без остановки стенда
     (state / 'harness').mkdir(exist_ok=True)
     harness(agent_scenario=lambda **s: scenario(args, **s), bao_settings=settings, report_directory=STATE, inventory12=True, collector_inventory12=True, persist=state / 'harness')
 

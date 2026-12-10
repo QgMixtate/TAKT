@@ -94,7 +94,26 @@ func Load(path string) (*Collector, error) {
 	}
 	return New(cfg)
 }
-func New(cfg Config) (*Collector, error) {
+
+// LoadForReissue — конфигурация коллектора для перевыпуска сертификата: истёкший сертификат допускается (цепочка до
+// CA проверяется на момент его срока), всё остальное — как при запуске.
+func LoadForReissue(path string) (*Collector, error) {
+	raw, e := privatefile.Read(path, 65536)
+	if e != nil {
+		return nil, e
+	}
+	var cfg Config
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if e = d.Decode(&cfg); e != nil {
+		return nil, errors.New("invalid collector configuration")
+	}
+	return newCollector(cfg, true)
+}
+
+func New(cfg Config) (*Collector, error) { return newCollector(cfg, false) }
+
+func newCollector(cfg Config, expiredOK bool) (*Collector, error) {
 	if cfg.Inventory12 && cfg.CredentialState == "" {
 		return nil, errors.New("inventory1.2 requires managed collector signing identity")
 	}
@@ -135,7 +154,11 @@ func New(cfg Config) (*Collector, error) {
 	if !roots.AppendCertsFromPEM(ca) {
 		return nil, errors.New("invalid collector CA")
 	}
-	if _, e = leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); e != nil {
+	verify := x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	if expiredOK && time.Now().After(leaf.NotAfter) {
+		verify.CurrentTime = leaf.NotAfter.Add(-time.Minute)
+	}
+	if _, e = leaf.Verify(verify); e != nil {
 		return nil, errors.New("collector certificate not trusted")
 	}
 	claims, e := pki.ClaimsFromCertificate(leaf)

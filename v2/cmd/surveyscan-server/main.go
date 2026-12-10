@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"github.com/QgMixtate/surveyscan/v2/internal/installers"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +22,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/buildinfo"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/config"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/health"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/messaging"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/migrate"
@@ -34,7 +38,7 @@ func run(args []string) error {
 	if command == "bootstrap-issuer" {
 		return bootstrapIssuer(args[1:])
 	}
-	isConsole := command == "bootstrap-admin" || command == "create-user" || command == "set-user-state" || command == "reset-password" || command == "portable-register" || command == "portable-import" || command == "site-list" || command == "site-create" || command == "site-rename"
+	isConsole := command == "bootstrap-admin" || command == "create-user" || command == "set-user-state" || command == "reset-password" || command == "portable-register" || command == "portable-import" || command == "site-list" || command == "site-create" || command == "site-rename" || command == "collector-reissue"
 	if len(args) > 1 && !isConsole {
 		return fmt.Errorf("unexpected arguments")
 	}
@@ -73,7 +77,7 @@ func run(args []string) error {
 		return nil
 	}
 	if command != "serve" && command != "migrate" && command != "schema-check" && !isConsole {
-		return fmt.Errorf("supported commands: serve, migrate, schema-catalog, schema-check, version, bootstrap-admin, create-user, set-user-state, reset-password, portable-register, portable-import, site-list, site-create, site-rename")
+		return fmt.Errorf("supported commands: serve, migrate, schema-catalog, schema-check, version, bootstrap-admin, create-user, set-user-state, reset-password, portable-register, portable-import, site-list, site-create, site-rename, collector-reissue")
 	}
 	db, err := config.Database()
 	if err != nil {
@@ -140,6 +144,9 @@ func run(args []string) error {
 		conn.Close(ctx)
 		if e != nil {
 			return fmt.Errorf("apply migrations before console administration")
+		}
+		if command == "collector-reissue" {
+			return collectorReissue(ctx, pool, args[1:])
 		}
 		if err = console(ctx, pool, command, args[1:]); err != nil {
 			return fmt.Errorf("console operation failed")
@@ -328,5 +335,51 @@ func loadInstallers(registry *app.Registry) error {
 	}
 	registry.Installers = c
 	fmt.Printf("файлы установки: выпуск %s, %d файлов, подпись проверена центром: %v\n", c.Version, len(c.Files), c.SignatureVerified)
+	return nil
+}
+
+// collectorReissue — перевыпуск сертификата коллектора с истёкшим сертификатом без смены source_id (OPERATIONS §35):
+// только локальная консоль хоста центра (доступ к БД и конфигурации машин), запрос подписан ключом коллектора.
+func collectorReissue(ctx context.Context, pool *pgxpool.Pool, args []string) error {
+	flags := flag.NewFlagSet("collector-reissue", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	request := flags.String("request", "", "")
+	out := flags.String("out", "", "")
+	if flags.Parse(args) != nil || flags.NArg() != 0 || *request == "" || *out == "" {
+		return fmt.Errorf("collector-reissue --request FILE --out FILE (запрос — surveyscan-collector reissue-request)")
+	}
+	path := os.Getenv("SURVEYSCAN_V2_MACHINE_CONFIG")
+	if path == "" {
+		return fmt.Errorf("SURVEYSCAN_V2_MACHINE_CONFIG required: reissue uses the center machine issuer")
+	}
+	raw, e := os.ReadFile(*request)
+	if e != nil || len(raw) > 65536 {
+		return fmt.Errorf("reissue request unavailable")
+	}
+	authService := access.New(pool)
+	registry, e := app.NewRegistry(pool, authService)
+	if e != nil {
+		return e
+	}
+	if _, _, e = app.ConfigureMachine(path, registry, authService); e != nil {
+		return e
+	}
+	if registry.Machine == nil || registry.Machine.Sources == nil {
+		return fmt.Errorf("machine transport not configured")
+	}
+	result, e := registry.Machine.Sources.ReissueCollector(ctx, raw, "console:collector-reissue")
+	switch {
+	case errors.Is(e, domain.Conflict):
+		return fmt.Errorf("reissue request expired or already used with other content: prepare a new one on the collector host")
+	case errors.Is(e, domain.Unauthorized), errors.Is(e, domain.NotFound):
+		return fmt.Errorf("reissue refused: collector source not active, generation changed or signature does not match the registered key")
+	case e != nil:
+		return fmt.Errorf("reissue failed: %w", e)
+	}
+	body, _ := json.Marshal(result)
+	if e = os.WriteFile(*out, body, 0o644); e != nil {
+		return e
+	}
+	fmt.Printf("collector_certificate_reissued source=%s until=%s\n", result.SourceID, result.Expires.Format(time.RFC3339))
 	return nil
 }

@@ -61,8 +61,25 @@ def main():
     sender.terminate();sender.wait(timeout=8);active.terminate();active.wait(timeout=8)
     env=dict(os.environ,SURVEYSCAN_TEST_COLLECTOR_CONFIG=str(collector_config));p=subprocess.run([os.environ.get('GO','go'),'test','-race','-mod=readonly','-tags=collectorlive','-count=1','-run','^TestLiveCollectorAutomaticTLSReload$','-v','./internal/collector'],cwd=ROOT,env=env,capture_output=True,text=True,timeout=60);assert p.returncode==0,'live collector auto-renewal test failed: '+p.stdout[-2000:]+p.stderr[-500:]
     assert sql('SELECT count(*) FROM sources.renewal_receipts')=='2';checks.append('real collector Run auto-renews under injected scheduler clock, hot-reloads listener TLS and authenticates new outbound identity; race detector; real center/PG/Bao, no restart')
-    status,_,_=request(s['tls_port'],s['plain'],'POST','/api/v1/sources/'+s['collector_source']+'/revocations',{'reason_code':'TEST_REVOKE'},headers);assert status==200;command(collector,'renew',str(collector_config),expect=1);assert sql('SELECT count(*) FROM sources.renewal_receipts')=='2';checks.append('source revoke prevents further renewal of all collector certificates')
+    # стенд 10.12: перевыпуск без сети (OPERATIONS §35) — запрос подписан ключом collector, консоль центра, тот же source_id
+    def reissue(expect_center=0):
+     req,res=s['directory']/'reissue-request.json',s['directory']/'reissue-result.json'
+     for x in (req,res):x.unlink(missing_ok=True)
+     command(collector,'reissue-request',str(collector_config),['--out',str(req),'--force']);assert req.exists() and 'PRIVATE' not in req.read_text()
+     p=subprocess.run([str(ROOT/'.dist/surveyscan-server'),'collector-reissue','--request',str(req),'--out',str(res)],cwd=ROOT,env=s['server_environment'],capture_output=True,text=True,timeout=30);assert p.returncode==expect_center,('center reissue',p.returncode,p.stderr[-300:])
+     if expect_center==0:command(collector,'reissue-apply',str(collector_config),['--result',str(res)])
+    before=json.loads((credentials/'tls-identity.json').read_text())['result']['certificate_chain_pem'];reissue()
+    after=json.loads((credentials/'tls-identity.json').read_text())['result'];assert after['certificate_chain_pem']!=before and after['source_id']==s['collector_source']
+    assert sql("SELECT count(*) FROM audit.audit_events WHERE action='source.certificate_reissued' AND actor_ref='console:collector-reissue'")=='1' and sql('SELECT count(*) FROM sources.renewal_receipts')=='3'
+    reissued=s['start']('collector-reissued',[collector,'run','--config',str(collector_config)]);name=s['collector_source']+'.collector.invalid'
+    def collector_ready():
+     try:return request(s['collector_port'],s['plain'],'GET','/health/live',sni=name)[0]==200
+     except OSError:return False
+    until(collector_ready,'reissued collector did not start');reissued.terminate();reissued.wait(timeout=8)
+    checks.append('offline reissue: collector request signed by its origin key, center console issues a certificate for the same source_id/generation/collector_id (audit source.certificate_reissued), collector applies it and starts')
+    status,_,_=request(s['tls_port'],s['plain'],'POST','/api/v1/sources/'+s['collector_source']+'/revocations',{'reason_code':'TEST_REVOKE'},headers);assert status==200;command(collector,'renew',str(collector_config),expect=1);assert sql('SELECT count(*) FROM sources.renewal_receipts')=='3';checks.append('source revoke prevents further renewal of all collector certificates')
+    reissue(expect_center=1);assert sql('SELECT count(*) FROM sources.renewal_receipts')=='3';checks.append('revoked collector source cannot be reissued from the console')
     assert f['assert_redacted'](*(p.read_text() for p in s['directory'].glob('*.log')));assert f['audit_check']();checks.append('actual masked Bao audit excludes application/root tokens and KV canary; own binary logs also scanned')
-    report={'package':'C11','status':'passed','count':len(checks),'checks':checks,'target':'compiled Rust Linux agent + Go collector + server, real host inventory/PG/scoped Bao; real TLS ACK loss; automatic loop tested via Go collector runtime with scheduler clock advanced only','unrun':['real24h auto-renewal soak','physical power loss','production custody/DR','second-VM clone matrix/hardware identity; automatic expired-credential reissue unsupported']};(STATE/'collector-renewal-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
+    report={'package':'C11','status':'passed','count':len(checks),'checks':checks,'target':'compiled Rust Linux agent + Go collector + server, real host inventory/PG/scoped Bao; real TLS ACK loss; automatic loop tested via Go collector runtime with scheduler clock advanced only','unrun':['real24h auto-renewal soak','physical power loss','production custody/DR','second-VM clone matrix/hardware identity; reissue of a certificate expired for real (24 h) — only forced here']};(STATE/'collector-renewal-smoke.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
    settings={'config':f['config'],'ca_certificate':str(output/'ca.pem'),'server_certificate':str(output/'server.pem'),'server_private':str(output/'server.key'),'center_id':str(uuid.uuid4()),'center_public':f['profile']['keys']['center']['public_key']};harness(agent_scenario=scenario,bao_settings=settings,inventory12=True,collector_inventory12=True)
 if __name__=='__main__':main()
