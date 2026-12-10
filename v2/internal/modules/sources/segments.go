@@ -247,6 +247,7 @@ type Segment struct {
 	LastRunDone *string    `json:"last_run_state"`
 	// C58.07 (макет 13, «Учётные данные»): способы учёток сбора, в область которых входит сегмент (ssh|winrm|snmp)
 	Credentials []string  `json:"credentials"`
+	AutoCollect bool      `json:"auto_collect"` // C58.15: автосбор найденных узлов
 	Revision    string    `json:"revision"`
 	CreatedAt   time.Time `json:"created_at"`
 }
@@ -285,13 +286,13 @@ func (Store) Segments(ctx context.Context, tx pgx.Tx, tenant string, q SegmentQu
 	}
 	rows, e := tx.Query(ctx, `WITH s AS (
 SELECT n.network_id::text AS id,n.site_id::text AS site,COALESCE(st.name,'') AS site_name,n.collector_id::text AS collector,n.name,n.cidr,host(n.cidr)||'/'||masklen(n.cidr) AS cidr_text,
- n.origin,n.interface,n.active,n.probes,n.schedule_minutes,n.reported_at,
+ n.origin,n.interface,n.active,n.probes,n.schedule_minutes,n.reported_at,n.auto_collect,
  (n.origin='reported' AND r.collected_at IS NOT NULL AND (n.reported_at IS NULL OR n.reported_at < r.received_at)) AS stale,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present')::int AS present,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='missing')::int AS missing,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present' AND h.disposition='new')::int AS new_hosts,
  lr.requested_at AS last_run_at,lr.state AS last_run_state,n.revision::text AS revision,n.created_at,
- (SELECT COALESCE(array_agg(DISTINCT c.kind ORDER BY c.kind),'{}') FROM sources.collect_credentials c WHERE c.tenant_id=n.tenant_id AND c.active AND c.purpose='collect'
+ (SELECT COALESCE(array_agg(DISTINCT c.kind ORDER BY c.kind),'{}') FROM sources.collect_credentials c WHERE c.tenant_id=n.tenant_id AND c.active AND c.purpose='collect' AND c.kind NOT IN ('yandex_cloud','vk_cloud','sber_cloud')
   AND (c.scope_all OR n.collector_id=ANY(c.scope_collectors) OR n.network_id=ANY(c.scope_networks))) AS creds
 FROM sources.discovery_networks n
 LEFT JOIN scope.sites st ON st.tenant_id=n.tenant_id AND st.site_id=n.site_id
@@ -300,7 +301,7 @@ LEFT JOIN LATERAL (SELECT x.requested_at,x.state FROM sources.discovery_runs x W
 WHERE n.tenant_id=$1 AND ($2='' OR n.site_id::text=$2) AND ($3='' OR n.collector_id::text=$3) AND ($4='' OR n.origin=$4)
  AND ($5='' OR n.active=($5='active')) AND ($6='' OR n.cidr >>= NULLIF($6,'')::inet) AND ($7='' OR n.cidr <<= NULLIF($7,'')::cidr)
  AND ($8='' OR position($8 in lower(n.name))>0 OR position($8 in lower(COALESCE(st.name,'')))>0))
-SELECT id,site,site_name,collector,name,cidr_text,origin,interface,active,probes,schedule_minutes,reported_at,stale,present,missing,new_hosts,last_run_at,last_run_state,revision,created_at,creds,count(*) OVER()
+SELECT id,site,site_name,collector,name,cidr_text,origin,interface,active,probes,schedule_minutes,reported_at,auto_collect,stale,present,missing,new_hosts,last_run_at,last_run_state,revision,created_at,creds,count(*) OVER()
 FROM s WHERE (NOT $9 OR stale) AND ($14='' OR ($14='none' AND cardinality(creds)=0) OR $14=ANY(creds))
 ORDER BY
  CASE WHEN $10='name' AND NOT $11 THEN lower(name) END, CASE WHEN $10='name' AND $11 THEN lower(name) END DESC,
@@ -322,7 +323,7 @@ OFFSET $12 LIMIT $13`, tenant, q.Site, q.Collector, q.Origin, q.State, ip, net, 
 	for rows.Next() {
 		var s Segment
 		var sched *int32
-		if e = rows.Scan(&s.ID, &s.Site, &s.SiteName, &s.Collector, &s.Name, &s.CIDR, &s.Origin, &s.Interface, &s.Active, &s.Probes, &sched, &s.ReportedAt, &s.Stale,
+		if e = rows.Scan(&s.ID, &s.Site, &s.SiteName, &s.Collector, &s.Name, &s.CIDR, &s.Origin, &s.Interface, &s.Active, &s.Probes, &sched, &s.ReportedAt, &s.AutoCollect, &s.Stale,
 			&s.Present, &s.Missing, &s.New, &s.LastRunAt, &s.LastRunDone, &s.Revision, &s.CreatedAt, &s.Credentials, &total); e != nil {
 			return nil, 0, e
 		}

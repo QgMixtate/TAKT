@@ -12,7 +12,7 @@ import {schedLabel} from './sites';
 
 const kindName:Record<DeviceKind,[string,string]>={windows:['С','Windows'],linux:['С','Linux'],network:['К','сетевое устройство (SNMP)'],web:['В','веб-интерфейс'],unknown:['?','нет данных']};
 type View={key:string;label:string;q:Partial<DeviceQuery>;mine?:boolean};
-const builtin:View[]=[{key:'new',label:'Не в учёте',q:{disposition:'new',state:'present'}},{key:'all',label:'Все',q:{}},{key:'taken',label:'В учёте',q:{disposition:'taken'}},{key:'ignored',label:'Не учитывать',q:{disposition:'ignored'}},{key:'missing',label:'Пропали',q:{state:'missing'}}];
+const builtin:View[]=[{key:'new',label:'Не в учёте',q:{disposition:'new',state:'present'}},{key:'all',label:'Все',q:{}},{key:'taken',label:'В учёте',q:{disposition:'taken'}},{key:'ignored',label:'Не учитывать',q:{disposition:'ignored'}},{key:'missing',label:'Пропали',q:{state:'missing'}},{key:'nocred',label:'Нет учётки',q:{auto:'problem'}}]; // C58.15: где автосбору не хватило учётки
 const groups:[string,string][]=[['network','сегмент'],['site','площадка'],['disposition','учёт'],['kind','тип'],['','нет']];
 const codeName:Record<string,string>={REQUESTED:'ждёт коллектор',IN_REGISTRY:'уже в реестре',BOUND:'привязан',TAKE_PENDING:'уже ждёт коллектор',IGNORED:'не учитывается',NOT_FOUND:'не найдено',TAKEN:'уже в учёте',NOT_IGNORED:'не было в «Не учитывать»',NO_METHOD:'нет SSH/WinRM/SNMP',NO_CREDENTIAL:'нет учётных данных в области коллектора',TARGET_EXISTS:'цель уже есть',INVALID:'ошибка',QUEUED:'в очереди',AGENT_PRESENT:'агент уже есть',INSTALL_RUNNING:'установка уже идёт'};
 const summary=(items:DeviceOutcome[])=>{const m=new Map<string,number>();for(const o of items){const k=o.result==='done'?(o.code?codeName[o.code]??o.code:'выполнено'):codeName[o.code??'']??o.code??o.result;m.set(k,(m.get(k)??0)+1)}return [...m.entries()].map(([k,v])=>k+': '+v).join(' · ')};
@@ -128,6 +128,9 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
  </div>;
 }
 
+// C58.15: почему автосбор не собирает узел подробно (учёт — минимальной записью)
+const methodName:Record<string,string>={ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'};
+export const autoNote=(d:Device)=>{const k=d.auto_kind?methodName[d.auto_kind]??d.auto_kind:'';return d.auto_state==='no_credential'||d.auto_state==='platform_no_credential'?'нет учётки '+k:d.auto_state==='credentials_failed'?'учётки '+k+' не подошли':d.auto_state==='no_method'?'нет способа сбора':''};
 function Row({d,sel,canRun,onSel,onOpenAsset}:{d:Device;sel:boolean;canRun:boolean;onSel:(on:boolean)=>void;onOpenAsset?:(uid:string)=>void}){
  const [letter,os]=kindName[d.kind];
  const tag=d.disposition==='ignored'?<span className="tag" title={d.disposition_reason??''}>не учитывать</span>:d.take_state==='requested'?<span className="tag y">ждёт коллектор</span>:d.asset_uid?<span className="tag g">в учёте{d.systems.length?' · '+d.systems.join(', '):''}</span>:<span className="tag m">не в учёте</span>;
@@ -139,7 +142,7 @@ function Row({d,sel,canRun,onSel,onOpenAsset}:{d:Device;sel:boolean;canRun:boole
   <td className="mono t2">{d.ports.length?d.ports.join(' '):(d.icmp?'пинг':'—')}</td>
   <td className="t2" title={d.cidr}>{d.network_name}</td>
   <td className="t2">{seen(d.first_seen)}</td>
-  <td>{tag}</td>
+  <td>{tag}{autoNote(d)?<span className="t2" style={{fontSize:11.5}}> · {autoNote(d)}</span>:null}</td>
  </tr>;
 }
 

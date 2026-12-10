@@ -189,6 +189,10 @@
     "missing_hosts": {
      "type": "integer",
      "minimum": 0
+    },
+    "auto_collect": {
+     "type": "boolean",
+     "description": "C58.15: автосбор найденных узлов (по умолчанию включён)"
     }
    },
    "required": [
@@ -203,7 +207,8 @@
     "revision",
     "last_run",
     "present_hosts",
-    "missing_hosts"
+    "missing_hosts",
+    "auto_collect"
    ],
    "additionalProperties": false
   },

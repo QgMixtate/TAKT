@@ -33,7 +33,7 @@ const (
 // ptrName — имя по обратному DNS в том виде, в каком его присылает collector (discovery.CleanPTR).
 var ptrName = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))*$`)
 
-var DiscoveryPorts = []int{22, 80, 135, 161, 443, 445, 636, 3389, 5985, 5986, 8443} // C58.08: +636, 8443 (сертификаты TLS)
+var DiscoveryPorts = []int{22, 80, 135, 161, 443, 445, 636, 3389, 5985, 5986, 6443, 8006, 8443} // C58.08: +636, 8443 (сертификаты TLS); C58.15: +6443 (Kubernetes), 8006 (Proxmox)
 
 type DiscoveryNetwork struct {
 	ID        string        `json:"network_id"`
@@ -44,6 +44,7 @@ type DiscoveryNetwork struct {
 	Probes    []string      `json:"probes"`
 	Schedule  *int          `json:"schedule_minutes"`
 	Active    bool          `json:"active"`
+	Auto      bool          `json:"auto_collect"` // C58.15: автосбор найденных узлов
 	Revision  string        `json:"revision"`
 	LastRun   *DiscoveryRun `json:"last_run"`
 	Present   int           `json:"present_hosts"`
@@ -65,6 +66,7 @@ type DiscoveryNetworkPatch struct {
 	Probes   *[]string `json:"probes,omitempty"`
 	Schedule *int      `json:"schedule_minutes,omitempty"` // 0 — снять расписание
 	Active   *bool     `json:"active,omitempty"`
+	Auto     *bool     `json:"auto_collect,omitempty"` // C58.15
 }
 
 type DiscoveryRun struct {
@@ -257,8 +259,8 @@ func (Store) PatchDiscoveryNetwork(ctx context.Context, tx pgx.Tx, tenant, id st
 		probes = *in.Probes
 	}
 	tag, e := tx.Exec(ctx, `UPDATE sources.discovery_networks SET name=COALESCE($4,name),probes=COALESCE($5,probes),
-schedule_minutes=CASE WHEN $6::int IS NULL THEN schedule_minutes WHEN $6=0 THEN NULL ELSE $6 END,active=COALESCE($7,active),revision=revision+1
-WHERE tenant_id=$1 AND network_id=$2 AND revision::text=$3`, tenant, id, in.Revision, name, probes, in.Schedule, in.Active)
+schedule_minutes=CASE WHEN $6::int IS NULL THEN schedule_minutes WHEN $6=0 THEN NULL ELSE $6 END,active=COALESCE($7,active),auto_collect=COALESCE($8,auto_collect),revision=revision+1
+WHERE tenant_id=$1 AND network_id=$2 AND revision::text=$3`, tenant, id, in.Revision, name, probes, in.Schedule, in.Active, in.Auto)
 	if e != nil {
 		return DiscoveryNetwork{}, discoveryConflict(e)
 	}
@@ -277,7 +279,7 @@ WHERE tenant_id=$1 AND network_id=$2 AND revision::text=$3`, tenant, id, in.Revi
 
 func scanNetwork(row pgx.Row) (DiscoveryNetwork, error) {
 	var n DiscoveryNetwork
-	e := row.Scan(&n.ID, &n.Site, &n.Collector, &n.Name, &n.CIDR, &n.Probes, &n.Schedule, &n.Active, &n.Revision, &n.Present, &n.Missing)
+	e := row.Scan(&n.ID, &n.Site, &n.Collector, &n.Name, &n.CIDR, &n.Probes, &n.Schedule, &n.Active, &n.Auto, &n.Revision, &n.Present, &n.Missing)
 	return n, e
 }
 
@@ -285,7 +287,7 @@ func (s Store) DiscoveryNetwork(ctx context.Context, tx pgx.Tx, tenant, id strin
 	if !identifier.Valid(id) {
 		return DiscoveryNetwork{}, domain.NotFound
 	}
-	n, e := scanNetwork(tx.QueryRow(ctx, `SELECT n.network_id::text,n.site_id::text,n.collector_id::text,n.name,n.cidr::text,n.probes,n.schedule_minutes,n.active,n.revision::text,
+	n, e := scanNetwork(tx.QueryRow(ctx, `SELECT n.network_id::text,n.site_id::text,n.collector_id::text,n.name,n.cidr::text,n.probes,n.schedule_minutes,n.active,n.auto_collect,n.revision::text,
 (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present')::int,
 (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='missing')::int
 FROM sources.discovery_networks n WHERE n.tenant_id=$1 AND n.network_id=$2`, tenant, id))
@@ -303,7 +305,7 @@ FROM sources.discovery_networks n WHERE n.tenant_id=$1 AND n.network_id=$2`, ten
 }
 
 func (s Store) DiscoveryNetworks(ctx context.Context, tx pgx.Tx, tenant string) ([]DiscoveryNetwork, error) {
-	rows, e := tx.Query(ctx, `SELECT n.network_id::text,n.site_id::text,n.collector_id::text,n.name,n.cidr::text,n.probes,n.schedule_minutes,n.active,n.revision::text,
+	rows, e := tx.Query(ctx, `SELECT n.network_id::text,n.site_id::text,n.collector_id::text,n.name,n.cidr::text,n.probes,n.schedule_minutes,n.active,n.auto_collect,n.revision::text,
 (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present')::int,
 (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='missing')::int
 FROM sources.discovery_networks n WHERE n.tenant_id=$1 ORDER BY n.name, n.network_id`, tenant)
@@ -463,8 +465,24 @@ ON CONFLICT DO NOTHING`, tenant)
 	if e != nil {
 		return 0, e
 	}
-	return int(tag.RowsAffected() + site.RowsAffected()), nil
+	// C58.15: площадка без своего расписания — по умолчанию раз в сутки в DefaultDiscoveryAt (UTC); снятое расписание
+	// (строка с active=false) — без обследований по времени
+	def, e := tx.Exec(ctx, `INSERT INTO sources.discovery_runs(tenant_id,run_id,network_id,trigger,requested_by)
+SELECT n.tenant_id,gen_random_uuid(),n.network_id,'site_schedule','schedule' FROM sources.discovery_networks n
+WHERE n.tenant_id=$1 AND n.active AND n.schedule_minutes IS NULL
+AND NOT EXISTS(SELECT 1 FROM sources.site_discovery_schedules s WHERE s.tenant_id=n.tenant_id AND s.site_id=n.site_id)
+AND sources.discovery_slot($2::int, 1440, n.created_at, now()) > n.created_at
+AND NOT EXISTS(SELECT 1 FROM sources.discovery_runs r WHERE r.tenant_id=n.tenant_id AND r.network_id=n.network_id AND (r.state IN ('queued','running') OR (r.range_from IS NULL AND
+ r.requested_at >= sources.discovery_slot($2::int, 1440, n.created_at, now()))))
+ON CONFLICT DO NOTHING`, tenant, DefaultDiscoveryAt)
+	if e != nil {
+		return 0, e
+	}
+	return int(tag.RowsAffected() + site.RowsAffected() + def.RowsAffected()), nil
 }
+
+// DefaultDiscoveryAt — время обследования по умолчанию (минуты от полуночи UTC): 23:00 UTC = 02:00 по Москве.
+const DefaultDiscoveryAt = 23 * 60
 
 // coveringPrefix — наименьшая подсеть IPv4, содержащая оба адреса.
 func coveringPrefix(from, to netip.Addr) netip.Prefix {
@@ -671,17 +689,27 @@ WHERE tenant_id=$1 AND network_id=$2 AND state='present' AND last_run_id<>$3 AND
 	// обследование с ошибками, но с найденными узлами: найденные обновлены, пропуски не засчитаны (неполный проход)
 	_, e = tx.Exec(ctx, `UPDATE sources.discovery_runs SET state=$3,finished_at=now(),addresses=$4,found=$5,new_hosts=$6,missing=$7,errors=$8 WHERE tenant_id=$1 AND run_id=$2`,
 		tenant, run, final, addresses, out.Found, out.New, out.Missing, cleanErrs)
-	if e != nil || !collect || len(clean) == 0 {
+	if e != nil || len(clean) == 0 {
 		return out, e
 	}
 	// C58.07: «Сканировать сейчас» с «собрать подробно» — найденным узлам цели сбора учёткой в области collector
 	// (заданной или подходящей по портам); итог по узлам — в целях сбора, запрос — в аудите scan_requested.
-	items := make([]DeviceRef, 0, len(clean))
+	ips := make([]string, 0, len(clean))
 	for ip := range clean {
-		items = append(items, DeviceRef{Network: network, IP: ip})
+		ips = append(ips, ip)
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].IP < items[j].IP })
-	_, e = Store{}.CollectDevices(ctx, tx, tenant, items, CollectInput{Credential: collectCredential})
+	sort.Strings(ips)
+	if collect {
+		items := make([]DeviceRef, 0, len(ips))
+		for _, ip := range ips {
+			items = append(items, DeviceRef{Network: network, IP: ip})
+		}
+		if _, e = (Store{}).CollectDevices(ctx, tx, tenant, items, CollectInput{Credential: collectCredential}); e != nil {
+			return out, e
+		}
+	}
+	// C58.15: автосбор найденных узлов сегмента (после «собрать подробно»: заданная учётка — раньше)
+	_, e = Store{}.AutoCollect(ctx, tx, tenant, network, ips)
 	return out, e
 }
 

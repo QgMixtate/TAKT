@@ -44,6 +44,9 @@ type Device struct {
 	Systems     []string   `json:"systems"` // системы, в компонентах которых актив
 	BindPending *string    `json:"bind_component_id"`
 	Targets     int        `json:"collect_targets"`
+	// C58.15: автосбор узла — target|agent|platform|no_method|no_credential|credentials_failed|platform_no_credential
+	AutoState *string `json:"auto_state"`
+	AutoKind  *string `json:"auto_kind"`
 }
 
 // DeviceKinds — тип по открытым портам (D-13: 22, 80, 135, 161, 443, 445, 3389, 5985, 5986).
@@ -55,10 +58,13 @@ type DeviceQuery struct {
 	InRegistry, Bound                                     string // "" | true | false
 	SeenFrom, SeenTo                                      *time.Time
 	Sort                                                  string // ip|ptr|first_seen|last_seen|network|site|disposition|kind
+	Auto                                                  string // C58.15: problem (нет учётки, учётки не подошли) или состояние автосбора
 	Group                                                 string // C58.07 «Группировать»: network|site|disposition|kind — сначала по нему, затем Sort
 	Desc                                                  bool
 	Offset, Limit                                         int
 }
+
+var autoStates = map[string]bool{AutoTarget: true, AutoAgent: true, AutoPlatform: true, AutoNoMethod: true, AutoNoCredential: true, AutoCredsFailed: true, AutoPlatformNoCred: true}
 
 var deviceSorts = map[string]bool{"": true, "ip": true, "ptr": true, "first_seen": true, "last_seen": true, "network": true, "site": true, "disposition": true, "kind": true}
 
@@ -71,7 +77,7 @@ func ValidDeviceQuery(q DeviceQuery) bool {
 	tri := func(s string) bool { return s == "" || s == "true" || s == "false" }
 	return (q.Kind == "" || DeviceKinds[q.Kind]) && (q.Disposition == "" || q.Disposition == "new" || q.Disposition == "taken" || q.Disposition == "ignored") &&
 		(q.State == "" || q.State == "present" || q.State == "missing") && q.Port >= 0 && q.Port <= 65535 && tri(q.InRegistry) && tri(q.Bound) &&
-		deviceSorts[q.Sort] && (q.Group == "" || q.Group == "network" || q.Group == "site" || q.Group == "disposition" || q.Group == "kind") && len(q.Q) <= 128 && q.Offset >= 0 && q.Limit >= 1 && q.Limit <= 500
+		deviceSorts[q.Sort] && (q.Group == "" || q.Group == "network" || q.Group == "site" || q.Group == "disposition" || q.Group == "kind") && (q.Auto == "" || q.Auto == "problem" || autoStates[q.Auto]) && len(q.Q) <= 128 && q.Offset >= 0 && q.Limit >= 1 && q.Limit <= 500
 }
 
 // deviceQ — q: адрес, подсеть или диапазон «a-b» — по адресу; иначе часть имени DNS или MAC.
@@ -101,7 +107,7 @@ func (Store) Devices(ctx context.Context, tx pgx.Tx, tenant string, q DeviceQuer
 SELECT h.network_id::text AS network,n.name AS network_name,host(n.cidr)||'/'||masklen(n.cidr) AS cidr,n.site_id::text AS site,COALESCE(st.name,'') AS site_name,n.collector_id::text AS collector,
  h.ip,h.mac,h.ptr_name,h.ports,h.icmp,
  CASE WHEN h.ports && ARRAY[135,445,3389,5985,5986] THEN 'windows' WHEN 22=ANY(h.ports) THEN 'linux' WHEN 161=ANY(h.ports) THEN 'network' WHEN h.ports && ARRAY[80,443] THEN 'web' ELSE 'unknown' END AS kind,
- h.state,h.first_seen,h.last_seen,h.disposition,h.disposition_reason,h.disposition_by,h.disposition_at,h.take_state,h.bind_component::text AS bind_component,
+ h.state,h.first_seen,h.last_seen,h.disposition,h.disposition_reason,h.disposition_by,h.disposition_at,h.take_state,h.bind_component::text AS bind_component,h.auto_state,h.auto_kind,
  COALESCE(h.asset_uid::text,
   (SELECT f.asset_uid::text FROM inventory.record_facts12 f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
    WHERE f.tenant_id=h.tenant_id AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip))) LIMIT 1),
@@ -119,8 +125,9 @@ s AS (SELECT d.*,COALESCE((SELECT array_agg(DISTINCT sv.name ORDER BY sv.name) F
   JOIN cmdb.environments en ON en.tenant_id=c.tenant_id AND en.environment_id=c.environment_id JOIN cmdb.services sv ON sv.tenant_id=en.tenant_id AND sv.service_uid=en.service_uid
   WHERE b.tenant_id=$1 AND b.asset_uid::text=d.asset AND b.status='active'),'{}') AS systems FROM d)
 SELECT network,network_name,cidr,site,site_name,collector,host(ip),mac,ptr_name,ports,icmp,kind,state,first_seen,last_seen,disposition,disposition_reason,disposition_by,disposition_at,
- take_state,asset,systems,bind_component,targets,count(*) OVER()
+ take_state,asset,systems,bind_component,targets,auto_state,auto_kind,count(*) OVER()
 FROM s WHERE ($13='' OR kind=$13) AND ($14='' OR (asset IS NOT NULL)=($14='true')) AND ($15='' OR (cardinality(systems)>0)=($15='true'))
+ AND ($21='' OR ($21='problem' AND auto_state IN ('no_credential','credentials_failed','platform_no_credential')) OR auto_state=$21)
 ORDER BY
  CASE WHEN $20='network' THEN lower(network_name) END, CASE WHEN $20='network' THEN network END, CASE WHEN $20='site' THEN lower(site_name) END,
  CASE WHEN $20='disposition' THEN disposition END, CASE WHEN $20='kind' THEN kind END,
@@ -133,7 +140,7 @@ ORDER BY
  CASE WHEN $16='disposition' AND NOT $17 THEN disposition END, CASE WHEN $16='disposition' AND $17 THEN disposition END DESC,
  CASE WHEN $16='kind' AND NOT $17 THEN kind END, CASE WHEN $16='kind' AND $17 THEN kind END DESC,
  ip,network
-OFFSET $18 LIMIT $19`, tenant, q.Site, q.Collector, q.Network, from, to, text, q.Disposition, q.State, q.Port, q.SeenFrom, q.SeenTo, q.Kind, q.InRegistry, q.Bound, q.Sort, q.Desc, q.Offset, q.Limit, q.Group)
+OFFSET $18 LIMIT $19`, tenant, q.Site, q.Collector, q.Network, from, to, text, q.Disposition, q.State, q.Port, q.SeenFrom, q.SeenTo, q.Kind, q.InRegistry, q.Bound, q.Sort, q.Desc, q.Offset, q.Limit, q.Group, q.Auto)
 	if e != nil {
 		return nil, 0, e
 	}
@@ -143,7 +150,7 @@ OFFSET $18 LIMIT $19`, tenant, q.Site, q.Collector, q.Network, from, to, text, q
 		var d Device
 		var ports []int32
 		if e = rows.Scan(&d.Network, &d.NetworkName, &d.CIDR, &d.Site, &d.SiteName, &d.Collector, &d.IP, &d.MAC, &d.PTR, &ports, &d.ICMP, &d.Kind, &d.State, &d.FirstSeen, &d.LastSeen,
-			&d.Disposition, &d.Reason, &d.DecidedBy, &d.DecidedAt, &d.TakeState, &d.Asset, &d.Systems, &d.BindPending, &d.Targets, &total); e != nil {
+			&d.Disposition, &d.Reason, &d.DecidedBy, &d.DecidedAt, &d.TakeState, &d.Asset, &d.Systems, &d.BindPending, &d.Targets, &d.AutoState, &d.AutoKind, &total); e != nil {
 			return nil, 0, e
 		}
 		d.Ports = make([]int, len(ports))

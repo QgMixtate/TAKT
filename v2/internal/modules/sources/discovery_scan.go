@@ -257,6 +257,10 @@ WHERE st.tenant_id=$1 AND ($2='' OR st.site_id::text=$2) ORDER BY lower(st.name)
 			v := int(*at)
 			x.AtMinute = &v
 		}
+		if x.Revision == "0" { // C58.15: расписания не задавали — действует ежедневное по умолчанию
+			d, a := 1440, DefaultDiscoveryAt
+			x.Minutes, x.AtMinute, x.Active = &d, &a, true
+		}
 		out = append(out, x)
 	}
 	return out, rows.Err()
@@ -287,8 +291,9 @@ func (st Store) SetSiteSchedule(ctx context.Context, tx pgx.Tx, tenant, actor, s
 	if in.Minutes != nil && !validSchedule(in.Minutes) || in.AtMinute != nil && (in.Minutes == nil || *in.AtMinute < 0 || *in.AtMinute > 1439 || (*in.Minutes != 1440 && *in.Minutes != 10080)) {
 		return list[0], domain.Invalid
 	}
-	if in.Minutes == nil {
-		_, e = tx.Exec(ctx, `UPDATE sources.site_discovery_schedules SET active=false,changed_by=$3,changed_at=now(),revision=revision+1 WHERE tenant_id=$1 AND site_id=$2`, tenant, site, actor)
+	if in.Minutes == nil { // C58.15: снятие и расписания по умолчанию — строка с active=false
+		_, e = tx.Exec(ctx, `INSERT INTO sources.site_discovery_schedules(tenant_id,site_id,schedule_minutes,active,changed_by) VALUES($1,$2,1440,false,$3)
+ON CONFLICT (tenant_id,site_id) DO UPDATE SET active=false,changed_by=EXCLUDED.changed_by,changed_at=now(),revision=sources.site_discovery_schedules.revision+1`, tenant, site, actor)
 	} else {
 		_, e = tx.Exec(ctx, `INSERT INTO sources.site_discovery_schedules(tenant_id,site_id,schedule_minutes,active,changed_by,at_minute) VALUES($1,$2,$3,true,$4,$5)
 ON CONFLICT (tenant_id,site_id) DO UPDATE SET schedule_minutes=EXCLUDED.schedule_minutes,at_minute=EXCLUDED.at_minute,active=true,changed_by=EXCLUDED.changed_by,changed_at=now(),revision=sources.site_discovery_schedules.revision+1`,

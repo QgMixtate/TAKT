@@ -363,13 +363,23 @@ func (s *MachineService) TargetReport(ctx context.Context, fp, target string, ok
 		problem = problem[:128]
 	}
 	// vSphere, oVirt (C57.03): агента нет — цель активна после первого успешного снимка
-	tag, e := tx.Exec(ctx, `UPDATE sources.remote_targets SET state=CASE WHEN state='pending' AND kind IN ('vsphere','ovirt','proxmox','redfish') AND $4 THEN 'active' WHEN state='pending' AND agent_source_id IS NOT NULL AND EXISTS(SELECT 1 FROM sources.sources s WHERE s.tenant_id=$1 AND s.source_id=agent_source_id AND s.state='active') THEN 'active' ELSE state END,
-last_collected_at=CASE WHEN $4 THEN now() ELSE last_collected_at END,last_error=NULLIF($5,'') WHERE tenant_id=$1 AND target_id=$2 AND collector_id=$3 AND state<>'disabled'`, actor.Tenant, target, actor.Source, ok, problem)
+	// C58.13: Kubernetes — тоже без агента; C58.15: автоцель — отказ входа переключает на следующую учётку в области
+	var kind string
+	var auto, never bool
+	e = tx.QueryRow(ctx, `UPDATE sources.remote_targets SET state=CASE WHEN state='pending' AND kind IN ('vsphere','ovirt','proxmox','redfish','kubernetes') AND $4 THEN 'active' WHEN state='pending' AND agent_source_id IS NOT NULL AND EXISTS(SELECT 1 FROM sources.sources s WHERE s.tenant_id=$1 AND s.source_id=agent_source_id AND s.state='active') THEN 'active' ELSE state END,
+last_collected_at=CASE WHEN $4 THEN now() ELSE last_collected_at END,last_error=NULLIF($5,'') WHERE tenant_id=$1 AND target_id=$2 AND collector_id=$3 AND state<>'disabled'
+RETURNING kind,auto,last_collected_at IS NULL`, actor.Tenant, target, actor.Source, ok, problem).Scan(&kind, &auto, &never)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return domain.NotFound
+	}
 	if e != nil {
 		return e
 	}
-	if tag.RowsAffected() == 0 {
-		return domain.NotFound
+	// SNMPv3: отказ ключей не отличить от молчания — для ещё ни разу не собранной автоцели пробуется следующая учётка
+	if !ok && auto && (authProblem(problem) || kind == "snmp" && never && problem != "") {
+		if _, e = (Store{}).RotateAutoCredential(ctx, tx, actor.Tenant, target); e != nil {
+			return e
+		}
 	}
 	return tx.Commit(ctx)
 }

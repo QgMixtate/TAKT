@@ -103,9 +103,15 @@ def scenario(**s):
     checks.append(f"discover all for the collector: {all_['segments']} segments, queued {all_['queued']}, finished {[ (x['cidr'], x['state'], x['found']) for x in runs['items']]}")
     # C58.04: «Взять в учёт» — настоящий collector оформляет узел подписанным наблюдением через свой spool
     status, devs, _ = req('GET', f"/api/v1/discovery/devices?network={net['network_id']}&q=127.0.0.2", headers={'Cookie': h['Cookie']})
-    assert status == 200 and devs['total'] == 1 and devs['items'][0]['disposition'] == 'new', (status, devs)
-    status, took, _ = req('POST', '/api/v1/discovery/devices/take', {'items': [{'network_id': net['network_id'], 'ip': '127.0.0.2'}]}, h)
-    assert status == 200 and took['items'][0]['code'] in ('REQUESTED', 'IN_REGISTRY'), (status, took)
+    d0 = devs['items'][0] if devs.get('items') else {}
+    # C58.15: автосбор сегмента включён по умолчанию — узел без учётки в области сразу берётся в учёт минимальной записью
+    auto = d0.get('auto_state') in ('no_credential', 'no_method') and d0.get('disposition') == 'taken'
+    assert status == 200 and devs['total'] == 1 and (d0['disposition'] == 'new' or auto), (status, devs)
+    if not auto:
+        status, took, _ = req('POST', '/api/v1/discovery/devices/take', {'items': [{'network_id': net['network_id'], 'ip': '127.0.0.2'}]}, h)
+        assert status == 200 and took['items'][0]['code'] in ('REQUESTED', 'IN_REGISTRY'), (status, took)
+    else:
+        checks.append(f"auto collect: 127.0.0.2 without a credential in scope taken into account automatically ({d0['auto_state']})")
     t0 = time.time()
     while time.time() - t0 < 150:
         status, devs, _ = req('GET', f"/api/v1/discovery/devices?network={net['network_id']}&q=127.0.0.2", headers={'Cookie': h['Cookie']})

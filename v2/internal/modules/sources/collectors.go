@@ -87,7 +87,7 @@ func (Store) Collectors(ctx context.Context, tx pgx.Tx, tenant string, q Collect
  (SELECT count(*) FROM sources.segment_proposals p WHERE p.tenant_id=s.tenant_id AND p.collector_id=s.source_id AND p.state='proposed')::int,
  (SELECT max(x.requested_at) FROM sources.discovery_runs x JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE x.tenant_id=s.tenant_id AND n.collector_id=s.source_id),
  r.os_name,
- (SELECT count(*) FROM sources.collect_credentials c WHERE c.tenant_id=s.tenant_id AND c.active AND c.purpose='collect' AND (c.scope_all OR s.source_id=ANY(c.scope_collectors)
+ (SELECT count(*) FROM sources.collect_credentials c WHERE c.tenant_id=s.tenant_id AND c.active AND c.purpose='collect' AND c.kind NOT IN ('yandex_cloud','vk_cloud','sber_cloud') AND (c.scope_all OR s.source_id=ANY(c.scope_collectors)
    OR EXISTS(SELECT 1 FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.collector_id=s.source_id AND n.active AND n.network_id=ANY(c.scope_networks))))::int,
  ld.claimed_at,ld.secs
 FROM sources.sources s

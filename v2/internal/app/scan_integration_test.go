@@ -212,7 +212,8 @@ func TestC58ScanNowScanAllSiteSchedule(t *testing.T) {
 		Items []sources.SiteSchedule `json:"items"`
 	}
 	_ = json.Unmarshal(view("GET", "/api/v1/discovery/site-schedules?site="+siteID, "", 200, "SiteScheduleList"), &sched)
-	if len(sched.Items) != 1 || sched.Items[0].Minutes != nil || sched.Items[0].Revision != "0" || sched.Items[0].Segments != 2 {
+	// C58.15: расписания не задавали — ежедневное по умолчанию (23:00 UTC = 02:00 МСК)
+	if len(sched.Items) != 1 || sched.Items[0].Minutes == nil || *sched.Items[0].Minutes != 1440 || sched.Items[0].AtMinute == nil || *sched.Items[0].AtMinute != sources.DefaultDiscoveryAt || sched.Items[0].Revision != "0" || sched.Items[0].Segments != 2 {
 		t.Fatalf("schedules %+v", sched)
 	}
 	view("PUT", "/api/v1/discovery/site-schedules/"+siteID, `{"revision":"0","schedule_minutes":120}`, 403, "")

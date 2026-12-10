@@ -467,6 +467,10 @@
       "type": "string"
      },
      "uniqueItems": true
+    },
+    "auto_collect": {
+     "type": "boolean",
+     "description": "C58.15: автосбор найденных узлов"
     }
    },
    "required": [
@@ -490,7 +494,8 @@
     "revision",
     "created_at",
     "new_hosts",
-    "credentials"
+    "credentials",
+    "auto_collect"
    ],
    "additionalProperties": false
   },
@@ -1310,6 +1315,36 @@
     "collect_targets": {
      "type": "integer",
      "minimum": 0
+    },
+    "auto_state": {
+     "oneOf": [
+      {
+       "enum": [
+        "target",
+        "agent",
+        "platform",
+        "no_method",
+        "no_credential",
+        "credentials_failed",
+        "platform_no_credential"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "C58.15: автосбор узла — собирается целью, агент, платформа; нет способа, нет учётки, учётки не подошли, нет учётки платформы (последние — минимальная запись в реестре)"
+    },
+    "auto_kind": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 16
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -1336,7 +1371,9 @@
     "asset_uid",
     "systems",
     "bind_component_id",
-    "collect_targets"
+    "collect_targets",
+    "auto_state",
+    "auto_kind"
    ],
    "additionalProperties": false
   },
