@@ -117,6 +117,38 @@ func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWr
 		})
 		reply(w, req, out, e)
 	})
+	// C58.11 (макет 25): «Качество данных» — показатели всех площадок («По площадкам») и одной площадки с полями и сегментами
+	h["GET /api/v1/sites/quality"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		tx, e := r.readTx(ctx, id)
+		if e != nil {
+			reply(w, req, nil, e)
+			return
+		}
+		defer tx.Rollback(ctx)
+		items, e := r.Scope.SitesQuality(ctx, tx, id.TenantID, "")
+		if e == nil {
+			e = tx.Commit(ctx)
+		}
+		reply(w, req, map[string]any{"items": items}, e)
+	})
+	h["GET /api/v1/sites/{site_id}/quality"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		site := req.PathValue("site_id")
+		out, e := r.siteRead(ctx, id, site, func(tx pgx.Tx) (any, error) {
+			q, e := r.Scope.SitesQuality(ctx, tx, id.TenantID, site)
+			if e != nil {
+				return nil, e
+			}
+			segments, e := r.Scope.SegmentsFill(ctx, tx, id.TenantID, site)
+			return map[string]any{"site": q[0], "segments": segments}, e
+		})
+		reply(w, req, out, e)
+	})
 	// C58.07: вкладки карточки площадки «Системы · N» и «История»
 	h["GET /api/v1/sites/{site_id}/systems"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		v, ok := queryOnly(w, req, "q", "offset", "limit")

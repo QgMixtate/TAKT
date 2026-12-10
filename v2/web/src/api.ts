@@ -425,6 +425,10 @@ export async function checkCompatibility(){
 
 // C58 — площадки, сегменты, коллекторы, обнаруженные устройства, установка агента (contracts/c58-*.schema.json)
 export type Site={site_id:string;name:string;fallback_subject_id:string;fallback_name:string;revision:string;collectors:number;agents:number;assets:number;networks:number;infra_objects:number;blockers:string[];code:string;address:string;organization:string;rooms:number;racks:number;systems:number;collectors_offline:number;offline_since:string|null;networks_waiting:number;networks_stale:number;state:'ok'|'warning'|'failure'|'unknown'};
+// C58.11 (макет 25): качество данных площадки
+export type QualityField={field:'system'|'accountable'|'site_segment'|'rack'|'criticality';total:number;filled:number};
+export type SiteQuality={site_id:string;name:string;hosts:number;completeness:number|null;correctness:number|null;freshness:number|null;discrepancies:number;duplicates:number;fields:QualityField[]};
+export type SegmentFill={network_id:string;name:string;cidr:string;capacity:number;used:number;free:number;unregistered:number};
 export type SiteSystem={service_uid:string;name:string;criticality:'unknown'|'low'|'medium'|'high'|'critical';hosts:number;components:number;environments:string};
 export type SiteEvent={occurred_at:string;actor:string;action:string;object_type:string;object_id:string;object_label:string};
 export type C58Collector={collector_id:string;name:string;site_id:string;site_name:string;state:'pending'|'active'|'disabled';online:boolean;last_contact_at:string|null;address:string|null;platform:'linux'|'windows'|null;networks_reported_at:string|null;segments:number;devices:number;new_hosts:number;proposals:number;last_run_at:string|null;os_name:string|null;credentials:number;last_done_at:string|null;last_done_seconds:number|null};
@@ -450,6 +454,8 @@ export const c58={
  sites:(q:{q?:string;has?:string;state?:string;fallback?:string;sort?:string;order?:string}={})=>call<{items:Site[];total:number}>('/api/v1/sites'+qs({...q,limit:500}),'SiteList'),
  createSite:(csrf:string,name:string,fallback:string,extra:{code?:string;address?:string}={})=>call<Site>('/api/v1/sites','Site',send(csrf,'POST',{name,fallback_subject_id:fallback,...extra})),
  siteSystems:(id:string,q:{q?:string;offset?:number;limit?:number}={})=>call<{items:SiteSystem[];total:number}>('/api/v1/sites/'+encodeURIComponent(id)+'/systems'+qs({...q,limit:q.limit??100}),'SiteSystemPage'),
+ sitesQuality:()=>call<{items:SiteQuality[]}>('/api/v1/sites/quality','SiteQualityList'),
+ siteQuality:(id:string)=>call<{site:SiteQuality;segments:SegmentFill[]}>('/api/v1/sites/'+encodeURIComponent(id)+'/quality','SiteQualityDetail'),
  siteHistory:(id:string,q:{offset?:number;limit?:number}={})=>call<{items:SiteEvent[];total:number}>('/api/v1/sites/'+encodeURIComponent(id)+'/history'+qs({...q,limit:q.limit??100}),'SiteHistoryPage'),
  patchSite:(csrf:string,id:string,revision:string,patch:{name?:string;fallback_subject_id?:string;code?:string;address?:string})=>call<Site>('/api/v1/sites/'+encodeURIComponent(id),'Site',send(csrf,'PATCH',{revision,...patch})),
  deleteSite:(csrf:string,id:string,revision:string)=>call<{done:boolean}>('/api/v1/sites/'+encodeURIComponent(id)+'/delete',undefined,send(csrf,'POST',{revision})),

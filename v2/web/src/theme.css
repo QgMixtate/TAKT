@@ -1263,3 +1263,10 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .lst.unl .a{color:var(--blue);font-size:12.5px;white-space:nowrap;align-self:flex-start;margin-top:2px}
 .mk .net-panel .card.pad{padding:14px 14px 12px;display:flex;flex-direction:column;gap:8px}
 .mk .net-panel .card.pad h3{margin:0 0 2px;font-size:13px;font-weight:600;padding:0;border:0}
+/* C58.11 (макет 25): плитки показателей, полосы заполнения */
+.mk .tile{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.mk .tile small{display:block;color:var(--muted);font-size:11.5px;margin-bottom:3px}
+.mk .tile b{font-family:Manrope;font-size:19px}
+.mk .meter{display:inline-block;width:80px;height:7px;border-radius:4px;background:var(--line-2);overflow:hidden;vertical-align:1px}
+.mk .meter i{display:block;height:100%}
+.mk td .n{color:var(--magenta);font-weight:700}

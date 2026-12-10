@@ -391,6 +391,182 @@
     "total"
    ],
    "additionalProperties": false
+  },
+  "QualityField": {
+   "type": "object",
+   "properties": {
+    "field": {
+     "enum": [
+      "system",
+      "accountable",
+      "site_segment",
+      "rack",
+      "criticality"
+     ]
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "filled": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "field",
+    "total",
+    "filled"
+   ],
+   "additionalProperties": false
+  },
+  "SiteQuality": {
+   "type": "object",
+   "description": "C58.11 (макет 25): показатели качества данных площадки по хостам реестра",
+   "properties": {
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "completeness": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 100
+    },
+    "correctness": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 100
+    },
+    "freshness": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 100
+    },
+    "discrepancies": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "duplicates": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "fields": {
+     "type": "array",
+     "maxItems": 5,
+     "items": {
+      "$ref": "#/$defs/QualityField"
+     }
+    }
+   },
+   "required": [
+    "site_id",
+    "name",
+    "hosts",
+    "completeness",
+    "correctness",
+    "freshness",
+    "discrepancies",
+    "duplicates",
+    "fields"
+   ],
+   "additionalProperties": false
+  },
+  "SiteQualityList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "maxItems": 10000,
+     "items": {
+      "$ref": "#/$defs/SiteQuality"
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "SegmentFill": {
+   "type": "object",
+   "properties": {
+    "network_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "cidr": {
+     "type": "string",
+     "maxLength": 18
+    },
+    "capacity": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "used": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "free": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unregistered": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "network_id",
+    "name",
+    "cidr",
+    "capacity",
+    "used",
+    "free",
+    "unregistered"
+   ],
+   "additionalProperties": false
+  },
+  "SiteQualityDetail": {
+   "type": "object",
+   "properties": {
+    "site": {
+     "$ref": "#/$defs/SiteQuality"
+    },
+    "segments": {
+     "type": "array",
+     "maxItems": 10000,
+     "items": {
+      "$ref": "#/$defs/SegmentFill"
+     }
+    }
+   },
+   "required": [
+    "site",
+    "segments"
+   ],
+   "additionalProperties": false
   }
  }
 }

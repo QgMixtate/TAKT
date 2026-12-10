@@ -1,5 +1,5 @@
 import {Fragment,useEffect,useMemo,useState} from 'react';
-import {api,ApiError,c58,errorMessage,type C58Collector,type CollectorNetworks,type InfraTree,type Segment,type SegmentProposal,type Site,type SiteEvent,type SiteSchedule,type SiteSystem,type Subject} from './api';
+import {api,ApiError,c58,errorMessage,type C58Collector,type CollectorNetworks,type InfraTree,type Segment,type SegmentProposal,type Site,type SiteEvent,type SiteSchedule,type SiteSystem,type Subject,type QualityField} from './api';
 import {useLoad} from './ui';
 import {Drop,Th,hm,n,plural,seen,since,useOutside} from './mk';
 
@@ -26,7 +26,8 @@ export function schedLabel(s?:SiteSchedule){
  return s.schedule_minutes===60?'каждый час':s.schedule_minutes%1440===0?(s.schedule_minutes===1440?'ежедневно':'еженедельно'):'каждые '+s.schedule_minutes/60+' ч';
 }
 
-export function SitesView({csrf,isAdmin,canRun,onExpired,onOpenInstall,onOpenSystem,onCrumbs}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenInstall?:()=>void;onOpenSystem?:(uid:string)=>void;onCrumbs?:(c:string[])=>void}){
+export function SitesView({csrf,isAdmin,canRun,onExpired,onOpenInstall,onOpenSystem,onOpenDiscovery,onCrumbs}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenInstall?:()=>void;onOpenSystem?:(uid:string)=>void;onOpenDiscovery?:()=>void;onCrumbs?:(c:string[])=>void}){
+ const [cardTab,setCardTab]=useState<CardTab>('segments');
  const [ver,setVer]=useState(0),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[state,setState]=useState(''),[fallback,setFallback]=useState(''),[noCollector,setNoCollector]=useState(false);
  const [sort,setSort]=useState('assets'),[desc,setDesc]=useState(true),[open,setOpen]=useState('');
  const [note,setNote]=useState(''),[err,setErr]=useState<unknown>(null),[busy,setBusy]=useState(false),[form,setForm]=useState<'create'|'edit'|''>('');
@@ -69,7 +70,7 @@ export function SitesView({csrf,isAdmin,canRun,onExpired,onOpenInstall,onOpenSys
   <div style={{flex:1,display:'flex',flexDirection:'column',minWidth:0}}>
    {site?<SiteCard key={site.site_id} csrf={csrf} site={site} isAdmin={isAdmin} canRun={canRun} busy={busy} ver={ver} collectors={(cols?.items??[]).filter(c=>c.site_id===site.site_id)} act={act}
      note={note} err={err} form={form==='edit'} onForm={v=>setForm(v?'edit':'')} onSaved={x=>{setForm('');setNote('Сохранено: '+x.name);setVer(v=>v+1)}} onDeleted={name=>{setForm('');setOpen('');setNote('Площадка «'+name+'» удалена');setVer(v=>v+1)}}
-     onOpenInstall={onOpenInstall} onOpenSystem={onOpenSystem} onExpired={onExpired}/>
+     onOpenInstall={onOpenInstall} onOpenSystem={onOpenSystem} onOpenDiscovery={onOpenDiscovery} onPickSite={id=>{setOpen(id);setForm('')}} tab={cardTab} setTab={setCardTab} onExpired={onExpired}/>
     :sites&&!(all?.items.length)?<div className="content"><div className="card" style={{padding:24}}><b>Площадок нет</b><p className="muted" style={{marginTop:6}}>Создайте площадку, затем установите на ней коллектор.</p></div></div>:null}
   </div>
  </div></div>;
@@ -99,10 +100,10 @@ function SiteForm({csrf,site,onClose,onSaved,onDeleted,onExpired,style}:{csrf:st
  </div>;
 }
 
-type CardTab='segments'|'rooms'|'systems'|'history';
+type CardTab='segments'|'quality'|'rooms'|'systems'|'history';
 
-function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,form,onForm,onSaved,onDeleted,onOpenInstall,onOpenSystem,onExpired}:{onDeleted:(name:string)=>void;csrf:string;site:Site;isAdmin:boolean;canRun:boolean;busy:boolean;ver:number;collectors:C58Collector[];act:(fn:()=>Promise<string>)=>Promise<void>;note:string;err:unknown;form:boolean;onForm:(v:boolean)=>void;onSaved:(s:Site)=>void;onOpenInstall?:()=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
- const [tab,setTab]=useState<CardTab>('segments');
+function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,form,onForm,onSaved,onDeleted,onOpenInstall,onOpenSystem,onOpenDiscovery,onPickSite,tab,setTab,onExpired}:{onOpenDiscovery?:()=>void;onPickSite?:(id:string)=>void;tab:CardTab;setTab:(t:CardTab)=>void;onDeleted:(name:string)=>void;csrf:string;site:Site;isAdmin:boolean;canRun:boolean;busy:boolean;ver:number;collectors:C58Collector[];act:(fn:()=>Promise<string>)=>Promise<void>;note:string;err:unknown;form:boolean;onForm:(v:boolean)=>void;onSaved:(s:Site)=>void;onOpenInstall?:()=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
+ const [byArea,setByArea]=useState(true);
  const online=collectors.filter(c=>c.online).length,total=collectors.length;
  const colFact=!total?'нет':total+' · '+(online===total?(total===1?'в сети':total===2?'оба в сети':'все в сети'):'без связи: '+(total-online));
  const [cls,t]=stateTag[site.state];
@@ -125,12 +126,13 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,for
     <div><small>Хостов · систем</small>{n(site.assets)} · {n(site.systems)}</div>
    </div>
    <div className="tabs" role="tablist" aria-label="Разделы площадки">
-    {([['segments','Коллекторы и сегменты'],['rooms','Помещения и стойки · '+site.racks],['systems','Системы · '+site.systems],['history','История']] as [CardTab,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}
+    {([['segments','Коллекторы и сегменты'],['quality','Качество данных'],['rooms','Помещения и стойки · '+site.racks],['systems','Системы · '+site.systems],['history','История']] as [CardTab,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>{setTab(k);if(k==='quality')setByArea(true)}}>{l}</button>)}
    </div>
   </div>
   <div className="body"><div className="content">
    {note?<div className="note" role="status">{note}</div>:null}{err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
    {tab==='segments'?<SegmentsCard csrf={csrf} site={site} isAdmin={isAdmin} canRun={canRun} busy={busy} ver={ver} collectors={collectors} act={act} onExpired={onExpired}/>:null}
+   {tab==='quality'?<QualityCard site={site} byArea={byArea} onCloseArea={()=>setByArea(false)} onPickSite={onPickSite} onOpenDiscovery={onOpenDiscovery} onExpired={onExpired}/>:null}
    {tab==='rooms'?<RoomsCard site={site} onExpired={onExpired}/>:null}
    {tab==='systems'?<SystemsCard site={site} onOpenSystem={onOpenSystem} onExpired={onExpired}/>:null}
    {tab==='history'?<HistoryCard site={site} ver={ver} onExpired={onExpired}/>:null}
@@ -229,3 +231,35 @@ function HistoryCard({site,ver,onExpired}:{site:Site;ver:number;onExpired:()=>vo
 }
 
 export const useSitesCount=(onExpired:()=>void)=>{const [s]=useLoad(()=>c58.sites(),[],onExpired);return useMemo(()=>s?.total,[s])};
+
+// C58.11 (итоговый макет 25): «Качество данных» площадки — полнота, корректность, актуальность; полнота по полям,
+// заполненность сегментов обнаружения; справа — «По площадкам» (выбор строки открывает ту площадку).
+const fieldName:Record<QualityField['field'],string>={system:'Система',accountable:'Ответственный',site_segment:'Площадка и сегмент',rack:'Стойка (физические)',criticality:'Критичность системы'};
+const qColor=(v:number|null)=>v===null?'var(--text-2)':v>=90?'var(--ok)':v>=80?'#86600A':'var(--bad)';
+const fillColor=(v:number)=>v>=95?'var(--bad)':v>=80?'#86600A':'var(--ok)';
+const pc=(v:number|null)=>v===null?'—':v+' %';
+function Meter({v,color}:{v:number;color:string}){return <><span className="meter"><i style={{width:Math.max(0,Math.min(100,v))+'%',background:color}}/></span> <span className="mono">{v} %</span></>}
+function QualityCard({site,byArea,onCloseArea,onPickSite,onOpenDiscovery,onExpired}:{site:Site;byArea:boolean;onCloseArea:()=>void;onPickSite?:(id:string)=>void;onOpenDiscovery?:()=>void;onExpired:()=>void}){
+ const [q,err]=useLoad(()=>c58.siteQuality(site.site_id),[site.site_id],onExpired);
+ const [all]=useLoad(()=>c58.sitesQuality(),[],onExpired);
+ const s=q?.site;
+ const dis=s?s.discrepancies:0,dup=s?s.duplicates:0;
+ return <>
+  {err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
+  <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12}}>
+   <div className="tile"><small>Полнота</small><b style={{color:qColor(s?.completeness??null)}}>{s?pc(s.completeness):'…'}</b><div className="t2" style={{fontSize:12}}>заполнены система, ответственный, площадка</div></div>
+   <div className="tile"><small>Корректность</small><b style={{color:qColor(s?.correctness??null)}}>{s?pc(s.correctness):'…'}</b><div className="t2" style={{fontSize:12}}>{n(dis)} {plural(dis,'расхождение','расхождения','расхождений')}, {n(dup)} {plural(dup,'дубль','дубля','дублей')}</div></div>
+   <div className="tile"><small>Актуальность</small><b style={{color:qColor(s?.freshness??null)}}>{s?pc(s.freshness):'…'}</b><div className="t2" style={{fontSize:12}}>сбор не старше 24 ч</div></div></div>
+  <div className="card" style={{overflow:'hidden'}}><h3>Полнота по полям</h3><table><thead><tr><th>Поле</th><th>Заполнено</th><th style={{textAlign:'right'}}>Пусто</th></tr></thead><tbody>
+   {(s?.fields??[]).map(f=>{const v=f.total?Math.round(f.filled*100/f.total):null;return <tr key={f.field}><td>{fieldName[f.field]}</td><td>{v===null?<span className="t2">{f.field==='rack'?'нет физических хостов':f.field==='criticality'?'нет хостов в системах':'нет хостов'}</span>:<Meter v={v} color={qColor(v)}/>}</td><td className="mono" style={{textAlign:'right'}}>{n(f.total-f.filled)}</td></tr>})}
+   {s&&!s.hosts?<tr className="empty-row"><td colSpan={3}>На площадке нет хостов в реестре</td></tr>:null}</tbody></table></div>
+  <div className="card" style={{overflow:'hidden'}}><h3>Заполненность сегментов{onOpenDiscovery?<span className="r"><a onClick={onOpenDiscovery}>все адреса →</a></span>:null}</h3><table><thead><tr><th>Сегмент</th><th>Сеть</th><th>Занято адресов</th><th style={{textAlign:'right'}}>Свободно</th><th style={{textAlign:'right'}}>Адреса без хоста в реестре</th></tr></thead><tbody>
+   {(q?.segments??[]).map(g=>{const v=Math.round(g.used*100/g.capacity);return <tr key={g.network_id}><td>{g.name}</td><td className="mono">{g.cidr}</td><td><Meter v={v} color={fillColor(v)}/></td><td className="mono" style={{textAlign:'right'}}>{n(g.free)}</td><td className="mono" style={{textAlign:'right'}}>{g.unregistered?<span className="n">{n(g.unregistered)}</span>:0}</td></tr>})}
+   {q&&!q.segments.length?<tr className="empty-row"><td colSpan={5}>Сегментов обнаружения нет — «Коллекторы и сегменты»</td></tr>:null}</tbody></table></div>
+  {byArea?<div className="side-r slide" role="complementary" aria-label="По площадкам" style={{width:330}}><button className="drawer-x" aria-label="Закрыть" onClick={onCloseArea}>×</button>
+   <b style={{fontSize:14}}>По площадкам</b>
+   <table style={{fontSize:12.5}}><thead><tr><th>Площадка</th><th>Полнота</th><th>Корр.</th></tr></thead><tbody>
+    {(all?.items??[]).map(x=><tr key={x.site_id} className={'click'+(x.site_id===site.site_id?' sel':'')} aria-selected={x.site_id===site.site_id} onClick={()=>onPickSite?.(x.site_id)}><td style={{textAlign:'left'}}>{x.name}</td>
+     <td style={{color:x.completeness!==null&&x.completeness<90?qColor(x.completeness):undefined}}>{pc(x.completeness)}</td><td style={{color:x.correctness!==null&&x.correctness<90?qColor(x.correctness):undefined}}>{pc(x.correctness)}</td></tr>)}</tbody></table></div>:null}
+ </>;
+}

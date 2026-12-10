@@ -112,6 +112,8 @@ try{
  await page.getByRole('tab',{name:'Сертификаты'}).click();await expect(page.getByRole('toolbar',{name:'Сводка сертификатов'})).toContainText('сертификатов');await expect(page.getByRole('columnheader',{name:/Действует до/})).toBeVisible();await page.getByRole('tab',{name:'Устройства'}).click();
  // C51 в «Площадках»: сегмент вручную (шире /22 — ошибка в окне), обнаружение по «Сканировать» у коллектора, результат настоящего collector
  await page.getByRole('button',{name:/^Площадки/}).click();await expect(page.locator('.sites-col tbody tr').first()).toBeVisible();
+ // C58.11 (макет 25): «Качество данных» площадки — три показателя, поля, сегменты, «По площадкам»
+ await page.getByRole('tab',{name:'Качество данных'}).click();await expect(page.getByText('Полнота по полям')).toBeVisible();await expect(page.getByRole('complementary',{name:'По площадкам'})).toBeVisible();await page.getByRole('complementary',{name:'По площадкам'}).getByRole('button',{name:'Закрыть'}).click();await page.getByRole('tab',{name:'Коллекторы и сегменты'}).click();
  await page.getByRole('button',{name:'+ Сегмент вручную'}).click();let drawer=page.getByRole('dialog',{name:'Новый сегмент'});
  await drawer.getByLabel('Название сегмента').fill('Loopback');await drawer.getByLabel('Сеть',{exact:true}).fill('10.0.0.0/16');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer.getByRole('alert')).toBeVisible();
  await drawer.getByLabel('Сеть',{exact:true}).fill('127.0.0.0/30');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer).toBeHidden();
