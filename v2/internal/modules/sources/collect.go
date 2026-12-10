@@ -30,8 +30,11 @@ type CollectCredential struct {
 }
 
 func validKind(k string) bool {
-	return k == "ssh" || k == "winrm" || k == "snmp" || k == "vsphere" || k == "ovirt" || k == "proxmox" || k == "redfish" || k == "kubernetes"
+	return k == "ssh" || k == "winrm" || k == "snmp" || k == "vsphere" || k == "ovirt" || k == "proxmox" || k == "redfish" || k == "kubernetes" || CloudKind(k)
 }
+
+// CloudKind — учётка облака РФ (C58.14): собирает центр, целей сбора на коллекторе нет.
+func CloudKind(k string) bool { return k == "yandex_cloud" || k == "vk_cloud" || k == "sber_cloud" }
 
 func cleanText(s string, max int) (string, bool) {
 	s = strings.TrimSpace(s)

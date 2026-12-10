@@ -24,7 +24,12 @@
       "bmc",
       "computer",
       "namespace",
-      "image"
+      "image",
+      "folder",
+      "disk",
+      "subnet",
+      "security_group",
+      "address"
      ]
     },
     "name": {
@@ -182,7 +187,10 @@
       "ad",
       "hyperv",
       "proxmox",
-      "kubernetes"
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
      ]
     },
     "instance": {
@@ -324,7 +332,10 @@
       "ad",
       "hyperv",
       "proxmox",
-      "kubernetes"
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
      ]
     },
     "instance": {
@@ -427,7 +438,10 @@
       "ad",
       "hyperv",
       "proxmox",
-      "kubernetes"
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
      ]
     },
     "instance_name": {
@@ -449,7 +463,12 @@
       "bmc",
       "computer",
       "namespace",
-      "image"
+      "image",
+      "folder",
+      "disk",
+      "subnet",
+      "security_group",
+      "address"
      ]
     },
     "name": {
@@ -940,6 +959,419 @@
     "history"
    ],
    "additionalProperties": false
+  },
+  "PlatformSourceRow": {
+   "description": "C58.14 (макет 36): строка «Источники → Платформы» — цель коллектора, облако или каталог AD",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "kind",
+    "platform",
+    "name",
+    "site",
+    "state",
+    "error",
+    "last_collected_at",
+    "vms",
+    "instance_id"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "kind": {
+     "enum": [
+      "target",
+      "cloud",
+      "directory"
+     ]
+    },
+    "platform": {
+     "enum": [
+      "vsphere",
+      "ovirt",
+      "proxmox",
+      "redfish",
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud",
+      "ad"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "site": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "state": {
+     "enum": [
+      "ok",
+      "stale",
+      "error",
+      "pending",
+      "disabled"
+     ]
+    },
+    "error": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_collected_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "vms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "instance_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   }
+  },
+  "PlatformSourceList": {
+   "description": "C58.14: GET /api/v1/platform-sources",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "items",
+    "summary"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/PlatformSourceRow"
+     }
+    },
+    "summary": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "platforms",
+      "clouds",
+      "vms",
+      "errors"
+     ],
+     "properties": {
+      "platforms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "clouds": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "vms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "errors": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    }
+   }
+  },
+  "CloudAccount": {
+   "description": "C58.14 (макет 36): учётная запись облака РФ — подключение и «Собрано»",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "account_id",
+    "provider",
+    "name",
+    "credential_id",
+    "credential_name",
+    "credential_username",
+    "scopes",
+    "region",
+    "interval_seconds",
+    "state",
+    "collect_requested_at",
+    "last_attempt_at",
+    "last_collected_at",
+    "last_error",
+    "org",
+    "scope_names",
+    "counts",
+    "instance_id",
+    "revision"
+   ],
+   "properties": {
+    "account_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "provider": {
+     "enum": [
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "credential_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "credential_name": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "credential_username": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "scopes": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 32,
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     }
+    },
+    "region": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 32
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "interval_seconds": {
+     "type": "integer",
+     "minimum": 900,
+     "maximum": 86400
+    },
+    "state": {
+     "enum": [
+      "active",
+      "disabled"
+     ]
+    },
+    "collect_requested_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_attempt_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_collected_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_error": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "org": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "scope_names": {
+     "type": "object",
+     "maxProperties": 32,
+     "additionalProperties": {
+      "type": "string",
+      "maxLength": 256
+     }
+    },
+    "counts": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "vms": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "disks": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "networks": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "subnets": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "security_groups": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "addresses": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    },
+    "instance_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]{0,19}$"
+    }
+   }
+  },
+  "CloudAccountList": {
+   "description": "C58.14: GET /api/v1/cloud-accounts",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "items"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CloudAccount"
+     }
+    }
+   }
+  },
+  "CloudCheck": {
+   "description": "C58.14: «Проверить подключение» — POST /api/v1/cloud-accounts/check",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "ok",
+    "error",
+    "org",
+    "scopes"
+   ],
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "error": {
+     "oneOf": [
+      {
+       "type": "string",
+       "maxLength": 64
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "org": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "scopes": {
+     "type": "array",
+     "maxItems": 32,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "id",
+       "name"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "maxLength": 64
+       },
+       "name": {
+        "type": "string",
+        "maxLength": 256
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

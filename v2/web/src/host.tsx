@@ -121,7 +121,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
 }
 
 // C57: где этот хост в платформах виртуализации, BMC и каталогах (снимки от коллектора): путь и выделенные ресурсы.
-const platformName:Record<string,string>={kvm:'KVM',vsphere:'VMware',ovirt:'zVirt / oVirt',redfish:'Redfish (BMC)',ad:'Active Directory',hyperv:'Hyper-V',proxmox:'Proxmox',kubernetes:'Kubernetes'};
+const platformName:Record<string,string>={kvm:'KVM',vsphere:'VMware',ovirt:'zVirt / oVirt',redfish:'Redfish (BMC)',ad:'Active Directory',hyperv:'Hyper-V',proxmox:'Proxmox',kubernetes:'Kubernetes',yandex_cloud:'Yandex Cloud',vk_cloud:'VK Cloud',sber_cloud:'SberCloud'};
 const objKind:Record<string,string>={datacenter:'ЦОД',cluster:'кластер',host:'хост',vm:'ВМ',datastore:'хранилище',network:'сеть',pool:'пул',chassis:'шасси',bmc:'BMC',computer:'компьютер AD'};
 // №161: связь читается от этого объекта; обратная (in) — своим глаголом; после глагола — двоеточие (без падежей)
 const relName:Record<string,string>={runs_on:'работает на',member_of:'входит в',uses_storage:'хранится в',connected_to:'подключена к',located_in:'находится в',managed_by:'управляется'};

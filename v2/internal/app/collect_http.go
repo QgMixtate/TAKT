@@ -16,6 +16,7 @@ import (
 
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/pki"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/cloud/yandex"
 
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
@@ -52,6 +53,11 @@ func (s CollectSecret) valid(kind string) bool {
 		}
 		return (s.Password != "") != (s.PrivateKey != "") && s.AuthKey == "" && s.PrivKey == "" && (s.PrivateKey == "" || strings.Contains(s.PrivateKey, "PRIVATE KEY"))
 	case "winrm", "vsphere", "ovirt", "proxmox", "redfish", "kubernetes": // платформы (C57.03–04): учётка/токен только на чтение
+		return s.Password != "" && s.PrivateKey == "" && s.AuthKey == "" && s.PrivKey == ""
+	case "yandex_cloud": // C58.14: авторизованный ключ сервисного аккаунта (JSON с private_key)
+		_, _, e := yandex.ParseKey([]byte(s.PrivateKey))
+		return e == nil && s.Password == "" && s.Passphrase == "" && s.AuthKey == "" && s.PrivKey == ""
+	case "vk_cloud", "sber_cloud": // C58.14: пароль пользователя с правами только на чтение
 		return s.Password != "" && s.PrivateKey == "" && s.AuthKey == "" && s.PrivKey == ""
 	case "snmp":
 		auth := s.AuthProtocol == "SHA" || s.AuthProtocol == "SHA256" || s.AuthProtocol == "SHA512"

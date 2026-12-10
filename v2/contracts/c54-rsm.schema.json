@@ -3838,7 +3838,10 @@
       "ad",
       "hyperv",
       "proxmox",
-      "kubernetes"
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
      ]
     },
     "instance_name": {
@@ -3929,7 +3932,10 @@
       "ad",
       "hyperv",
       "proxmox",
-      "kubernetes"
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
      ]
     },
     "instance_name": {
@@ -4011,7 +4017,10 @@
       "ad",
       "hyperv",
       "proxmox",
-      "kubernetes"
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
      ]
     },
     "hosts": {

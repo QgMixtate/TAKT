@@ -771,7 +771,10 @@
       "ovirt",
       "proxmox",
       "redfish",
-      "kubernetes"
+      "kubernetes",
+      "yandex_cloud",
+      "vk_cloud",
+      "sber_cloud"
      ]
     },
     "username": {

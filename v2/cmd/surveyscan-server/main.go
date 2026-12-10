@@ -217,6 +217,7 @@ func run(args []string) error {
 		registry.OnWebhooksEnabled(func() { go registry.WebhookMaintain(ctx, func(m string) { fmt.Println(m) }) })
 		go registry.WatchIntegrations(ctx) // уведомления, включённые в Web через api-процесс, подхватываются здесь
 		go registry.DirectoryMaintain(ctx, func(m string) { fmt.Println(m) })
+		go registry.CloudMaintain(ctx, func(m string) { fmt.Println(m) })        // C58.14: облака РФ собирает центр
 		go registry.DiscoveryMaintain(ctx, func(m string) { fmt.Println(m) })    // C51: расписание обследований
 		go registry.SLAMaintain(ctx, func(m string) { fmt.Println(m) })          // W3 C50.01: предупреждения и нарушения SLA
 		go registry.RSMStateMaintain(ctx, func(m string) { fmt.Println(m) })     // C54.03: светофор РСМ раз в 5 мин

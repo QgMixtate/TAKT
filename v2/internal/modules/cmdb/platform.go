@@ -60,8 +60,9 @@ type PlatformSnapshotResult struct {
 }
 
 var (
-	platformKinds     = map[string]bool{"kvm": true, "vsphere": true, "ovirt": true, "redfish": true, "ad": true, "hyperv": true, "proxmox": true, "kubernetes": true}
-	platformObjKinds  = map[string]bool{"datacenter": true, "cluster": true, "host": true, "vm": true, "datastore": true, "network": true, "pool": true, "chassis": true, "bmc": true, "computer": true, "namespace": true, "image": true}
+	platformKinds    = map[string]bool{"kvm": true, "vsphere": true, "ovirt": true, "redfish": true, "ad": true, "hyperv": true, "proxmox": true, "kubernetes": true, "yandex_cloud": true, "vk_cloud": true, "sber_cloud": true}
+	platformObjKinds = map[string]bool{"datacenter": true, "cluster": true, "host": true, "vm": true, "datastore": true, "network": true, "pool": true, "chassis": true, "bmc": true, "computer": true, "namespace": true, "image": true,
+		"folder": true, "disk": true, "subnet": true, "security_group": true, "address": true}
 	platformRelations = map[string]bool{"runs_on": true, "member_of": true, "uses_storage": true, "connected_to": true, "located_in": true, "managed_by": true}
 	attrName          = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
 )
@@ -434,4 +435,32 @@ WHERE r.tenant_id=$1 AND r.instance_id=$2 AND (r.from_ref=$3 OR r.to_ref=$3) ORD
 		}
 	}
 	return items, nil
+}
+
+// PlatformTargets — экземпляры платформ по цели сбора или учётной записи облака (target_id → экземпляр) для списка
+// «Источники → Платформы» (C58.14).
+func (Store) PlatformTargets(ctx context.Context, tx pgx.Tx, tenant string) (map[string]PlatformInstanceRef, error) {
+	rows, e := tx.Query(ctx, `SELECT p.target_id::text,p.instance_id::text,p.platform,p.name,p.last_snapshot_at,
+ (SELECT count(*) FROM cmdb.platform_objects o WHERE o.tenant_id=p.tenant_id AND o.instance_id=p.instance_id AND o.removed_at IS NULL AND o.kind='vm')::int
+FROM cmdb.platform_instances p WHERE p.tenant_id=$1 AND p.target_id IS NOT NULL`, tenant)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string]PlatformInstanceRef{}
+	for rows.Next() {
+		var target string
+		var r PlatformInstanceRef
+		if e = rows.Scan(&target, &r.ID, &r.Platform, &r.Name, &r.LastSnapshotAt, &r.VMs); e != nil {
+			return nil, e
+		}
+		out[target] = r
+	}
+	return out, rows.Err()
+}
+
+type PlatformInstanceRef struct {
+	ID, Platform, Name string
+	LastSnapshotAt     *time.Time
+	VMs                int
 }

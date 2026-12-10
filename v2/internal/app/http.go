@@ -91,6 +91,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 		for route, d := range registry[0].discoveryHandlers() {
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
+		for route, d := range registry[0].cloudHandlers() { // C58.14
+			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
+		}
 		for route, d := range registry[0].segmentHandlers() { // C58.02
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}

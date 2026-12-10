@@ -15,7 +15,8 @@ import (
 // снимка становится системой с меткой «платформа · <вид>»; состав и сверка («не обследованы», «удалены») — из снимка;
 // размещение хостов на гипервизорах и риски размещения.
 
-var platformTitles = map[string]string{"kvm": "KVM", "vsphere": "vSphere", "ovirt": "zVirt / oVirt", "hyperv": "Hyper-V", "proxmox": "Proxmox", "ad": "Active Directory", "kubernetes": "Kubernetes"}
+var platformTitles = map[string]string{"kvm": "KVM", "vsphere": "vSphere", "ovirt": "zVirt / oVirt", "hyperv": "Hyper-V", "proxmox": "Proxmox", "ad": "Active Directory", "kubernetes": "Kubernetes",
+	"yandex_cloud": "Yandex Cloud", "vk_cloud": "VK Cloud", "sber_cloud": "SberCloud"}
 
 func platformSystemName(platform, name string) string {
 	if platform == "ad" {
@@ -23,6 +24,9 @@ func platformSystemName(platform, name string) string {
 	}
 	if platform == "kubernetes" { // C58.13 (макет 37): система — сам кластер, вид — меткой и плашкой версии
 		return name
+	}
+	if platform == "yandex_cloud" || platform == "vk_cloud" || platform == "sber_cloud" { // C58.14 (макет 36): «Yandex Cloud · prod»
+		return platformTitles[platform] + " · " + name
 	}
 	return "Виртуализация · " + platformTitles[platform] + " " + name
 }
