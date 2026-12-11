@@ -63,6 +63,7 @@ type HostOverview struct {
 	TicketsTotal  int                `json:"tickets_total"`
 	Labels        []cmdb.LabelRef    `json:"labels"` // C57.04
 	Placement     HostPlacementInfo  `json:"placement"`
+	Digest        HostDigest         `json:"digest"` // итоговый макет 08
 }
 
 // HostPlacementInfo — роль хоста в виртуализации (C57.04): ВМ — на каком гипервизоре; гипервизор — его ВМ и риски
@@ -195,6 +196,9 @@ JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_
 		return out, e
 	}
 	out.Placement.Systems = ps[uid]
+	if out.Digest, e = hostDigest(ctx, tx, id.TenantID, uid); e != nil {
+		return out, e
+	}
 	if out.Placement.Systems == nil {
 		out.Placement.Systems = []cmdb.PlatformRef{}
 	}

@@ -344,9 +344,14 @@ func TestC54RSMHTTP(t *testing.T) {
 		} `json:"sections"`
 		Bindings []json.RawMessage `json:"bindings"`
 		Software int               `json:"software_count"`
+		Digest   struct {
+			Top []struct {
+				Name string `json:"name"`
+			} `json:"software_top"`
+		} `json:"digest"` // итоговый макет 08
 	}
 	_ = json.Unmarshal(get("/api/v1/assets/"+h2+"/overview", "HostOverview"), &ho)
-	if ho.Name != "crm-db-01" || len(ho.Sections) != 12 || ho.Sections[0].Name != "identity" || ho.Sections[0].Status == "unknown" || len(ho.Bindings) != 1 || ho.Software < 1 {
+	if ho.Name != "crm-db-01" || len(ho.Sections) != 12 || ho.Sections[0].Name != "identity" || ho.Sections[0].Status == "unknown" || len(ho.Bindings) != 1 || ho.Software < 1 || len(ho.Digest.Top) == 0 {
 		t.Fatalf("host overview: %+v", ho)
 	}
 	// C53.07: сводка источника для «Что / сколько» — portable видит свои хосты, целей сбора нет

@@ -3016,6 +3016,162 @@
     },
     "placement": {
      "$ref": "#/$defs/HostPlacementInfo"
+    },
+    "digest": {
+     "type": "object",
+     "properties": {
+      "software_top": {
+       "type": "array",
+       "maxItems": 6,
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "version": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "version"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "users": {
+       "type": "object",
+       "properties": {
+        "admins": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "rdp": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "users": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "local": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "last_logon": {
+         "oneOf": [
+          {
+           "type": "object",
+           "properties": {
+            "name": {
+             "type": "string"
+            },
+            "at": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "name",
+            "at"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "admins",
+        "rdp",
+        "users",
+        "local",
+        "last_logon"
+       ],
+       "additionalProperties": false
+      },
+      "interfaces": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "addresses": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "mac": {
+          "type": "string"
+         },
+         "gateways": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "dns": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "name",
+         "addresses",
+         "mac",
+         "gateways",
+         "dns"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "open_ports": {
+       "type": "array",
+       "maxItems": 30,
+       "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+       }
+      },
+      "cpus": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "memory_mb": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "rack": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "software_top",
+      "users",
+      "interfaces",
+      "open_ports",
+      "cpus",
+      "memory_mb",
+      "rack"
+     ],
+     "additionalProperties": false,
+     "description": "Итоговый макет 08: сводка обзора хоста из профиля 1.2"
     }
    },
    "required": [
@@ -3036,7 +3192,8 @@
     "tickets_open",
     "tickets_total",
     "labels",
-    "placement"
+    "placement",
+    "digest"
    ],
    "additionalProperties": false
   },
