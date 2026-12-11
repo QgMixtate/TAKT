@@ -31,7 +31,7 @@ type Column='owner'|'hosts'|'fresh'|'problems';
 const columnNames:Record<Column,string>={owner:'Владелец',hosts:'Хостов',fresh:'Актуальность',problems:'Проблемы'};
 function savedColumns():Column[]{try{const v=JSON.parse(localStorage.getItem('takt.systems.columns')??'null');if(Array.isArray(v))return v.filter((c:string)=>c in columnNames)}catch{/* недоступно */}return ['owner','hosts','fresh','problems']}
 
-export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onOpenAsset,onUnassigned,onProposals,onExpired}:{overview:RSMOverview|null;actions?:React.ReactNode;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string)=>void;onOpenAsset:(uid:string)=>void;onUnassigned:()=>void;onProposals:()=>void;onExpired:()=>void}){
+export function SystemsScreen({csrf,canWrite,overview,actions,onOpenSystem,onOpenComponent,onOpenAsset,onUnassigned,onProposals,onExpired}:{csrf?:string;canWrite?:boolean;overview:RSMOverview|null;actions?:React.ReactNode;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string)=>void;onOpenAsset:(uid:string)=>void;onUnassigned:()=>void;onProposals:()=>void;onExpired:()=>void}){
  // итоговый макет 03: «Системы N», вкладки-счётчики, «Представление» + поиск, чипы фильтров, сортировка колонок,
  // группы по направлениям; состав выбранной системы — панелью справа поверх списка.
  const [preset,setPreset]=useState<Preset>('all'),[f,setF]=useState<Filters>(empty),[group,setGroup]=useState<'direction'|'criticality'|'label'|'none'>('direction');
@@ -45,14 +45,15 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
  const hostsOf=(s:RSMSystemState)=>s.platform?(s.platform.platform==='ad'?s.platform.computers:s.platform.hosts):s.state.hosts;
  const freshOf=(s:RSMSystemState)=>s.state.hosts?s.state.fresh/s.state.hosts:-1;
  const critRank:Record<string,number>={critical:0,high:1,medium:2,low:3,unknown:4};
- const groups=useMemo(()=>{let items=[...(page?.items??[])];
+ const [vmTab,setVmTab]=useState(false);const vmOut=(page?.items??[]).reduce((a,x)=>a+(x.platform&&x.platform.platform!=='ad'?x.platform.unmatched:0),0);
+ const groups=useMemo(()=>{let items=(page?.items??[]).filter(x=>!vmTab||(x.platform&&x.platform.platform!=='ad'&&x.platform.unmatched>0));
   if(sort){const key=(s:RSMSystemState):string|number=>sort==='name'?s.name:sort==='crit'?critRank[s.criticality]??9:sort==='owner'?(s.business_owner??'￿'):sort==='hosts'?hostsOf(s):freshOf(s);
    items.sort((x,y)=>{const a=key(x),b=key(y);const r=typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),'ru');return desc?-r:r})}
-  if(group==='none')return [['',items] as [string,RSMSystemState[]]];const m=new Map<string,RSMSystemState[]>();for(const s of items){const k=group==='direction'?dirName(s.direction_uid):group==='label'?(s.labels[0]?.name??'Без меток'):critLabel[s.criticality]??s.criticality;m.set(k,[...(m.get(k)??[]),s])}return [...m.entries()].sort((a,b)=>a[0]==='Без направления'?1:b[0]==='Без направления'?-1:a[0].localeCompare(b[0],'ru'))},[page,group,overview,sort,desc]);
+  if(group==='none')return [['',items] as [string,RSMSystemState[]]];const m=new Map<string,RSMSystemState[]>();for(const s of items){const k=group==='direction'?dirName(s.direction_uid):group==='label'?(s.labels[0]?.name??'Без меток'):critLabel[s.criticality]??s.criticality;m.set(k,[...(m.get(k)??[]),s])}return [...m.entries()].sort((a,b)=>a[0]==='Без направления'?1:b[0]==='Без направления'?-1:a[0].localeCompare(b[0],'ru'))},[page,group,overview,sort,desc,vmTab]);
  const [closed,setClosed]=useState<Record<string,boolean>>({});
  const labels=useLabels();
  const set=(next:Filters)=>{setF(next);setOffset(0);setSelected(null);setPreset('all')};
- const pick=(p:Preset)=>{setPreset(p);setF(presets[p][1]);setOffset(0);setSelected(null)};
+ const pick=(p:Preset)=>{setVmTab(false);setPreset(p);setF(presets[p][1]);setOffset(0);setSelected(null)};
  const onSort=(k:string)=>{if(sort===k)setDesc(!desc);else{setSort(k);setDesc(k==='hosts')}};
  const c=overview?.counters;
  const tabs:[Preset,number|undefined,string][]=[['all',undefined,'Все'],['problems',c?.with_problems,'С проблемами'],['critical',c?.critical,'Критичные'],['no_owner',c?.without_owner,'Без владельца']];
@@ -67,7 +68,7 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
  const cols=2+columns.length;
  return <div className="mk sys-screen">
   <div className="ttl" style={{display:'flex',alignItems:'center',gap:12}}><h1>Системы <small>{c?fmt(c.systems):''}</small></h1><span style={{flex:1}}/>{overview?.proposals?<button className="a" onClick={onProposals}>{fmt(overview.proposals)} {plural(overview.proposals,'предложение','предложения','предложений')} правил →</button>:null}{actions}</div>
-  <div className="kpis" role="toolbar" aria-label="Сводка систем">{tabs.map(([k,v,label])=><button key={k} className={'kpi'+(preset===k?' on':'')} aria-pressed={preset===k} onClick={()=>pick(k)}>{v!==undefined?<b>{fmt(v)}</b>:null}{label}</button>)}</div>
+  <div className="kpis" role="toolbar" aria-label="Сводка систем">{tabs.map(([k,v,label])=><button key={k} className={'kpi'+(preset===k&&!vmTab?' on':'')} aria-pressed={preset===k&&!vmTab} onClick={()=>pick(k)}>{v!==undefined?<b>{fmt(v)}</b>:null}{label}</button>)}{vmOut||vmTab?<button className={'kpi m'+(vmTab?' on':'')} aria-pressed={vmTab} onClick={()=>{pick('all');setVmTab(true)}}><b>{fmt(vmOut)}</b>ВМ не в учёте</button>:null}</div>
   <div className="body"><div className="content">
    <div className="toolbar">
     <Drop aria="Представление" label={'Представление: '+(preset==='all'?'Все':presets[preset][0])} value={preset} options={(Object.keys(presets) as Preset[]).map(p=>[p,presets[p][0]] as [Preset,string])} onChange={pick}/>
@@ -105,7 +106,7 @@ export function SystemsScreen({overview,actions,onOpenSystem,onOpenComponent,onO
    </div>
    <div className="muted" style={{fontSize:13}}>{page&&page.items.length<(c?.systems??0)?<>Показаны {fmt(page.items.length)} из {fmt(c?.systems??0)} · </>:null}Хостов вне систем: {fmt(overview?.unassigned??0)} — <button className="a" onClick={onUnassigned}>разобрать</button>{page?.next_offset!=null?<> · <button className="a" onClick={()=>setOffset(page.next_offset!)}>следующие 500</button></>:null}{offset>0?<> · <button className="a" onClick={()=>setOffset(Math.max(0,offset-500))}>предыдущие</button></>:null}</div>
   </div></div>
-  {selected?<div className="side-overlay" role="dialog" aria-label="Состав системы"><button className="side-close" aria-label="Закрыть" onClick={()=>setSelected(null)}>×</button>{page?.items.find(x=>x.service_uid===selected)?.platform?<PlatformPanel key={selected} system={page.items.find(x=>x.service_uid===selected)!} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<CompositionPanel key={selected+(overview?.state?.computed_at??'')} uid={selected} onOpenSystem={onOpenSystem} onOpenComponent={onOpenComponent} onOpenAsset={onOpenAsset} onExpired={onExpired}/>}</div>:null}
+  {selected?<div className="side-overlay" role="dialog" aria-label="Состав системы"><button className="side-close" aria-label="Закрыть" onClick={()=>setSelected(null)}>×</button>{page?.items.find(x=>x.service_uid===selected)?.platform?<PlatformPanel key={selected} csrf={csrf} canWrite={canWrite} system={page.items.find(x=>x.service_uid===selected)!} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<CompositionPanel key={selected+(overview?.state?.computed_at??'')} uid={selected} onOpenSystem={onOpenSystem} onOpenComponent={onOpenComponent} onOpenAsset={onOpenAsset} onExpired={onExpired}/>}</div>:null}
  </div>;
 }
 

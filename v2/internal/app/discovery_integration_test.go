@@ -736,6 +736,20 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 		t.Fatalf("unmatched hosts and vms %s", unmatched)
 	}
 	call("view51", "GET", "/api/v1/platforms/"+ip.Items[0].ID+"/objects?kind=bogus", "", 422)
+	// итоговый макет 04: состав платформы (гипервизор с ВМ и «не в учёте») и «Взять в учёт» ВМ без адреса в сегментах
+	comp := call("view51", "GET", "/api/v1/platforms/"+ip.Items[0].ID+"/composition", "", 200)
+	valid57("PlatformComposition", comp)
+	if !strings.Contains(string(comp), `"name":"kvm01","asset_uid":null,"maintenance":false,"vms":1,"unmatched":1`) || !strings.Contains(string(comp), `{"ref":"vm-web","name":"web","ip":"","host":"kvm01"}`) || !strings.Contains(string(comp), `"unmatched_total":2`) {
+		t.Fatalf("platform composition %s", comp)
+	}
+	call("view51", "GET", "/api/v1/platforms/"+identifier.New()+"/composition", "", 404)
+	call("view51", "POST", "/api/v1/platforms/"+ip.Items[0].ID+"/take", `{"refs":["vm-web"]}`, 403)
+	call("admin", "POST", "/api/v1/platforms/"+ip.Items[0].ID+"/take", `{}`, 422)
+	taken := call("admin", "POST", "/api/v1/platforms/"+ip.Items[0].ID+"/take", `{"refs":["vm-web"]}`, 200)
+	valid57("PlatformTakeResult", taken)
+	if !strings.Contains(string(taken), `"code":"NO_SEGMENT"`) || !strings.Contains(string(taken), `"done":0`) {
+		t.Fatalf("vm without a segment address %s", taken)
+	}
 	// C57.03: цель vSphere — учётка vsphere (только пароль), порт 443, без источника-агента (grant не выдаётся);
 	// сертификат запоминается при первом подключении, смена — 409; первый успешный отчёт — цель активна
 	var vcred sources.CollectCredential

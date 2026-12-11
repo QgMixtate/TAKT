@@ -1372,6 +1372,232 @@
      }
     }
    }
+  },
+  "PlatformHostRow": {
+   "type": "object",
+   "properties": {
+    "ref": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "maintenance": {
+     "type": "boolean"
+    },
+    "vms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unmatched": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "ref",
+    "name",
+    "asset_uid",
+    "maintenance",
+    "vms",
+    "unmatched"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformCluster": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "datacenter": {
+     "type": "string"
+    },
+    "vms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "hosts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/PlatformHostRow"
+     }
+    }
+   },
+   "required": [
+    "name",
+    "datacenter",
+    "vms",
+    "hosts"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformVMRef": {
+   "type": "object",
+   "properties": {
+    "ref": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "ip": {
+     "type": "string"
+    },
+    "host": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ref",
+    "name",
+    "ip",
+    "host"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformSystemCount": {
+   "type": "object",
+   "properties": {
+    "service_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string"
+    },
+    "vms": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "service_uid",
+    "name",
+    "vms"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformComposition": {
+   "type": "object",
+   "description": "Итоговый макет 04: состав платформы для панели «Системы» (GET /api/v1/platforms/{instance_id}/composition)",
+   "properties": {
+    "instance_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "product": {
+     "type": "string"
+    },
+    "clusters": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/PlatformCluster"
+     }
+    },
+    "unmatched": {
+     "type": "array",
+     "maxItems": 50,
+     "items": {
+      "$ref": "#/$defs/PlatformVMRef"
+     }
+    },
+    "unmatched_total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "by_system": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/PlatformSystemCount"
+     }
+    }
+   },
+   "required": [
+    "instance_id",
+    "product",
+    "clusters",
+    "unmatched",
+    "unmatched_total",
+    "by_system"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformTakeOutcome": {
+   "type": "object",
+   "properties": {
+    "ref": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "ip": {
+     "type": "string"
+    },
+    "result": {
+     "enum": [
+      "done",
+      "skipped",
+      "failed"
+     ]
+    },
+    "code": {
+     "type": "string"
+    },
+    "asset_uid": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "ref",
+    "name",
+    "ip",
+    "result",
+    "code",
+    "asset_uid"
+   ],
+   "additionalProperties": false
+  },
+  "PlatformTakeResult": {
+   "type": "object",
+   "description": "Итоговый макет 04: «Взять в учёт» ВМ платформы (POST /api/v1/platforms/{instance_id}/take, тело {refs:[…]} или {all:true})",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/PlatformTakeOutcome"
+     }
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "done"
+   ],
+   "additionalProperties": false
   }
  }
 }

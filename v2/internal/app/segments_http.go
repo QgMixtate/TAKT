@@ -422,6 +422,23 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 				return r.takeDevices(ctx, tx, id, b.Items, b.Component)
 			})
 		})},
+		// итоговый макет 04: «Взять в учёт» ВМ платформы — по адресу ВМ в заведённом сегменте (как узел обнаружения)
+		"POST /api/v1/platforms/{instance_id}/take": {"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			var body struct {
+				Refs []string `json:"refs"`
+				All  bool     `json:"all"`
+			}
+			if !readOperationBody(w, req, &body) {
+				return
+			}
+			if len(body.Refs) > 500 || (len(body.Refs) == 0) == !body.All {
+				access.APIError(w, 422, "INVALID_INPUT")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "assets:write", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				return r.takePlatformVMs(ctx, tx, id, req.PathValue("instance_id"), body.Refs, body.All)
+			})
+		})},
 		"POST /api/v1/discovery/devices/bind": {"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			r.deviceAction(w, req, "assets:write", "discovery.devices_bound", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
 				if b.Component == "" {

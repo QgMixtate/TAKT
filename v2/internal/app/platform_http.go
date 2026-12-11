@@ -138,6 +138,24 @@ func (r *Registry) platformHandlers(h map[string]rsmRoute) {
 		}
 		registryJSON(w, map[string]any{"items": items, "total": total})
 	})
+	// итоговый макет 04: состав платформы для панели «Системы» — кластеры → гипервизоры, ВМ не в учёте, ВМ по системам
+	h["GET /api/v1/platforms/{instance_id}/composition"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		tx, e := r.readTx(ctx, id)
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		defer tx.Rollback(ctx)
+		out, e := r.CMDB.PlatformComposition(ctx, tx, id.TenantID, req.PathValue("instance_id"))
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		registryJSON(w, out)
+	})
 	// C58.13 (макет 37): карточка кластера Kubernetes — пространства имён, узлы, образы, история
 	h["GET /api/v1/platforms/{instance_id}/kubernetes"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		if _, ok := queryOnly(w, req); !ok {

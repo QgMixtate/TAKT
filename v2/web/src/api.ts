@@ -113,6 +113,10 @@ export type HypervisorVM={name:string;state:string;vcpu:number|null;memory_mb:nu
 export type PlacementRisk={component_id:string;component_name:string;service_uid:string;system_name:string;hosts_here:number;hosts_total:number};
 export type PlatformRef={service_uid:string;name:string;platform:string};
 export type HostPlacementInfo={vm:HostPlacement|null;vms:HypervisorVM[];vms_total:number;risks:PlacementRisk[];systems:PlatformRef[]};
+// итоговый макет 04: состав платформы и «Взять в учёт» ВМ
+export type PlatformHostRow={ref:string;name:string;asset_uid:string|null;maintenance:boolean;vms:number;unmatched:number};
+export type PlatformComposition={instance_id:string;product:string;clusters:{name:string;datacenter:string;vms:number;hosts:PlatformHostRow[]}[];unmatched:{ref:string;name:string;ip:string;host:string}[];unmatched_total:number;by_system:{service_uid:string;name:string;vms:number}[]};
+export type PlatformTakeResult={items:{ref:string;name:string;ip:string;result:'done'|'skipped'|'failed';code:string;asset_uid:string|null}[];done:number};
 export type PlatformInstance={instance_id:string;platform:PlatformKind;instance:string;name:string;last_snapshot_at:string|null;last_complete_at:string|null;objects:Record<string,number>;matched:number;unmatched:number;removed:number;errors:string[]};
 export type MetricRange='1h'|'24h'|'7d'|'30d'|'13mo';
 export type MetricSeries={metric:'cpu_pct'|'memory_pct'|'disk_used_pct'|'net_in_bps'|'net_out_bps'|'uptime_seconds';stat:'min'|'avg'|'max'|'value';label:string;points:[number,number|null][]};
@@ -341,6 +345,8 @@ export const api={
  assetPlatform:(uid:string)=>call<AssetPlatform>('/api/v1/assets/'+encodeURIComponent(uid)+'/platform','AssetPlatform'),
  kubernetes:(instance:string)=>call<K8sView>('/api/v1/platforms/'+encodeURIComponent(instance)+'/kubernetes','KubernetesView'),
  platforms:()=>call<{items:PlatformInstance[]}>('/api/v1/platforms','PlatformInstancePage'),
+ platformComposition:(id:string)=>call<PlatformComposition>('/api/v1/platforms/'+encodeURIComponent(id)+'/composition','PlatformComposition'),
+ platformTake:(csrf:string,id:string,body:{refs?:string[];all?:boolean})=>call<PlatformTakeResult>('/api/v1/platforms/'+encodeURIComponent(id)+'/take','PlatformTakeResult',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  platformObjects:(id:string,f:{kind?:string;q?:string;unmatched?:boolean;removed?:boolean;offset?:number})=>call<{items:PlatformObjectView[];total:number}>('/api/v1/platforms/'+encodeURIComponent(id)+'/objects?limit=200'+(f.kind?'&kind='+f.kind:'')+(f.q?'&q='+encodeURIComponent(f.q):'')+(f.unmatched?'&unmatched=true':'')+(f.removed?'&removed=true':'')+(f.offset?'&offset='+f.offset:''),'PlatformObjectPage'),
  rsmComposition:(uid:string,q:string,env:string,problems:boolean)=>{const p=new URLSearchParams();if(q)p.set('q',q);if(env)p.set('env',env);if(problems)p.set('problems','true');const s=p.toString();return call<RSMComposition>('/api/v1/rsm/systems/'+encodeURIComponent(uid)+'/composition'+(s?'?'+s:''),'RSMComposition')},
  rsmSystem:(uid:string)=>call<RSMSystemDetail>('/api/v1/rsm/systems/'+encodeURIComponent(uid),'RSMSystemDetail'),
