@@ -1317,3 +1317,11 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 /* «Состояние»: дерево длинное — правая панель закреплена у окна (макет 01 — от верхней полосы, 02 — под шапкой) */
 .mk.state .side-r.slide{position:fixed;top:48px;right:0;bottom:0;z-index:30}
 .mk.state .side-r.slide.rk-side{top:136px}
+/* итоговый макет 03 «Системы» */
+.mk.sys-screen{margin:-20px -24px -16px}
+.mk.sys-screen .kpis{gap:30px}
+.mk.sys-screen .card{overflow:visible}
+.mk.sys-screen .systems-table td{max-width:none}
+.mk.sys-screen .systems-table .row-title{font-weight:600;font-size:13.5px}
+.mk.comp-tools{min-height:0;background:none;flex-direction:row;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line-2);flex-wrap:wrap}
+@media(max-width:700px){.mk.sys-screen{margin:-14px -16px -16px}}
