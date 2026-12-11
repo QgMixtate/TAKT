@@ -226,11 +226,11 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await page.getByLabel('Логин').fill(config.username);await page.getByLabel('Пароль',{exact:true}).fill(config.password);await page.getByRole('button',{name:'Войти',exact:true}).click();await expect(page.locator('.asset-link').first()).toBeVisible();
  // №159: «Вход в ТАКТ» — администратор выдаёт локальную учётку (разовый пароль показан один раз), сотрудник входит им и задаёт свой
  {page.once('dialog',d=>d.accept());await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Оргструктура/}).click();
-  await page.getByLabel('Имя',{exact:true}).fill('Ершова Анна');await page.getByLabel('Контакт',{exact:true}).fill('ershova@example.test');await page.getByRole('button',{name:'Добавить',exact:true}).click();
+  await page.getByRole('button',{name:'+ Добавить'}).click();await page.getByLabel('Имя',{exact:true}).fill('Ершова Анна');await page.getByLabel('Контакт',{exact:true}).fill('ershova@example.test');await page.getByRole('button',{name:'Добавить',exact:true}).click();
   await page.getByRole('button',{name:'Ершова Анна',exact:true}).click();
   await page.getByRole('button',{name:'Разрешить вход в ТАКТ…'}).click();await page.getByLabel('Логин входа').fill('a.ershova');await page.getByLabel('Роль',{exact:true}).selectOption('viewer');
   await page.getByRole('button',{name:'Создать и показать разовый пароль'}).click();const otp=(await page.locator('.otp').textContent()??'').trim();if(!/^[A-Za-z2-9]{4}(-[A-Za-z2-9]{4}){3}$/.test(otp))throw new Error('one-time password not shown');
-  await expect(page.getByText('разовый · ждёт смены при первом входе')).toBeVisible();await page.getByRole('button',{name:'Скрыть'}).click();await expect(page.locator('.otp')).toHaveCount(0);
+  await expect(page.getByText('разовый · ждёт смены при первом входе')).toBeVisible();await page.getByRole('dialog',{name:/Разрешить вход в ТАКТ/}).getByRole('button',{name:'Закрыть',exact:true}).click();await expect(page.locator('.otp')).toHaveCount(0);
   await page.getByRole('button',{name:'Выйти',exact:true}).click();await expect(page.getByRole('heading',{name:'Вход',exact:true})).toBeVisible();
   await page.getByLabel('Логин').fill('a.ershova');await page.getByLabel('Пароль',{exact:true}).fill(otp);await page.getByRole('button',{name:'Войти',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Смена разового пароля'})).toBeVisible();await page.getByLabel('Новый пароль (не короче 16 символов)').fill('пароль сотрудника стенда 2026');await page.getByLabel('Повторите пароль').fill('пароль сотрудника стенда 2026');
