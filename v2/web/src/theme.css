@@ -1426,3 +1426,44 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk.cmp .cmp-date input{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}.mk .cmp-now{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:#fff}
 .mk .cmp-table tr td:first-child{box-shadow:inset 3px 0 0 var(--line)}.mk .cmp-table tr.k-added td:first-child{box-shadow:inset 3px 0 0 var(--ok)}.mk .cmp-table tr.k-changed td:first-child{box-shadow:inset 3px 0 0 var(--warn)}.mk .cmp-table tr.k-removed td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
 .mk .cmp-k.added{color:var(--ok)}.mk .cmp-k.changed{color:#86600A}.mk .cmp-k.removed{color:var(--bad)}
+
+/* Итоговые макеты 26–27: инвентаризация склада, наклейка с QR, экран сканирования с телефона */
+.mk .inv-run{position:relative}
+.mk.inv-run .kpis{border-bottom:1px solid var(--line,#e3e6ec);margin:0 0 12px}.mk .kpi.on{box-shadow:inset 0 -3px 0 #d6247a}
+.mk .kpi.m b{color:#c0392b}.mk .kpi.w b{color:#b7791f}
+.mk .sel-bar{display:flex;gap:10px;align-items:center;padding:8px 12px;margin:0 0 10px;border-radius:8px;background:var(--panel-2,#eef2ff)}
+.inv-manual{margin-top:12px}.inv-manual summary{cursor:pointer;color:var(--muted,#667)}
+.label-preview{display:flex;gap:14px;align-items:center;border:1px dashed #b8bec8;border-radius:6px;padding:10px;background:#fff;color:#111;width:fit-content;font-size:12.5px;line-height:1.5}
+.print-labels{display:none}
+@media print{
+ body>*:not(.print-labels){display:none!important}
+ .print-labels{display:block}
+ .label-58{width:58mm;height:40mm;display:flex;gap:3mm;align-items:center;padding:2mm;box-sizing:border-box;page-break-after:always;font:9pt sans-serif;color:#000}
+ .label-58 svg{width:24mm;height:24mm}
+ @page{size:58mm 40mm;margin:0}
+}
+.scan-page{min-height:100vh;background:#fff;display:flex;flex-direction:column;color:#111;font:15px system-ui,sans-serif;max-width:520px;margin:0 auto}
+.scan-page header{display:flex;flex-direction:column;gap:2px;position:relative;background:#141a24;color:#fff;padding:14px 48px 14px 16px}
+.scan-page header span{color:#aab3c2;font-size:13px}
+.scan-page header button{position:absolute;right:10px;top:10px;background:none;border:0;color:#fff;font-size:24px}
+.scan-page main{padding:14px 16px;display:flex;flex-direction:column;gap:12px;flex:1}
+.scan-cam{position:relative;height:270px;border-radius:12px;background:linear-gradient(135deg,#2a303b,#161b24);overflow:hidden;display:flex;align-items:center;justify-content:center;color:#aab3c2;text-align:center;padding:0 16px}
+.scan-cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.scan-cam i{position:absolute;width:150px;height:150px;border:3px solid #fff;border-radius:12px;left:50%;top:50%;transform:translate(-50%,-55%)}
+.scan-cam span{position:absolute;bottom:10px;left:0;right:0;color:#fff;font-size:13px}
+.scan-counts{display:flex;justify-content:space-between;font-size:13px;color:#333}
+.scan-counts b{display:block;font-size:17px;color:#111}.scan-counts b.r{color:#c0392b}.scan-counts b.y{color:#b7791f}
+.scan-list{list-style:none;margin:0;padding:0}
+.scan-list li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #e6e8ec}
+.scan-list li i{width:9px;height:9px;border-radius:50%;background:#2f9e44}.scan-list li i.y{background:#d69e2e}
+.scan-list small{display:block;color:#888}
+.scan-manual{display:flex;gap:8px}.scan-manual input{flex:1;padding:10px;border:1px solid #ccd;border-radius:8px;font-size:15px}
+.scan-manual button,.scan-btns button{padding:10px 14px;border-radius:8px;border:1px solid #ccd;background:#fff;font-size:15px}
+.scan-btns{display:flex;flex-direction:column;gap:8px}.scan-btns button.p{background:#d6177a;color:#fff;border-color:#d6177a;font-weight:600}.scan-btns{margin-top:auto}.scan-btns .scan-link{border:0;color:#556;font-size:14px}
+.scan-kv{display:grid;grid-template-columns:auto 1fr;border:1px solid #e3e6ec;border-radius:8px;margin:0}.scan-kv dt,.scan-kv dd{padding:9px 12px;border-bottom:1px solid #eef0f3;margin:0}.scan-kv dd{text-align:right;color:#556}
+.scan-unknown,.scan-err{background:#fff4e5;border-radius:8px;padding:10px 12px;margin:0}
+.inv-actions{display:flex;gap:12px;align-items:center;margin:10px 0}
+@media print{.print-labels.small .label-58{width:40mm;height:25mm;font-size:6.5pt}.print-labels.small svg{width:18mm;height:18mm}}
+.mk.inv-run label.chip select{border:0;background:none;font:inherit;color:inherit}
+.scan-foot{margin-top:auto}.scan-wide{width:100%;padding:12px;border:1px solid #ccd;border-radius:8px;background:#fff;font-size:15px;font-weight:600}
+.scan-state{margin:0;display:flex;gap:8px;align-items:center;color:#556}

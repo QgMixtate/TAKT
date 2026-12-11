@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {PageTabs,Split,Strip} from './ui';
 import {createPortal} from 'react-dom';
+import {InventoryRun} from './inventory_scan';
 import {api,ApiError,UserError,errorMessage,type Subject,type WLocation,type WItem,type WUnit,type WStock,type WMovement,type WOperation,type WReservation,type WInventory,type WInventoryDetail} from './api';
 
 // Волна 2: склад и жизненный цикл оборудования (decisions/C41-w2-scope-and-model.md). Операции — одной записью журнала
@@ -217,7 +218,6 @@ export function AssetWarehouseBlock({asset,onExpired}:{asset:string;onExpired:()
   <ul>{moves.slice(0,8).map(m=><li key={m.movement_id}><span className="mono">{m.act_no}</span> · {kindName[m.kind]} · {new Date(m.occurred_at).toLocaleDateString('ru-RU')} · {m.basis}</li>)}</ul></div>;
 }
 
-const resultName:Record<WInventoryDetail['lines'][number]['result'],[string,string]>={ok:['сходится','state-ok'],shortage:['недостача','state-unavailable'],surplus:['излишек','state-partial'],elsewhere:['числится в другом месте','state-partial']};
 
 // Инвентаризация места (C45.01): снимок учёта → ввод факта (серийные номера списком, количества) → сверка → закрытие
 // актом (администратор): недостача/излишек проводятся корректирующими движениями. Пока открыта — движения по месту запрещены.
@@ -237,15 +237,16 @@ function InventoryTab({ref_:r,csrf,canWrite,isAdmin,onAct,onFail}:{ref_:Ref;csrf
   void run(()=>api.wCount(csrf,cur.inventory_id,{serials:list,quantities}),setCur)}
  return <div className="stack">
   {cur?<div className="table-panel"><div className="table-toolbar"><h2>Инвентаризация {cur.act_no} · {locName(r,cur.location_id)} <span>{cur.state==='open'?'идёт':cur.state==='closed'?'закрыта':'отменена'}</span></h2><button className="text-button" onClick={()=>setCur(null)}>к списку</button></div>
-   {cur.state==='open'&&canWrite?<div className="wh-form">
+   <InventoryRun cur={cur} locName={id=>locName(r,id)} canWrite={canWrite} csrf={csrf} onUpdated={setCur} onFail={onFail}/>
+   {cur.state==='open'&&canWrite?<details className="inv-manual"><summary>Ввести факт списком (сканер штрихкода, количества)…</summary><div className="wh-form">
     <label className="wide">Найденные серийные номера (по одному в строке; сканер штрихкода вводит как текст)<textarea aria-label="Найденные серийные номера" className="mono" rows={5} value={serials} onChange={e=>setSerials(e.target.value)}/></label>
     <label>Позиция для неучтённых номеров<select value={serialItem} onChange={e=>setSerialItem(e.target.value)}><option value="">—</option>{serialKinds.map(i=><option key={i.item_id} value={i.item_id}>{i.name}</option>)}</select></label>
     {qtyKinds.map(i=><label key={i.item_id}>{i.name}, {i.unit}<input aria-label={'Посчитано: '+i.name} type="number" min="0" step="any" value={qty[i.item_id]??''} onChange={e=>setQty({...qty,[i.item_id]:e.target.value})} placeholder="не считали"/></label>)}
-    <div className="wide wh-submit"><button className="button small" disabled={busy} onClick={save}>Сохранить факт и сверить</button>
+    <div className="wide wh-submit"><button className="button small" disabled={busy} onClick={save}>Сохранить факт и сверить</button></div>
+   </div></details>:null}
+   {cur.state==='open'&&canWrite?<div className="inv-actions">
      {isAdmin?<button className="button small" disabled={busy||!cur.lines.some(l=>l.counted!==null)} onClick={()=>{if(window.confirm('Закрыть инвентаризацию и провести расхождения?'))void run(()=>api.wInventoryAction(csrf,cur.inventory_id,'close'),setCur)}}>Закрыть и провести</button>:<small className="muted">Закрывает администратор.</small>}
-     <button className="text-link" disabled={busy} onClick={()=>void run(()=>api.wInventoryAction(csrf,cur.inventory_id,'cancel'),setCur)}>Отменить</button></div>
-   </div>:null}
-   <div className="table-scroll"><table><thead><tr><th>Позиция</th><th>Серийный</th><th>По учёту</th><th>Факт</th><th>Итог</th></tr></thead><tbody>{cur.lines.map((l,i)=><tr key={i}><td>{l.item_name}</td><td className="mono">{l.serial??'—'}</td><td>{l.serial?(l.expected?'да':'нет'):l.expected+' '+l.unit}</td><td>{l.counted===null?<span className="muted">не вводилось</span>:l.serial?(l.counted?'найден':'не найден'):l.counted+' '+l.unit}</td><td><span className={'badge '+resultName[l.result][1]}><i/>{resultName[l.result][0]}</span>{l.where?<small>{l.where.split(':')[0]==='issued'?'выдан: '+subjName(r,l.where.split(':')[1]??null):'место: '+locName(r,l.where.split(':')[1]??null)}</small>:null}</td></tr>)}</tbody></table></div>
+     <button className="text-link" disabled={busy} onClick={()=>void run(()=>api.wInventoryAction(csrf,cur.inventory_id,'cancel'),setCur)}>Отменить</button></div>:null}
    {cur.state==='closed'?<p className="panel-note">Проведено: {cur.shortage_movement?<button className="text-link" onClick={()=>onAct(cur.shortage_movement!)}>акт недостачи</button>:'недостачи нет'} · {cur.surplus_movement?<button className="text-link" onClick={()=>onAct(cur.surplus_movement!)}>акт излишка</button>:'излишка нет'}. Найденные «в другом месте» не перемещены — оформите перемещение или возврат.</p>:null}
   </div>:<div className="table-panel"><div className="table-toolbar"><h2>Инвентаризации <span>{items?.length??'…'}</span></h2></div>
    {items&&items.length===0?<div className="empty"><span>☑</span><h3>Инвентаризаций не было</h3></div>:<div className="table-scroll"><table><thead><tr><th>Акт</th><th>Место</th><th>Начата</th><th>Состояние</th><th/></tr></thead><tbody>{(items??[]).map(v=><tr key={v.inventory_id}><td className="mono">{v.act_no}</td><td>{locName(r,v.location_id)}</td><td className="time">{fmt(v.started_at)}</td><td>{v.state==='open'?'идёт':v.state==='closed'?'закрыта':'отменена'}</td><td><button className="button small" onClick={()=>void open(v.inventory_id)}>Открыть</button></td></tr>)}</tbody></table></div>}

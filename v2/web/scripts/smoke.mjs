@@ -175,8 +175,11 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await page.getByLabel('Основание резерва').fill('Новый сотрудник smoke');await page.getByRole('button',{name:'Зарезервировать'}).click();await expect(page.locator('.warehouse table')).toContainText('Новый сотрудник smoke');
  checks.push('W2 warehouse: issue reversed from the journal (reverse act), unit reserved for an employee');
  await page.getByRole('tab',{name:'Инвентаризация'}).click();await page.getByLabel('Место инвентаризации').selectOption({label:'Склад smoke'});await page.getByLabel('Основание инвентаризации').fill('Плановая smoke');
- await page.getByRole('button',{name:'Начать инвентаризацию'}).click();await page.getByLabel('Найденные серийные номера').fill('SMOKE-SN-1');await page.getByRole('button',{name:'Сохранить факт и сверить'}).click();
- await expect(page.locator('.warehouse table')).toContainText('сходится');page.once('dialog',d=>void d.accept());await page.getByRole('button',{name:'Закрыть и провести'}).click();
+ await page.getByRole('button',{name:'Начать инвентаризацию'}).click();
+ // макет 26: строка → наклейка с QR; выбор строк → «Отметить найденным»
+ await page.locator('.inv-run tbody tr',{hasText:'SMOKE-SN-1'}).locator('td').nth(2).click();await expect(page.getByRole('img',{name:'QR SMOKE-SN-1'})).toBeVisible();
+ await page.getByLabel('Выбрать SMOKE-SN-1').check();await page.locator('.sel-bar').getByRole('button',{name:'Отметить найденным'}).click();
+ await expect(page.locator('.inv-run table')).toContainText('найден');page.once('dialog',d=>void d.accept());await page.getByRole('button',{name:'Закрыть и провести'}).click();
  await expect(page.locator('.warehouse')).toContainText('недостачи нет');checks.push('W2 inventory in the Web: location counted, serial matched, inventory closed without discrepancies');
  // печать акта (стенд №16): отдельный печатный вид — одна страница A4 с номером акта и подписями
  await page.getByRole('tab',{name:'Журнал и акты'}).click();await page.getByRole('button',{name:'Акт',exact:true}).first().click();const actDialog=page.getByRole('dialog',{name:/Акт /});await expect(actDialog).toBeVisible();
