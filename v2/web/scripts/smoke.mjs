@@ -57,10 +57,12 @@ try{
  await page.getByRole('button',{name:'Создать систему'}).click();await expect(page.getByText('Компонентов: 1, правил: 1')).toBeVisible();await page.getByRole('button',{name:'Открыть карточку системы'}).click();await expect(page.getByRole('heading',{name:'Smoke мастер',level:1})).toBeVisible();
  checks.push('C53.07 new-system wizard creates system, environments, component with role and rule through the real API');
  // C53.06: «Состояние» — дерево направление → система → среда → компонент → хост с причинами цвета; разрез по площадкам
- await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await expect(page.getByRole('heading',{name:/Компания:/})).toBeVisible();await page.getByRole('combobox',{name:'Показывать'}).selectOption('all');await expect(page.locator('.health-table')).toContainText('CRM Web');
- await page.locator('.health-table tr.h-row',{hasText:'CRM Web'}).first().click();await expect(page.locator('.health-side')).toContainText('Распространение состояния');await expect(page.locator('.health-side')).toContainText('Карточка системы');
- await page.getByRole('combobox',{name:'Разрез дерева'}).selectOption('site');await expect(page.locator('.health-table')).toContainText('площадка');await page.screenshot({path:'../.local/c53-health.png'});
- checks.push('C53.06 health tree: direction and site views down to hosts and reasons, side panel with colour path');
+ // итоговый макет 01: площадка → система → … → хост → метрика, одна колонка «Объект», справа — путь цвета и действия
+await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await expect(page.getByRole('heading',{name:/Компания:/})).toBeVisible();await page.getByRole('button',{name:'Все',exact:true}).click();
+ {const site=page.getByRole('button',{name:/^Развернуть площадка/}).first();if(await site.count())await site.click();}await expect(page.locator('.st-table')).toContainText('CRM Web');
+ await page.locator('.st-table tr.click',{hasText:'CRM Web'}).first().click();{const side=page.getByRole('complementary',{name:/система CRM Web/});await expect(side).toContainText('Распространение состояния');await expect(side.getByRole('button',{name:'Карточка системы'})).toBeVisible();await side.getByRole('button',{name:'Закрыть'}).click()}
+ await page.getByRole('button',{name:'Фильтр',exact:true}).click();await page.getByRole('option',{name:'Разрез: по направлениям'}).click();await expect(page.locator('.st-table')).toContainText('направление');await page.screenshot({path:'../.local/c53-health.png'});
+ checks.push('C53.06 health tree (final mockup 01): site and direction views down to hosts and reasons, side panel with colour path');
  // C53.05/C58.09: «Схема сети» — уровни, подсеть на схеме → паспорт подсети с аномалиями в панели справа
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Схема сети/}).click();await page.getByRole('button',{name:/\d+\.\d+\.\d+\.\d+\/\d+$/}).first().click();await expect(page.locator('.net-panel')).toContainText('Аномалии');
  await page.getByRole('tab',{name:'L2',exact:true}).click();await expect(page.locator('.network')).toContainText('Связи L2');await page.getByRole('tab',{name:'Площадки'}).click();await expect(page.locator('.network')).toContainText('Площадки и сегменты');await page.getByRole('tab',{name:'L3',exact:true}).click();
@@ -88,6 +90,7 @@ try{
  checks.push('C55.02 alarms list and monitoring admin: threshold saved and reset, incident rule saved');
  // C55.03: ось «Инфраструктура» — помещение, стойка, хост реестра в стойку, «если отключится», импорт CSV
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await page.getByRole('button',{name:'Ось: Инфраструктура'}).click();
+ await expect(page.locator('.st-table')).toContainText('Все объекты в норме');await page.getByRole('button',{name:/Помещения, стойки, CSV/}).click(); // итоговый макет 02: заведение — отдельным видом
  await expect(page.getByText('Объектов инфраструктуры пока нет')).toBeVisible();
  await page.getByRole('button',{name:'+ Помещение'}).click();await page.getByLabel('Название помещения').fill('Машзал 2');await page.getByRole('button',{name:'Создать помещение'}).click();
  await expect(page.locator('.infra-table')).toContainText('Машзал 2');
@@ -104,7 +107,9 @@ try{
  await page.getByLabel('CSV стоек').fill('site;room;rack;height_u;unit_from;unit_to;kind;name;model\n'+siteName+';Машзал 2;A04;42;1;4;ups;APC SRT 6kVA;APC\nНет такой;Машзал 2;B02;42;1;1;ups;x;\n');
  await page.getByRole('button',{name:'Загрузить'}).click();await expect(page.getByRole('status').filter({hasText:'размещено: 1'})).toBeVisible();await expect(page.getByText('SITE_NOT_FOUND')).toBeVisible();
  await expect(page.locator('.infra-table')).toContainText('APC SRT 6kVA');
- checks.push('C55.03 infrastructure axis: room, rack, host placed by units, impact with systems, CSV import with per-line errors');
+ await page.getByRole('button',{name:/К дереву инфраструктуры/}).click();await page.getByRole('button',{name:'Показывать',exact:true}).click();await page.getByRole('option',{name:'все'}).click();
+ await page.locator('.st-table tr.click',{hasText:'A04'}).first().click();{const rack=page.getByRole('complementary',{name:'стойка A04'});await expect(rack).toContainText('Влияние при отключении стойки');await expect(rack).toContainText('pipeline-host');await expect(rack).toContainText('CRM Web');await rack.getByRole('button',{name:'Закрыть'}).click()}
+ checks.push('C55.03 infrastructure axis (final mockup 02): room, rack, host placed by units, impact with systems, CSV import with per-line errors');
  // C58.07 (итоговые макеты 13–14): «Обнаружение» — сводка, «Коллекторы и сегменты» выезжает и закрывается по Esc
  await page.getByRole('button',{name:/Обнаружение/}).click();await expect(page.getByRole('heading',{name:'Обнаружение.'})).toBeVisible();
  await expect(page.getByRole('toolbar',{name:'Сводка обнаружения'})).toContainText('обнаружено');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);await page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/коллектор/}).click();await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('complementary',{name:'Коллекторы и сегменты'})).toHaveCount(0);
