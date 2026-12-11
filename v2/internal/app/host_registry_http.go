@@ -295,6 +295,21 @@ func (r *Registry) hostRegistryHandlers(h map[string]rsmRoute) {
 		out, e := r.HostRegistry(ctx, id, f)
 		reply(w, req, out, e)
 	})
+	// итоговый макет 19: значения поля для панели «+ Фильтр» с числом хостов по остальным фильтрам
+	h["GET /api/v1/hosts/facets"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		f, q, ok := filter(w, req, "field")
+		if !ok {
+			return
+		}
+		tx, e := r.readTx(ctx, id)
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		defer tx.Rollback(ctx)
+		items, e := r.CMDB.HostRegistryFacet(ctx, tx, id.TenantID, f, q.Get("field"))
+		reply(w, req, map[string]any{"field": q.Get("field"), "items": items}, e)
+	})
 	h["GET /api/v1/hosts/tree"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		q, ok := queryOnly(w, req, "by")
 		if !ok {

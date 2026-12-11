@@ -493,6 +493,24 @@ func TestC54RSMHTTP(t *testing.T) {
 	if hp.Total != 1 || len(hp.Items) != 1 || hp.Items[0].Name != "crm-db-01" || hp.Counters.Total < 2 || hp.Items[0].Owner == "" {
 		t.Fatalf("hosts page: %+v", hp)
 	}
+	// итоговый макет 19: значения поля с числом хостов; собственное ограничение поля не сужает его значения
+	var fc struct {
+		Items []struct {
+			Value string `json:"value"`
+			Count int    `json:"count"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(get("/api/v1/hosts/facets?field=system&system=none", "HostFacets"), &fc)
+	if len(fc.Items) < 2 {
+		t.Fatalf("host facets must ignore their own field: %+v", fc)
+	}
+	_ = json.Unmarshal(get("/api/v1/hosts/facets?field=freshness&q=crm-db", "HostFacets"), &fc)
+	if len(fc.Items) == 0 || fc.Items[0].Count < 1 {
+		t.Fatalf("host facets by freshness: %+v", fc)
+	}
+	if code, _, _ := b.request(t, "GET", "/api/v1/hosts/facets?field=bogus", "", "", "", nil); code != 422 && code != 400 {
+		t.Fatal("unknown facet field", code)
+	}
 	_ = json.Unmarshal(get("/api/v1/hosts?system=none", "HostRegistryPage"), &hp)
 	for _, x := range hp.Items {
 		if x.System != "" {

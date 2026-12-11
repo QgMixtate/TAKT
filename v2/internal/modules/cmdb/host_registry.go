@@ -381,3 +381,70 @@ func (Store) HostRegistryTree(ctx context.Context, tx pgx.Tx, tenant, by string)
 	}
 	return out, rows.Err()
 }
+
+// HostFacetValue — значение поля и число хостов (итоговый макет 19, панель «+ Фильтр»).
+type HostFacetValue struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+var hostFacetFields = map[string]bool{"site": true, "segment": true, "class": true, "os_family": true, "os": true, "owner": true, "team": true, "system": true, "component": true, "freshness": true}
+
+// HostRegistryFacet — значения поля с числом хостов с учётом остальных фильтров (собственное ограничение поля снимается).
+func (Store) HostRegistryFacet(ctx context.Context, tx pgx.Tx, tenant string, f HostFilter, field string) ([]HostFacetValue, error) {
+	if !hostFacetFields[field] {
+		return nil, domain.Invalid
+	}
+	switch field {
+	case "site":
+		f.Site = ""
+	case "segment":
+		f.Segment = ""
+	case "class":
+		f.Class = ""
+	case "os_family":
+		f.OSFamily = ""
+	case "os":
+		f.OS = ""
+	case "owner":
+		f.Owner = ""
+	case "team":
+		f.Team = ""
+	case "system":
+		f.System = ""
+	case "component":
+		f.Component = ""
+	case "freshness":
+		f.Freshness = ""
+	}
+	if !f.valid() {
+		return nil, domain.Invalid
+	}
+	args := append(f.args(tenant), field, f.Label)
+	rows, e := tx.Query(ctx, `SELECT k,max(l),count(*) FROM (SELECT CASE $13 WHEN 'site' THEN COALESCE(h.site_id::text,'') WHEN 'segment' THEN COALESCE(h.segment,'') WHEN 'class' THEN COALESCE(h.asset_class,'')
+ WHEN 'os_family' THEN COALESCE(h.os_family,'') WHEN 'os' THEN COALESCE(h.os,'') WHEN 'owner' THEN CASE WHEN h.site_fallback THEN 'none' ELSE COALESCE(h.accountable_id::text,'none') END
+ WHEN 'team' THEN COALESCE(h.team_name,'') WHEN 'system' THEN COALESCE(h.system_uid::text,'none') WHEN 'component' THEN COALESCE(h.component_name,'')
+ ELSE CASE WHEN h.freshness='fresh' AND h.sections_ok<h.sections_total THEN 'partial' ELSE COALESCE(h.freshness,'') END END k,
+ CASE $13 WHEN 'site' THEN COALESCE(h.site_name,'') WHEN 'owner' THEN CASE WHEN h.site_fallback THEN '' ELSE COALESCE(h.accountable_name,'') END WHEN 'system' THEN COALESCE(h.system_name,'') ELSE '' END l
+FROM cmdb.host_registry h WHERE h.tenant_id=$1
+AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lower(h.os),lower($2))>0 OR strpos(lower(h.main_user_name),lower($2))>0 OR strpos(lower(h.main_user_account),lower($2))>0)
+AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
+AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
+AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($14='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$14))) x
+GROUP BY k ORDER BY 3 DESC,1 LIMIT 200`, args...)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []HostFacetValue{}
+	for rows.Next() {
+		var v HostFacetValue
+		if e = rows.Scan(&v.Value, &v.Label, &v.Count); e != nil {
+			return nil, e
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

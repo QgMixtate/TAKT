@@ -4639,6 +4639,56 @@
     "window_days"
    ],
    "additionalProperties": false
+  },
+  "HostFacets": {
+   "description": "Итоговый макет 19: значения поля для панели «+ Фильтр» (GET /api/v1/hosts/facets)",
+   "type": "object",
+   "properties": {
+    "field": {
+     "enum": [
+      "site",
+      "segment",
+      "class",
+      "os_family",
+      "os",
+      "owner",
+      "team",
+      "system",
+      "component",
+      "freshness"
+     ]
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 200,
+     "items": {
+      "type": "object",
+      "properties": {
+       "value": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "count": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "value",
+       "label",
+       "count"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "field",
+    "items"
+   ],
+   "additionalProperties": false
   }
  }
 }

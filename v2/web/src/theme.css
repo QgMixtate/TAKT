@@ -1403,3 +1403,15 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk-modal .otp-row{display:flex;gap:10px;align-items:center;margin:8px 0}.mk-modal .otp{border:1.5px dashed var(--magenta,#D6157A);border-radius:8px;padding:8px 14px;font-size:20px;font-weight:700;letter-spacing:.05em}
 @media(max-width:1000px){.mk.org-mk .org-body{flex-direction:column}.mk .org-left{width:auto;border-right:0}}
 .mk .org-inactive{display:flex;align-items:center;gap:6px}
+/* итоговый макет 19 — панель фильтров */
+.mk.fpanel{position:absolute;left:0;top:calc(100% + 6px);z-index:40;min-height:0;flex-direction:row;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 16px 40px #0F1A2B26;width:min(860px,80vw)}
+.mk .fp-fields{flex:1.4;padding:14px;border-right:1px solid var(--line-2);display:flex;flex-direction:column;gap:10px}
+.mk .fp-groups{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
+.mk .fp-cap{font-weight:600;font-size:12.5px;color:var(--text-2);margin:2px 0 4px}
+.mk .fp-field{display:block;border:0;background:none;padding:4px 0;font-size:13.5px;color:var(--text);text-align:left}.mk .fp-field.on{color:var(--blue);font-weight:600}
+.mk .fp-values{flex:1;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:260px}
+.mk .fp-list{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow:auto}
+.mk .fp-val{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:3px 0}.mk .fp-val span:nth-child(2){flex:1}
+.mk .fp-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
+.mk .views-list{display:flex;flex-direction:column;padding:8px 14px}.mk .vl-cap{font-weight:700;font-size:14px;background:#F3F5F9;padding:8px 10px;margin-top:6px}
+.mk .vl-item{display:flex;justify-content:space-between;border:0;border-bottom:1px solid var(--line-2);background:#fff;padding:9px 10px;font-size:13.5px;text-align:left}.mk .vl-item.on{background:#EEF5FB;box-shadow:inset 3px 0 0 var(--blue)}
