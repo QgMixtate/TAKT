@@ -114,7 +114,8 @@ export type PlacementGroup={hypervisor:string;hypervisor_asset_uid:string|null;c
 export type HypervisorVM={name:string;state:string;vcpu:number|null;memory_mb:number|null;asset_uid:string|null;template:boolean;service_uid:string|null;system_name:string|null;component_id:string|null;component_name:string|null};
 export type PlacementRisk={component_id:string;component_name:string;service_uid:string;system_name:string;hosts_here:number;hosts_total:number};
 export type PlatformRef={service_uid:string;name:string;platform:string};
-export type HostPlacementInfo={vm:HostPlacement|null;vms:HypervisorVM[];vms_total:number;risks:PlacementRisk[];systems:PlatformRef[]};
+export type HostPlacementInfo={vm:HostPlacement|null;vms:HypervisorVM[];vms_total:number;risks:PlacementRisk[];systems:PlatformRef[];hypervisor:HypervisorRole|null};
+export type HypervisorRole={instance_id:string;platform:PlatformKind;instance_name:string;service_uid:string|null;system_name:string|null;snapshot_at:string|null;version:string;cluster:string;cluster_hosts:number;datacenter:string;datastores:{name:string;capacity_gb:number;free_gb:number}[]};
 // итоговый макет 04: состав платформы и «Взять в учёт» ВМ
 export type PlatformHostRow={ref:string;name:string;asset_uid:string|null;maintenance:boolean;vms:number;unmatched:number};
 export type PlatformComposition={instance_id:string;product:string;clusters:{name:string;datacenter:string;vms:number;hosts:PlatformHostRow[]}[];unmatched:{ref:string;name:string;ip:string;host:string}[];unmatched_total:number;by_system:{service_uid:string;name:string;vms:number}[]};

@@ -2,6 +2,8 @@ package cmdb
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -138,4 +140,68 @@ GROUP BY s.service_uid,s.name ORDER BY 3 DESC,2 LIMIT 50`, tenant, instance)
 		out.BySystem = append(out.BySystem, x)
 	}
 	return out, rows.Err()
+}
+
+// HypervisorRole — итоговый макет 09: роль хоста-гипервизора — платформа (система-платформа, снимок), кластер и
+// число его хостов, ЦОД, хранилища (ёмкость и свободно).
+type HypervisorRole struct {
+	InstanceID   string                `json:"instance_id"`
+	Platform     string                `json:"platform"`
+	InstanceName string                `json:"instance_name"`
+	ServiceUID   *string               `json:"service_uid"`
+	SystemName   *string               `json:"system_name"`
+	SnapshotAt   *time.Time            `json:"snapshot_at"`
+	Version      string                `json:"version"`
+	Cluster      string                `json:"cluster"`
+	ClusterHosts int                   `json:"cluster_hosts"`
+	Datacenter   string                `json:"datacenter"`
+	Datastores   []HypervisorDatastore `json:"datastores"`
+}
+
+type HypervisorDatastore struct {
+	Name       string `json:"name"`
+	CapacityGB int    `json:"capacity_gb"`
+	FreeGB     int    `json:"free_gb"`
+}
+
+func (Store) HypervisorRoleOf(ctx context.Context, tx pgx.Tx, tenant, asset string) (*HypervisorRole, error) {
+	if !identifier.Valid(asset) {
+		return nil, domain.Invalid
+	}
+	var h HypervisorRole
+	var ref string
+	e := tx.QueryRow(ctx, `SELECT o.instance_id::text,p.platform,COALESCE(NULLIF(p.name,''),p.instance_key),p.service_uid::text,s.name,p.last_snapshot_at,o.ref,COALESCE(o.attrs->>'os',o.attrs->>'version','')
+FROM cmdb.platform_objects o JOIN cmdb.platform_instances p ON p.tenant_id=o.tenant_id AND p.instance_id=o.instance_id
+LEFT JOIN cmdb.services s ON s.tenant_id=p.tenant_id AND s.service_uid=p.service_uid AND s.retired_at IS NULL
+WHERE o.tenant_id=$1 AND o.asset_uid=$2 AND o.kind='host' AND o.removed_at IS NULL ORDER BY p.last_snapshot_at DESC NULLS LAST LIMIT 1`, tenant, asset).Scan(&h.InstanceID, &h.Platform, &h.InstanceName, &h.ServiceUID, &h.SystemName, &h.SnapshotAt, &ref, &h.Version)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	if e = tx.QueryRow(ctx, `SELECT COALESCE(c.name,''),COALESCE((SELECT count(*) FROM cmdb.platform_relations r2 JOIN cmdb.platform_objects h2 ON h2.tenant_id=r2.tenant_id AND h2.instance_id=r2.instance_id AND h2.ref=r2.from_ref AND h2.kind='host' AND h2.removed_at IS NULL
+  WHERE r2.tenant_id=$1 AND r2.instance_id=$2 AND r2.to_ref=c.ref AND r2.rel_type='member_of'),0),
+ COALESCE((SELECT d.name FROM cmdb.platform_relations r3 JOIN cmdb.platform_objects d ON d.tenant_id=r3.tenant_id AND d.instance_id=r3.instance_id AND d.ref=r3.to_ref AND d.kind='datacenter'
+  WHERE r3.tenant_id=$1 AND r3.instance_id=$2 AND r3.from_ref=COALESCE(c.ref,$3) AND r3.rel_type='located_in' LIMIT 1),'')
+FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT co.ref,co.name FROM cmdb.platform_relations r JOIN cmdb.platform_objects co ON co.tenant_id=r.tenant_id AND co.instance_id=r.instance_id AND co.ref=r.to_ref AND co.kind='cluster'
+ WHERE r.tenant_id=$1 AND r.instance_id=$2 AND r.from_ref=$3 AND r.rel_type='member_of' LIMIT 1) c ON true`, tenant, h.InstanceID, ref).Scan(&h.Cluster, &h.ClusterHosts, &h.Datacenter); e != nil {
+		return nil, e
+	}
+	h.Datastores = []HypervisorDatastore{}
+	rows, e := tx.Query(ctx, `SELECT d.name,COALESCE((d.attrs->>'capacity_gb')::numeric::int,0),COALESCE((d.attrs->>'free_gb')::numeric::int,0)
+FROM cmdb.platform_relations r JOIN cmdb.platform_objects d ON d.tenant_id=r.tenant_id AND d.instance_id=r.instance_id AND d.ref=r.to_ref AND d.kind='datastore' AND d.removed_at IS NULL
+WHERE r.tenant_id=$1 AND r.instance_id=$2 AND r.from_ref=$3 AND r.rel_type='uses_storage' ORDER BY d.name LIMIT 50`, tenant, h.InstanceID, ref)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d HypervisorDatastore
+		if e = rows.Scan(&d.Name, &d.CapacityGB, &d.FreeGB); e != nil {
+			return nil, e
+		}
+		h.Datastores = append(h.Datastores, d)
+	}
+	return &h, rows.Err()
 }

@@ -4406,6 +4406,114 @@
      "items": {
       "$ref": "#/$defs/PlatformRef"
      }
+    },
+    "hypervisor": {
+     "description": "Итоговый макет 09: роль хоста-гипервизора",
+     "oneOf": [
+      {
+       "type": "object",
+       "properties": {
+        "instance_id": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "platform": {
+         "type": "string"
+        },
+        "instance_name": {
+         "type": "string"
+        },
+        "service_uid": {
+         "oneOf": [
+          {
+           "type": "string",
+           "format": "uuid"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "system_name": {
+         "oneOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "snapshot_at": {
+         "oneOf": [
+          {
+           "type": "string",
+           "format": "date-time"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "version": {
+         "type": "string"
+        },
+        "cluster": {
+         "type": "string"
+        },
+        "cluster_hosts": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "datacenter": {
+         "type": "string"
+        },
+        "datastores": {
+         "type": "array",
+         "maxItems": 50,
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "capacity_gb": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "free_gb": {
+            "type": "integer",
+            "minimum": 0
+           }
+          },
+          "required": [
+           "name",
+           "capacity_gb",
+           "free_gb"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "instance_id",
+        "platform",
+        "instance_name",
+        "service_uid",
+        "system_name",
+        "snapshot_at",
+        "version",
+        "cluster",
+        "cluster_hosts",
+        "datacenter",
+        "datastores"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -4413,7 +4521,8 @@
     "vms",
     "vms_total",
     "risks",
-    "systems"
+    "systems",
+    "hypervisor"
    ],
    "additionalProperties": false
   },
