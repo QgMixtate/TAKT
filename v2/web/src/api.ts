@@ -147,6 +147,7 @@ export type HostTree={by:'site'|'owner'|'system'|'os';nodes:HostTreeNode[]};
 export type HostBulkResult={hosts:number;applied:number;unchanged:number;requested:number;agents:number;no_target:number};
 export type CoverageFlag='yes'|'no'|'na';
 export type HostCoverage={total:number;items:{asset_uid:string;name:string;system:string;agent:CoverageFlag;collector:CoverageFlag;ad:CoverageFlag;platform:CoverageFlag;antivirus:CoverageFlag;monitoring:CoverageFlag;gaps:number}[];totals:Record<string,{yes:number;no:number}>;gaps:Record<string,number>};
+export type HostSupport={total:number;items:{asset_uid:string;name:string;os:string;support_ends:string|null;state:'ended'|'soon'|'ok'|'unknown';hardware:string;system:string;ip:string}[];counters:Record<string,number>};
 export type HostQuery={q?:string;label?:string;site?:string;segment?:string;class?:string;os_family?:string;os?:string;owner?:string;team?:string;system?:string;component?:string;freshness?:string;sort?:string;dir?:'asc'|'desc';offset?:number;limit?:number};
 export type SubjectPage={tenant_id:string;items:Subject[];next_cursor:string|null};
 export type SubjectResult={subject:Subject;reassigned_assignments:number};
@@ -432,6 +433,7 @@ export const api={
  hosts:(f:HostQuery)=>{const q=new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)]));return call<HostRegistryPage>('/api/v1/hosts?'+q.toString(),'RSMHostRegistryPage')},
  hostFacets:(field:string,f:HostQuery)=>{const q=new URLSearchParams(Object.entries(f).filter(([k,v])=>v!==undefined&&v!==''&&!['sort','dir','offset','limit'].includes(k)).map(([k,v])=>[k,String(v)]));q.set('field',field);return call<{field:string;items:{value:string;label:string;count:number}[]}>('/api/v1/hosts/facets?'+q.toString(),'RSMHostFacets')},
  hostCoverage:(f:HostQuery,gap:string,offset:number)=>{const q=new URLSearchParams(Object.entries(f).filter(([k,v])=>v!==undefined&&v!==''&&!['sort','dir','offset','limit'].includes(k)).map(([k,v])=>[k,String(v)]));if(gap)q.set('gap',gap);if(offset)q.set('offset',String(offset));return call<HostCoverage>('/api/v1/hosts/coverage?'+q.toString(),'RSMHostCoverage')},
+ hostSupport:(q:string,state:string,offset:number)=>{const p=new URLSearchParams();if(q)p.set('q',q);if(state)p.set('state',state);if(offset)p.set('offset',String(offset));return call<HostSupport>('/api/v1/hosts/support?'+p.toString(),'RSMHostSupport')},
  hostsTree:(by:'site'|'owner'|'system'|'os')=>call<HostTree>('/api/v1/hosts/tree?by='+by,'RSMHostTree'),
  hostsCSVURL:(f:HostQuery)=>{const q=new URLSearchParams(Object.entries(f).filter(([k,v])=>v!==undefined&&v!==''&&k!=='offset'&&k!=='limit').map(([k,v])=>[k,String(v)]));return '/api/v1/hosts.csv?'+q.toString()},
  hostsAssign:(csrf:string,body:{asset_uids?:string[];filter?:Record<string,string>;role:RoleName;subject_id:string})=>call<HostBulkResult>('/api/v1/hosts/assign','RSMHostBulkResult',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),

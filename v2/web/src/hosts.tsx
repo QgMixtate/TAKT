@@ -1,6 +1,6 @@
 import {LabelChips,useLabels} from './labels';
 import {Fragment,useEffect,useMemo,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type HostCoverage,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser} from './api';
+import {api,ApiError,errorMessage,type HostCoverage,type HostSupport,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser} from './api';
 import {TicketDialog} from './cards';
 import {fmt,useLoad} from './ui';
 
@@ -103,8 +103,9 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
     <div className="screen-head"><h1>Хосты</h1><span className="muted">{page?fmt(page.total)+' по фильтру из '+fmt(c?.total??0):'…'}</span></div>
     <div className="card-tabs-bar page-tabs" role="tablist" aria-label="Хосты">{([['list','Список'],['views','Готовые представления'],['coverage','Покрытие'],['support','Поддержка'],['vulns','Уязвимости']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
     {tab==='views'?<ReadyViews my={views} onOpen={(f,l,t,g)=>{setFilter({...f});setLabels(l??{});setOffset(0);setCovGap(g??'');setTab(t)}} onCopy={(name,f)=>saveViews([...views.filter(v=>v.name!==name),{name,filter:f}])} csv={f=>api.hostsCSVURL({...f})} onExpired={onExpired}/>:null}
+    {tab==='support'?<SupportView csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
     {tab==='coverage'?<CoverageView key={covGap} initialGap={covGap} query={query} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
-    {tab==='coverage'||tab==='views'?null:tab!=='list'?<div className="empty"><h3>{({coverage:'Покрытие',support:'Поддержка',vulns:'Уязвимости'} as Record<string,string>)[tab]}</h3><p>Экран в работе (итоговые макеты {({coverage:'20',support:'22–23',vulns:'35'} as Record<string,string>)[tab]}).</p></div>:<>
+    {tab==='coverage'||tab==='views'||tab==='support'?null:tab!=='list'?<div className="empty"><h3>{({coverage:'Покрытие',support:'Поддержка',vulns:'Уязвимости'} as Record<string,string>)[tab]}</h3><p>Экран в работе (итоговые макеты {({coverage:'20',support:'22–23',vulns:'35'} as Record<string,string>)[tab]}).</p></div>:<>
     <div className="filter-row"><select className="view-select" aria-label="Представление" value={curView?.name??''} onChange={e=>{if(e.target.value==='+save'){saveView();return}if(e.target.value==='+cols'){setColMenu(true);return}if(e.target.value==='+csv'){location.href=api.hostsCSVURL(query);return}if(e.target.value==='+del'){if(curView&&views.includes(curView))saveViews(views.filter(v=>v!==curView));return}const v=allViews.find(x=>x.name===e.target.value);if(v)applyView(v)}}>
       {!curView?<option value="">Представление: свой фильтр ▾</option>:null}{allViews.map(v=><option key={v.name} value={v.name}>Представление: {v.name}</option>)}<option value="+cols">Колонки…</option><option value="+csv">Выгрузить CSV по фильтру</option>{curView&&views.includes(curView)?<option value="+del">Удалить «{curView.name}»</option>:null}</select>
      <input className="toolbar-search filter-search" aria-label="Поиск хостов" placeholder="Имя, IP, пользователь" value={typed} onChange={e=>setTyped(e.target.value)}/>
@@ -256,5 +257,36 @@ function ReadyViews({my,onOpen,onCopy,csv,onExpired}:{my:View[];onOpen:(f:Filter
     <section className="card"><h3>Колонки</h3><p className="pad13" style={{margin:0}}>{sel.cols}</p></section>
     {copied?<p className="ok-t" role="status">{copied}</p>:null}
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="btn p" onClick={()=>onOpen(sel.filter,sel.labels,sel.tab,sel.gap)}>Открыть</button>{sel.tab==='list'?<button className="btn" onClick={()=>{onCopy(sel.name,sel.filter);setCopied('Копия добавлена в «Мои»')}}>Копия в «Мои»</button>:null}{sel.tab==='list'?<a className="btn" href={csv(sel.filter)}>Выгрузить CSV</a>:null}</div></div></div>:null}
+ </div>;
+}
+
+// итоговые макеты 22–23: «Хосты → Поддержка» — срок поддержки ОС по встроенному справочнику производителей;
+// справа — жизненный цикл хоста. Гарантия появится с договорами (макет 38).
+function SupportView({csrf,canWrite,onOpenAsset,onExpired}:{csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
+ const [state,setState]=useState('ended'),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[offset,setOffset]=useState(0),[sel,setSel]=useState<string|null>(null),[ticket,setTicket]=useState(false),[note,setNote]=useState('');
+ useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
+ const [d,error]=useLoad<HostSupport>(()=>api.hostSupport(q,state,offset),[q,state,offset],onExpired);
+ const c=d?.counters;
+ const date=(v:string)=>new Date(v).toLocaleDateString('ru-RU');
+ const cell=(x:HostSupport['items'][number])=>{if(!x.support_ends)return <span className="muted"><span className="hdot h-grey"/> срок неизвестен</span>;const days=Math.ceil((Date.parse(x.support_ends)-Date.now())/86400000);return x.state==='ended'?<span className="problem-text"><span className="hdot h-red"/> закончилась</span>:x.state==='soon'?<span><span className="hdot h-yellow"/> через {days} дн</span>:<span><span className="hdot h-green"/> {new Date(x.support_ends).getFullYear()}</span>};
+ const kpis:[string,number|undefined,string,string][]=[['ended',c?.ended,'ОС без поддержки','m'],['soon',c?.soon,'поддержка заканчивается за 90 дн','w'],['unknown',c?.unknown,'срок поддержки неизвестен',''],['',undefined,'все','']];
+ const row=d?.items.find(x=>x.asset_uid===sel)??null;
+ const stName:Record<string,string>={ended:'закончилась',soon:'заканчивается за 90 дн',unknown:'срок неизвестен',ok:'действует'};
+ return <div className="mk cov">
+  <div className="kpis sup-kpis" role="toolbar" aria-label="Сводка поддержки">{kpis.map(([k,v,l,t])=><button key={k||'all'} className={'kpi '+t+(state===k?' on':'')} aria-pressed={state===k} onClick={()=>{setState(k);setOffset(0)}}>{v!==undefined?<b>{v.toLocaleString('ru-RU')}</b>:null}{l}</button>)}</div>
+  <div className="toolbar"><input className="inp" style={{flex:1,width:'auto'}} aria-label="Поиск по поддержке" placeholder="Имя, ОС, IP" value={typed} onChange={e=>setTyped(e.target.value)}/></div>
+  <div className="toolbar">{state?<span className="chip">Поддержка ОС: {stName[state]} <button className="chip-x" aria-label="Убрать фильтр поддержки" onClick={()=>setState('')}>×</button></span>:null}{state||typed?<button className="a" style={{fontSize:12.5,color:'var(--muted)'}} onClick={()=>{setState('');setTyped('')}}>Сбросить</button>:null}</div>
+  {error?<p className="problem-text">{errorMessage(error)}</p>:null}{note?<p className="ok-t" role="status">{note}</p>:null}
+  <div className="card"><table><thead><tr><th>Хост</th><th>ОС</th><th>Поддержка ОС</th><th>Оборудование</th><th>Система</th></tr></thead><tbody>
+   {(d?.items??[]).map(x=><tr key={x.asset_uid} className={'click'+(sel===x.asset_uid?' sel':'')} onClick={()=>setSel(x.asset_uid)}><td><button className="a" onClick={e=>{e.stopPropagation();onOpenAsset(x.asset_uid)}}>{x.name}</button></td><td>{x.os||<span className="muted">нет сведений</span>}</td><td>{cell(x)}</td><td>{x.hardware||<span className="muted">—</span>}</td><td>{x.system||<span className="muted">—</span>}</td></tr>)}
+  </tbody></table>{d&&!d.items.length?<p className="muted pad13">Хостов нет.</p>:null}
+  <div className="pad13 muted" style={{fontSize:12.5}}>Сроки — встроенный справочник производителей (Windows, Ubuntu, Debian, RHEL/CentOS, VMware ESXi); для остальных ОС срок не известен и не подставляется. 100 на странице{offset>0?<> · <button className="a" onClick={()=>setOffset(Math.max(0,offset-100))}>← Назад</button></>:null}{d&&offset+100<d.total?<> · <button className="a" onClick={()=>setOffset(offset+100)}>Далее →</button></>:null}</div></div>
+  {row?<div className="side-r slide" role="complementary" aria-label={'Поддержка '+row.name} style={{width:460}}><div className="hdr"><div style={{flex:1}}><h2 style={{margin:0,fontSize:20,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>{row.name} {row.state==='ended'?<span className="state-pill st-red">поддержка закончилась</span>:row.state==='soon'?<span className="state-pill st-yellow">поддержка заканчивается</span>:null}</h2><div className="muted">{[row.os,row.ip,row.system].filter(Boolean).join(' · ')}</div></div><button className="drawer-x" aria-label="Закрыть" onClick={()=>setSel(null)}>×</button></div>
+   <div className="pad13" style={{display:'flex',flexDirection:'column',gap:12}}><section className="card"><h3>Жизненный цикл</h3><div className="kv2 bare pad13">
+    <div><span className="muted">ОС</span><span>{row.os||'нет сведений'}{row.support_ends?<> · <span className={row.state==='ended'?'problem-text':row.state==='soon'?'amber-text':''}>поддержка {row.state==='ended'?'закончилась':'до'} {date(row.support_ends)}</span></>:<span className="muted"> · срок поддержки неизвестен</span>}</span></div>
+    <div><span className="muted">Оборудование</span><span>{row.hardware||'нет сведений'}</span></div>
+    <div><span className="muted">Гарантия</span><span className="muted">нет данных — появится с договорами</span></div></div></section>
+    <div style={{display:'flex',gap:8}}><button className="btn p" onClick={()=>onOpenAsset(row.asset_uid)}>Открыть карточку</button>{canWrite?<button className="btn" onClick={()=>setTicket(true)}>Создать обращение</button>:null}</div></div></div>:null}
+  {ticket&&row?<TicketDialog csrf={csrf} title={row.name+': ОС без поддержки'} assetUid={row.asset_uid} description={'ОС '+row.os+(row.support_ends?', поддержка до '+date(row.support_ends):'')} onClose={()=>setTicket(false)} onCreated={n=>{setTicket(false);setNote('Создано обращение '+n)}} onExpired={onExpired}/>:null}
  </div>;
 }

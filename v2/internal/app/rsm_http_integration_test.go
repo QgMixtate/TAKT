@@ -530,6 +530,18 @@ func TestC54RSMHTTP(t *testing.T) {
 			t.Fatalf("gap=agent returned a host with an agent: %+v", cv.Items)
 		}
 	}
+	// итоговые макеты 22–23: срок поддержки ОС; неизвестная ОС — «unknown», без выдуманной даты
+	var sp struct {
+		Total    int            `json:"total"`
+		Counters map[string]int `json:"counters"`
+	}
+	_ = json.Unmarshal(get("/api/v1/hosts/support", "HostSupport"), &sp)
+	if sp.Total < 2 || sp.Counters["ended"]+sp.Counters["soon"]+sp.Counters["ok"]+sp.Counters["unknown"] != sp.Total {
+		t.Fatalf("host support: %+v", sp)
+	}
+	if code, _, _ := b.request(t, "GET", "/api/v1/hosts/support?state=bogus", "", "", "", nil); code != 422 && code != 400 {
+		t.Fatal("unknown support state", code)
+	}
 	if code, _, _ := b.request(t, "GET", "/api/v1/hosts/facets?field=bogus", "", "", "", nil); code != 422 && code != 400 {
 		t.Fatal("unknown facet field", code)
 	}

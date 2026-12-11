@@ -327,6 +327,23 @@ func (r *Registry) hostRegistryHandlers(h map[string]rsmRoute) {
 		out, e := r.HostCoverage(ctx, id, f, q.Get("gap"), offset)
 		reply(w, req, out, e)
 	})
+	// итоговые макеты 22–23: «Хосты → Поддержка»
+	h["GET /api/v1/hosts/support"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		q, ok := queryOnly(w, req, "q", "state", "offset")
+		if !ok {
+			return
+		}
+		offset := 0
+		if v := q.Get("offset"); v != "" {
+			var e error
+			if offset, e = strconv.Atoi(v); e != nil {
+				cmdbError(w, req, domain.Invalid)
+				return
+			}
+		}
+		out, e := r.HostSupport(ctx, id, q.Get("q"), q.Get("state"), offset)
+		reply(w, req, out, e)
+	})
 	h["GET /api/v1/hosts/tree"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		q, ok := queryOnly(w, req, "by")
 		if !ok {

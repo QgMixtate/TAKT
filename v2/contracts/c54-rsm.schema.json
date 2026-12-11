@@ -4812,6 +4812,87 @@
     "gaps"
    ],
    "additionalProperties": false
+  },
+  "HostSupport": {
+   "description": "Итоговые макеты 22–23: «Хосты → Поддержка» (GET /api/v1/hosts/support)",
+   "type": "object",
+   "properties": {
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 100,
+     "items": {
+      "type": "object",
+      "properties": {
+       "asset_uid": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "os": {
+        "type": "string"
+       },
+       "support_ends": {
+        "oneOf": [
+         {
+          "type": "string",
+          "format": "date-time"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "state": {
+        "enum": [
+         "ended",
+         "soon",
+         "ok",
+         "unknown"
+        ]
+       },
+       "hardware": {
+        "type": "string"
+       },
+       "system": {
+        "type": "string"
+       },
+       "ip": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "asset_uid",
+       "name",
+       "os",
+       "support_ends",
+       "state",
+       "hardware",
+       "system",
+       "ip"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "counters": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   },
+   "required": [
+    "total",
+    "items",
+    "counters"
+   ],
+   "additionalProperties": false
   }
  }
 }
