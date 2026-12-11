@@ -4689,6 +4689,129 @@
     "items"
    ],
    "additionalProperties": false
+  },
+  "HostCoverage": {
+   "description": "Итоговый макет 20: «Хосты → Покрытие» (GET /api/v1/hosts/coverage)",
+   "type": "object",
+   "properties": {
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 100,
+     "items": {
+      "type": "object",
+      "properties": {
+       "asset_uid": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "system": {
+        "type": "string"
+       },
+       "agent": {
+        "enum": [
+         "yes",
+         "no",
+         "na"
+        ]
+       },
+       "collector": {
+        "enum": [
+         "yes",
+         "no",
+         "na"
+        ]
+       },
+       "ad": {
+        "enum": [
+         "yes",
+         "no",
+         "na"
+        ]
+       },
+       "platform": {
+        "enum": [
+         "yes",
+         "no",
+         "na"
+        ]
+       },
+       "antivirus": {
+        "enum": [
+         "yes",
+         "no",
+         "na"
+        ]
+       },
+       "monitoring": {
+        "enum": [
+         "yes",
+         "no",
+         "na"
+        ]
+       },
+       "gaps": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "required": [
+       "asset_uid",
+       "name",
+       "system",
+       "agent",
+       "collector",
+       "ad",
+       "platform",
+       "antivirus",
+       "monitoring",
+       "gaps"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "totals": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "object",
+      "properties": {
+       "yes": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "no": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "required": [
+       "yes",
+       "no"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "gaps": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   },
+   "required": [
+    "total",
+    "items",
+    "totals",
+    "gaps"
+   ],
+   "additionalProperties": false
   }
  }
 }

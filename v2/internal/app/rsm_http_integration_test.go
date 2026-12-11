@@ -508,6 +508,28 @@ func TestC54RSMHTTP(t *testing.T) {
 	if len(fc.Items) == 0 || fc.Items[0].Count < 1 {
 		t.Fatalf("host facets by freshness: %+v", fc)
 	}
+	// итоговый макет 20: покрытие по фильтру и быстрый фильтр «без агента»
+	var cv struct {
+		Total int            `json:"total"`
+		Gaps  map[string]int `json:"gaps"`
+		Items []struct {
+			Agent string `json:"agent"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(get("/api/v1/hosts/coverage", "HostCoverage"), &cv)
+	if cv.Total < 2 || len(cv.Items) != cv.Total {
+		t.Fatalf("host coverage: %+v", cv)
+	}
+	noAgent := cv.Gaps["agent"]
+	_ = json.Unmarshal(get("/api/v1/hosts/coverage?gap=agent", "HostCoverage"), &cv)
+	if cv.Total != noAgent {
+		t.Fatalf("coverage gap filter: %d != %d", cv.Total, noAgent)
+	}
+	for _, x := range cv.Items {
+		if x.Agent != "no" {
+			t.Fatalf("gap=agent returned a host with an agent: %+v", cv.Items)
+		}
+	}
 	if code, _, _ := b.request(t, "GET", "/api/v1/hosts/facets?field=bogus", "", "", "", nil); code != 422 && code != 400 {
 		t.Fatal("unknown facet field", code)
 	}

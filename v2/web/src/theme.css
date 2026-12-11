@@ -1415,3 +1415,6 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .fp-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
 .mk .views-list{display:flex;flex-direction:column;padding:8px 14px}.mk .vl-cap{font-weight:700;font-size:14px;background:#F3F5F9;padding:8px 10px;margin-top:6px}
 .mk .vl-item{display:flex;justify-content:space-between;border:0;border-bottom:1px solid var(--line-2);background:#fff;padding:9px 10px;font-size:13.5px;text-align:left}.mk .vl-item.on{background:#EEF5FB;box-shadow:inset 3px 0 0 var(--blue)}
+/* итоговый макет 20 — покрытие */
+.mk.cov{min-height:0;background:none;gap:10px}.mk .cov-yes{color:var(--ok);font-weight:700}.mk .cov-no{color:var(--magenta);font-weight:700}
+.mk .cov-sum td{background:#FAFBFC;font-size:13px}.mk .chip.on{background:#EEF5FB;border-color:var(--blue)}

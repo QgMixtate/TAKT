@@ -102,7 +102,8 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
    <section className="hosts-main">
     <div className="screen-head"><h1>Хосты</h1><span className="muted">{page?fmt(page.total)+' по фильтру из '+fmt(c?.total??0):'…'}</span></div>
     <div className="card-tabs-bar page-tabs" role="tablist" aria-label="Хосты">{([['list','Список'],['coverage','Покрытие'],['support','Поддержка'],['vulns','Уязвимости']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
-    {tab!=='list'?<div className="empty"><h3>{({coverage:'Покрытие',support:'Поддержка',vulns:'Уязвимости'} as Record<string,string>)[tab]}</h3><p>Экран в работе (итоговые макеты {({coverage:'20',support:'22–23',vulns:'35'} as Record<string,string>)[tab]}).</p></div>:<>
+    {tab==='coverage'?<CoverageView query={query} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
+    {tab!=='list'&&tab!=='coverage'?<div className="empty"><h3>{({coverage:'Покрытие',support:'Поддержка',vulns:'Уязвимости'} as Record<string,string>)[tab]}</h3><p>Экран в работе (итоговые макеты {({coverage:'20',support:'22–23',vulns:'35'} as Record<string,string>)[tab]}).</p></div>:<>
     <div className="filter-row"><select className="view-select" aria-label="Представление" value={curView?.name??''} onChange={e=>{if(e.target.value==='+save'){saveView();return}if(e.target.value==='+cols'){setColMenu(true);return}if(e.target.value==='+csv'){location.href=api.hostsCSVURL(query);return}if(e.target.value==='+del'){if(curView&&views.includes(curView))saveViews(views.filter(v=>v!==curView));return}const v=allViews.find(x=>x.name===e.target.value);if(v)applyView(v)}}>
       {!curView?<option value="">Представление: свой фильтр ▾</option>:null}{allViews.map(v=><option key={v.name} value={v.name}>Представление: {v.name}</option>)}<option value="+cols">Колонки…</option><option value="+csv">Выгрузить CSV по фильтру</option>{curView&&views.includes(curView)?<option value="+del">Удалить «{curView.name}»</option>:null}</select>
      <input className="toolbar-search filter-search" aria-label="Поиск хостов" placeholder="Имя, IP, пользователь" value={typed} onChange={e=>setTyped(e.target.value)}/>
@@ -188,5 +189,33 @@ function FilterPanel({query,current,onPick,onClose,onExpired}:{query:HostQuery;c
    <small className="muted">Счётчики — с учётом остальных фильтров</small>
    <div className="fp-btns">{cur?<button className="btn" onClick={()=>onPick(field,undefined)}>Убрать</button>:null}<button className="btn" onClick={onClose}>Отмена</button><button className="btn p" disabled={!chosen||chosen===cur} onClick={()=>{const x=values.find(v=>v.value===chosen);onPick(field,chosen??undefined,x?.label)}}>Применить</button></div>
   </div>
+ </div>;
+}
+
+// итоговый макет 20: «Хосты → Покрытие» — агент, коллектор, AD, платформа, антивирус по каждому хосту, итоги по фильтру
+// (процент и «нет: N»), быстрые фильтры пробелов; справа — пробелы выбранного хоста и действия.
+const covCols:[string,string][]=[['agent','Агент'],['collector','Коллектор'],['ad','AD'],['platform','Платформа'],['antivirus','Антивирус']];
+const gapNames:[string,string][]=[['agent','Без агента'],['antivirus','Без антивируса'],['ad','Нет в AD'],['monitoring','Нет в мониторинге'],['multi','Два и более пробела']];
+function CoverageView({query,csrf,canWrite,onOpenAsset,onExpired}:{query:HostQuery;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
+ const [gap,setGap]=useState(''),[offset,setOffset]=useState(0),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[sel,setSel]=useState<string|null>(null),[note,setNote]=useState('');
+ useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
+ const [d,error]=useLoad(()=>api.hostCoverage({...query,q:q||query.q},gap,offset),[JSON.stringify(query),q,gap,offset],onExpired);
+ const mark=(v:string)=>v==='yes'?<span className="cov-yes" aria-label="есть">✓</span>:v==='no'?<span className="cov-no" aria-label="нет">—</span>:<span className="muted">н/п</span>;
+ const pct=(k:string)=>{const t=d?.totals[k];if(!t||t.yes+t.no===0)return null;return Math.round(t.yes*1000/(t.yes+t.no))/10};
+ const row=d?.items.find(x=>x.asset_uid===sel)??null;
+ const why:Record<string,[string,string]>={agent:['Агент','не установлен'],collector:['Коллектор','не видит хост'],ad:['AD','нет в каталоге'],platform:['Платформа','нет в снимках платформ'],antivirus:['Антивирус','нет данных'],monitoring:['Мониторинг','не подключён']};
+ return <div className="mk cov">
+  <div className="toolbar"><input className="inp" style={{flex:1,width:'auto'}} aria-label="Поиск по покрытию" placeholder="Имя, IP, система" value={typed} onChange={e=>setTyped(e.target.value)}/></div>
+  <div className="toolbar">{gapNames.map(([k,l])=><button key={k} className={'chip'+(k==='multi'?' d':'')+(gap===k?' on':'')} aria-pressed={gap===k} onClick={()=>{setGap(gap===k?'':k);setOffset(0)}}>{l} · {(d?.gaps[k]??0).toLocaleString('ru-RU')}</button>)}{gap?<button className="a" style={{fontSize:12.5,color:'var(--muted)'}} onClick={()=>setGap('')}>Сбросить</button>:null}</div>
+  {error?<p className="problem-text">{errorMessage(error)}</p>:null}{note?<p className="ok-t" role="status">{note}</p>:null}
+  <div className="card"><table className="cov-table"><thead><tr><th>Хост</th><th>Система</th>{covCols.map(([k,l])=><th key={k} style={{textAlign:'center'}}>{l}</th>)}</tr></thead><tbody>
+   <tr className="cov-sum"><td colSpan={2}>Покрытие по фильтру · {(d?.totals.hosts?.yes??0).toLocaleString('ru-RU')} хостов</td>{covCols.map(([k])=>{const p=pct(k);return <td key={k} style={{textAlign:'center'}}>{p==null?<span className="muted">н/п</span>:<><b className={p>=95?'ok-t':'amber-text'}>{p.toLocaleString('ru-RU')}&nbsp;%</b><br/><small className="muted">нет: {(d?.totals[k]?.no??0).toLocaleString('ru-RU')}</small></>}</td>})}</tr>
+   {(d?.items??[]).map(x=><tr key={x.asset_uid} className={'click'+(sel===x.asset_uid?' sel':'')} onClick={()=>setSel(x.asset_uid)}><td><button className="a" onClick={e=>{e.stopPropagation();onOpenAsset(x.asset_uid)}}>{x.name}</button></td><td>{x.system||<span className="muted">—</span>}</td>{covCols.map(([k])=><td key={k} style={{textAlign:'center'}}>{mark((x as unknown as Record<string,string>)[k])}</td>)}</tr>)}
+  </tbody></table>
+  <div className="pad13 muted" style={{fontSize:13}}>н/п — не применяется · 100 на странице{offset>0?<> · <button className="a" onClick={()=>setOffset(Math.max(0,offset-100))}>← Назад</button></>:null}{d&&offset+100<d.total?<> · <button className="a" onClick={()=>setOffset(offset+100)}>Далее →</button></>:null}</div></div>
+  {row?<div className="side-r slide" role="complementary" aria-label={'Покрытие '+row.name} style={{width:440}}><div className="hdr"><h2 style={{margin:0,fontSize:19,flex:1}}>{row.name} · {row.gaps} {row.gaps===1?'пробел':row.gaps<5?'пробела':'пробелов'}</h2><button className="drawer-x" aria-label="Закрыть" onClick={()=>setSel(null)}>×</button></div>
+   <div className="pad13" style={{display:'flex',flexDirection:'column',gap:12}}><ul className="chg-list">{Object.entries(why).map(([k,[l,bad]])=>{const v=(row as unknown as Record<string,string>)[k];return <li key={k}><span><span className={'hdot h-'+(v==='yes'?'green':v==='no'?'red':'grey')}/> {l}</span><span className={v==='no'?'':'muted'}>{v==='yes'?'есть':v==='no'?bad:'не применяется'}</span></li>})}</ul>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="btn" onClick={()=>onOpenAsset(row.asset_uid)}>Карточка хоста</button>{canWrite?<button className="btn p" onClick={()=>void api.hostsCollect(csrf,{asset_uids:[row.asset_uid]}).then(r=>setNote('Сбор запрошен: целей '+r.requested+(r.no_target?', без цели сбора '+r.no_target+' — установите агент или заведите цель':''))).catch(e=>setNote(errorMessage(e)))}>Собрать сейчас</button>:null}</div>
+    <p className="muted" style={{fontSize:12.5}}>Агент ставится пакетом из «Источники → Установка»; коллектор видит хост после обнаружения подсети; мониторинг — метрики агента Linux.</p></div></div>:null}
  </div>;
 }
