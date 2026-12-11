@@ -1,10 +1,10 @@
 import {KubernetesCard} from './k8s';
 import {LabelEditor} from './labels';
 import {PlatformPanel,ago} from './platforms';
-import {Drop} from './mk';
+import {Drop,Th} from './mk';
 import {stateName} from './itsm';
 import {useEffect,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMHostRow,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMSystemState,type RSMTicketList,type Subject,type TicketKind} from './api';
+import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMSystemState,type RSMTicketList,type Subject,type TicketKind} from './api';
 import {critLabel,problemsText} from './systems';
 import {SystemCard as SystemEdit,ComponentCard as ComponentEdit} from './rsm';
 
@@ -180,12 +180,11 @@ function PeopleEditor({card,csrf,canWrite,directions,onSaved,onExpired}:{card:RS
  </form></section>;
 }
 
-function freshText(h:RSMHostRow){if(!h.last_inventory_at)return 'нет данных';const days=Math.floor((Date.now()-Date.parse(h.last_inventory_at))/86400000);return days>=1?'устарело '+days+' дн':'актуально'}
 type CompTab='hosts'|'baseline'|'software'|'changes'|'tickets';
 export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSystem,onOpenAsset,onExpired,onCrumbs}:{id:string;csrf:string;canWrite:boolean;onBack:()=>void;backLabel:string;onOpenSystem:(uid:string)=>void;onOpenAsset:(uid:string)=>void;onExpired:()=>void;onCrumbs:(c:string[])=>void}){
  const [tab,setTab]=useState<CompTab>('hosts'),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[site,setSite]=useState(''),[color,setColor]=useState(''),[offset,setOffset]=useState(0);
  const [picked,setPicked]=useState<Set<string>>(new Set()),[busy,setBusy]=useState(false),[actError,setActError]=useState<unknown>(null),[note,setNote]=useState('');
- const [hidden,setHidden]=useState<Set<string>>(new Set()),[colMenu,setColMenu]=useState(false),[manage,setManage]=useState(false),[setup,setSetup]=useState(false);
+ const [manage,setManage]=useState(false),[setup,setSetup]=useState(false),[view,setView]=useState<'all'|'stale'|'dev'>('all'),[addF,setAddF]=useState(false),[sort,setSort]=useState(''),[desc,setDesc]=useState(false);
  useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
  const [d,error,reload]=useLive<RSMComponentCard>(()=>api.rsmComponentCard(id,{q,site,color,offset}),[id,q,site,color,offset],onExpired);
  useEffect(()=>{if(d)onCrumbs([d.system_name,d.environment.name,d.component.name])},[d?.component.name,d?.system_name]);
@@ -193,40 +192,58 @@ export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSyste
  if(!d)return <p className="muted pad" role="status">Загрузка карточки…</p>;
  // №113: число хостов в шапке — по привязкам сейчас (состояние РСМ пересчитывается раз в 5 мин)
  const c=d.component,st=d.state,hosts=!q&&!site&&!color?d.matched:(st?.hosts??0),stale=(st?.problems.stale??0)+(st?.problems.no_data??0),dev=d.baseline_summary.reduce((n,b)=>n+b.deviations,0);
- const keys=d.baseline_summary.map(b=>b.key);
- const cols:[string,string][]=[['ip','IP-адрес'],['site','Площадка'],['fresh','Актуальность'],...d.baseline_summary.map(b=>[b.key,b.key==='os'?'ОС':b.label] as [string,string]),['collected','Сбор']];
- const show=(k:string)=>!hidden.has(k);
+ // итоговый макет 06: шапка с бейджами проблем, поля «Ответственная группа / Площадки / Актуальность / Эталон»,
+ // вкладка «Хосты»: «Все / Устарели / С отклонениями», представление и поиск, колонки ПО эталона, справа — отклонения и изменения.
+ const keys=d.baseline_summary.map(b=>b.key).filter(k=>k!=='os');
+ const cellOf=(h:RSMComponentCard['hosts'][number],k:string)=>{const b=d.baseline_summary.find(x=>x.key===k)!;const v=h.values[k];const bad=v===undefined?false:k==='os'?!v.toLowerCase().includes(b.expected.toLowerCase()):b.expected?!v.split(', ').some(x=>x.startsWith(b.expected)):false;const missing=v===undefined&&k!=='os'&&Object.keys(h.values).some(x=>x.startsWith('software:'));return {v,bad,missing}};
+ const deviates=(h:RSMComponentCard['hosts'][number])=>d.baseline_summary.some(b=>{const x=cellOf(h,b.key);return x.bad||x.missing});
  async function unbind(){if(!window.confirm('Отвязать выбранные хосты ('+picked.size+') от компонента? Изменение попадёт в историю.'))return;setBusy(true);setActError(null);try{for(const h of d!.hosts.filter(x=>picked.has(x.asset_uid)&&x.binding_id))await api.rsmUnbind(h.binding_id,csrf);setPicked(new Set());reload()}catch(e){setActError(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  const baselineSummary=d.baseline_summary.map(b=>(b.key==='os'?'':b.label+' ')+(b.expected||'есть')).join(' · ');
- const okHosts=d.hosts.filter(h=>h.color==='green').length;
- return <div className="card-page">
+ const devHosts=d.hosts.filter(deviates).length;
+ const age=(h:RSMComponentCard['hosts'][number])=>h.last_inventory_at?Date.now()-Date.parse(h.last_inventory_at):Infinity;
+ let rows=d.hosts.filter(h=>view!=='dev'||deviates(h));
+ if(sort){const key=(h:RSMComponentCard['hosts'][number]):string|number=>sort==='name'?h.name:sort==='ip'?(h.ip||'').split('.').map(x=>x.padStart(3,'0')).join('.'):sort==='site'?(h.site||''):sort==='fresh'?age(h):(h.values[sort]??'');rows=[...rows].sort((x,y)=>{const a=key(x),b=key(y);const r=typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),'ru');return desc?-r:r})}
+ const onSort=(k:string)=>{if(sort===k)setDesc(!desc);else{setSort(k);setDesc(k==='fresh')}};
+ const freshShort=(h:RSMComponentCard['hosts'][number])=>{if(!h.last_inventory_at)return 'нет данных';const days=Math.floor(age(h)/86400000);return days<1?'сегодня':days+' дн'};
+ const pickView=(v:'all'|'stale'|'dev')=>{setView(v);setColor(v==='stale'?'red':'');setOffset(0)};
+ const views:[typeof view,string][]=[['all','Все'],['stale','Устарели'],['dev','С отклонениями']];
+ return <div className="card-page syscard">
   <header className="card-header">
-   <small className="kicker">Компонент системы <button className="link plain" onClick={()=>onOpenSystem(d.service_uid)}>{d.system_name}</button> · среда {d.environment.name.toLowerCase()}</small>
-   <div className="card-title"><h1>{c.name}</h1><LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/><span className="pill">{fmt(hosts)} {plural(hosts,'хост','хоста','хостов')}</span>{stale?<span className="pill pill-bad">{fmt(stale)} {plural(stale,'устарел','устарели','устарели')}</span>:null}{dev?<span className="pill pill-warn">расхождение версий</span>:null}
-    <span className="title-actions"><a className="button" href={'/api/v1/rsm/components/'+encodeURIComponent(id)+'/hosts.csv'} download>Экспорт</a><button className="button" onClick={()=>setTab('baseline')}>Сравнить с эталоном</button><CollectButton kind="components" id={id} label="Собрать по компоненту" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
-   <div className="kpis"><Kpi label="Роль">{c.role??(c.critical?'критичный компонент':<span className="muted">не задана</span>)}</Kpi><Kpi label="Ответственный">{d.it_subject_name??<span className="muted">не задан</span>}</Kpi><Kpi label="Площадки">{d.sites.length?d.sites.map(x=>(x.name||'—')+' · '+x.count).join(', '):'—'}</Kpi><Kpi label="Сеть">{d.networks.length?d.networks.map(x=>x.name).join(', '):'—'}</Kpi><Kpi label="Данные актуальны">{hosts&&st?fmt(st.fresh)+' из '+fmt(hosts):'—'}</Kpi><Kpi label="Эталон">{baselineSummary||<span className="muted">не задан</span>}</Kpi></div>
+   <small className="kicker">Компонент · <button className="link plain" onClick={()=>onOpenSystem(d.service_uid)}>{d.system_name}</button> · среда {d.environment.name.toLowerCase()}</small>
+   <div className="card-title"><h1>{c.name}</h1>{stale?<span className="state-pill st-red">{fmt(stale)} {plural(stale,'устарел','устарели','устарели')}</span>:null}{dev?<span className="state-pill st-yellow">отклонение от эталона</span>:null}{!stale&&!dev&&st?<span className={'state-pill st-'+st.color}>{colorWord[st.color]}</span>:null}
+    {d.labels.length?<span className="lbl-count" tabIndex={0}>метки · {d.labels.length}<span className="lbl-pop" role="tooltip">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></span></span>:null}
+    <span className="title-actions"><button className="button" onClick={()=>setTab('baseline')}>Сравнить с эталоном</button>
+     <details className="more-menu"><summary className="button" aria-label="Ещё действия">⋯</summary><div className="popover right"><a className="menu-item" href={'/api/v1/rsm/components/'+encodeURIComponent(id)+'/hosts.csv'} download>Экспорт хостов (CSV)</a>{canWrite?<button className="menu-item" onClick={e=>{setTab('hosts');setManage(true);(e.currentTarget.closest('details') as HTMLDetailsElement).open=false}}>Привязка и правила</button>:null}{!d.labels.length&&canWrite?<div className="menu-item">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></div>:null}</div></details>
+     <CollectButton kind="components" id={id} label="Собрать по компоненту" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
+   <div className="kpis four"><Kpi label="Ответственная группа">{d.it_subject_name??<span className="muted">не задана</span>}</Kpi><Kpi label="Площадки">{d.sites.length?d.sites.map(x=>(x.name||'—')+' · '+x.count).join(', '):'—'}</Kpi><Kpi label="Актуальность">{hosts&&st?fmt(st.fresh)+' из '+fmt(hosts):'—'}</Kpi><Kpi label="Эталон">{baselineSummary||<span className="muted">не задан</span>}</Kpi></div>
   </header>
-  <Tabs<CompTab> tabs={[['hosts','Хосты · '+fmt(hosts)],['baseline','Отклонения от эталона'],['software','ПО и версии'],['changes','Изменения'],['tickets','Обращения'+(d.tickets_total?' · '+fmt(d.tickets_total):'')]]} value={tab} onChange={setTab}/>
+  <Tabs<CompTab> tabs={[['hosts','Хосты · '+fmt(hosts)],['baseline','Отклонения от эталона'],['software','ПО'],['changes','История'],['tickets','Обращения'+(d.tickets_total?' · '+fmt(d.tickets_total):'')]]} value={tab} onChange={setTab}/>
   <Err e={actError}/>
-  {tab==='hosts'?<div className="card-grid">
-   <div className="card-col">{d.placement.length?(()=>{const risky=d.placement.filter(g=>g.hosts.length>=2&&d.placement_hosts>=2);const host=(u:string)=>d.hosts.find(h=>h.asset_uid===u)?.name??u.slice(0,8);return <section className="panel"><header><h3>Размещение хостов</h3><small className="muted">ВМ на {d.placement.length} {d.placement.length===1?'гипервизоре':'гипервизорах'} · физических и без платформы: {d.placement_hosts-d.placement.reduce((n,g)=>n+g.hosts.length,0)}</small></header>
-     <table className="panel-table"><thead><tr><th>Гипервизор</th><th>Кластер</th><th>Хостов</th><th>Хосты</th></tr></thead><tbody>{d.placement.map(g=><tr key={g.platform+g.hypervisor}><td>{g.hypervisor_asset_uid?<button className="link plain" onClick={()=>onOpenAsset(g.hypervisor_asset_uid!)}>{g.hypervisor}</button>:g.hypervisor}</td><td>{g.cluster??'—'}</td><td className={g.hosts.length>=2?'problem-text':''}>{g.hosts.length}</td><td className="muted">{g.hosts.slice(0,4).map(host).join(', ')}{g.hosts.length>4?' …':''}</td></tr>)}</tbody></table>
-     {risky.length?<p className="pad problem-text"><span className="hdot h-red"/>{risky.map(g=>g.hosts.length+' из '+d.placement_hosts+' хостов — на одном гипервизоре '+g.hypervisor).join('; ')}: его отказ остановит их одновременно. Разнесите ВМ (правило анти-affinity в платформе).</p>:null}</section>})():null}<section className="panel"><header><h3>Хосты компонента</h3><span className="header-actions">{canWrite?<button className="button" onClick={()=>setManage(!manage)} aria-expanded={manage}>Привязка и правила</button>:null}<span className="menu-anchor"><button className="button" onClick={()=>setColMenu(!colMenu)} aria-expanded={colMenu}>Колонки</button>{colMenu?<div className="popover right" role="dialog" aria-label="Колонки хостов">{cols.map(([k,l])=><label key={k} className="check"><input type="checkbox" checked={show(k)} onChange={e=>{const n=new Set(hidden);if(e.target.checked)n.delete(k);else n.add(k);setHidden(n)}}/>{l}</label>)}<button className="button small" onClick={()=>setColMenu(false)}>Готово</button></div>:null}</span></span></header>
-    {manage?<div className="manage-box"><ComponentEdit id={id} csrf={csrf} canWrite={canWrite} onBack={onBack} onOpenAsset={onOpenAsset} onExpired={onExpired} embedded onChanged={reload}/><button className="link" onClick={()=>{setManage(false);reload()}}>Готово — обновить список</button></div>:null}
-    <div className="panel-filters"><input placeholder="Фильтр: хост, IP" aria-label="Фильтр хостов" value={typed} onChange={e=>setTyped(e.target.value)}/><select aria-label="Площадка" value={site} onChange={e=>{setSite(e.target.value);setOffset(0)}}><option value="">Все площадки</option>{d.sites.map(x=><option key={x.name} value={x.name}>{x.name||'—'}</option>)}</select><select aria-label="Состояние" value={color} onChange={e=>{setColor(e.target.value);setOffset(0)}}><option value="">Любое состояние</option><option value="red">устарело / пропал</option><option value="yellow">требует внимания</option><option value="grey">нет данных</option><option value="green">актуально</option></select><span className="muted counter">{fmt(d.hosts.length)} из {fmt(d.matched)}{okHosts&&okHosts<d.hosts.length?' · ещё '+fmt(okHosts)+' актуальны':''}</span></div>
-    {picked.size&&canWrite?<div className="bulk-bar">Выбрано: {picked.size} <button className="button small" disabled={busy} onClick={()=>void unbind()}>Отвязать от компонента</button> <button className="link" onClick={()=>setPicked(new Set())}>снять выбор</button></div>:null}
-    {d.hosts.length===0?<p className="muted pad">{hosts===0?'Хостов нет — привяжите их кнопкой «Привязка и правила».':'По фильтру хостов нет.'}</p>:
-    <div className="table-scroll"><table className="panel-table hosts-table"><thead><tr><th className="cb">{canWrite?<input type="checkbox" aria-label="Выбрать все" checked={d.hosts.every(h=>picked.has(h.asset_uid))} onChange={e=>setPicked(e.target.checked?new Set(d.hosts.map(h=>h.asset_uid)):new Set())}/>:null}</th><th>Хост</th>{cols.filter(([k])=>show(k)).map(([k,l])=><th key={k}>{l}</th>)}</tr></thead>
-     <tbody>{d.hosts.map(h=><tr key={h.asset_uid}><td className="cb">{canWrite?<input type="checkbox" aria-label={'Выбрать '+(h.name||h.asset_uid)} checked={picked.has(h.asset_uid)} onChange={e=>{const n=new Set(picked);if(e.target.checked)n.add(h.asset_uid);else n.delete(h.asset_uid);setPicked(n)}}/>:null}</td>
-      <td><button className="link plain mono-link" onClick={()=>onOpenAsset(h.asset_uid)}>{h.name||h.asset_uid.slice(0,8)}</button>{h.is_primary?null:<small className="muted"> · общий</small>}</td>
-      {show('ip')?<td>{h.ip||'—'}</td>:null}{show('site')?<td>{h.site||'—'}</td>:null}
-      {show('fresh')?<td><span className={'hdot h-'+h.color}/> {freshText(h)}</td>:null}
-      {keys.filter(k=>show(k)).map(k=>{const b=d.baseline_summary.find(x=>x.key===k)!;const v=h.values[k];const bad=v===undefined?false:k==='os'?!v.toLowerCase().includes(b.expected.toLowerCase()):b.expected?!v.split(', ').some(x=>x.startsWith(b.expected)):false;const missing=v===undefined&&k!=='os'&&Object.keys(h.values).some(x=>x.startsWith('software:'));return <td key={k} className={missing?'problem-text':v===undefined?'muted':bad?'amber-text':''}>{v??(missing?'нет':'—')}</td>})}
-      {show('collected')?<td className="muted">{when(h.last_inventory_at)}</td>:null}</tr>)}</tbody></table></div>}
-    {d.next_offset!=null||offset>0?<div className="pager"><small>по 100</small><div><button className="button small" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-100))}>← Назад</button><button className="button small" disabled={d.next_offset==null} onClick={()=>setOffset(d.next_offset!)}>Далее →</button></div></div>:null}
-   </section></div>
-   <div className="card-col"><BaselinePanel d={d} onSetup={canWrite?()=>setSetup(true):undefined}/></div>
-  </div>:null}
+  {tab==='hosts'?<div className="mk syscard-body"><div className="syscard-main">
+   <div className="tabs comp-views" role="toolbar" aria-label="Хосты компонента">{views.map(([k,l])=><button key={k} className={view===k?'on':''} aria-pressed={view===k} onClick={()=>pickView(k)}>{k==='stale'?<b>{fmt(stale)} </b>:k==='dev'?<b>{fmt(devHosts)} </b>:null}{l}</button>)}</div>
+   <div className="toolbar"><Drop aria="Представление" label={'Представление: '+views.find(v=>v[0]===view)![1]} value={view} options={views} onChange={pickView}/>
+    <input className="inp" style={{flex:1,width:'auto',minWidth:160}} aria-label="Фильтр хостов" placeholder="Хост, IP" value={typed} onChange={e=>setTyped(e.target.value)}/></div>
+   <div className="toolbar">{site?<span className="chip">Площадка: {site||'—'} <button className="chip-x" aria-label="Убрать фильтр площадки" onClick={()=>{setSite('');setOffset(0)}}>×</button></span>:null}{color&&view!=='stale'?<span className="chip">Состояние: {colorWord[color]} <button className="chip-x" aria-label="Убрать фильтр состояния" onClick={()=>{setColor('');setOffset(0)}}>×</button></span>:null}
+    <div className="drop"><button type="button" className="chip d" aria-expanded={addF} onClick={()=>setAddF(!addF)}>+ Фильтр</button>{addF?<div className="pop" role="dialog" aria-label="Фильтр хостов компонента" style={{left:0,top:'calc(100% + 4px)',width:260}}>
+     <div><div className="lbl">Площадка</div><select className="inp" aria-label="Площадка" value={site} onChange={e=>{setSite(e.target.value);setOffset(0);setAddF(false)}}><option value="">все</option>{d.sites.map(x=><option key={x.name} value={x.name}>{x.name||'—'}</option>)}</select></div>
+     <div><div className="lbl">Состояние</div><select className="inp" aria-label="Состояние" value={color} onChange={e=>{setColor(e.target.value);setView('all');setOffset(0);setAddF(false)}}><option value="">любое</option><option value="red">устарело / пропал</option><option value="yellow">требует внимания</option><option value="grey">нет данных</option><option value="green">актуально</option></select></div></div>:null}</div>
+    {site||color||typed||view!=='all'?<button className="a" style={{fontSize:12.5,marginLeft:4,color:'var(--muted)'}} onClick={()=>{setSite('');setColor('');setTyped('');setView('all');setOffset(0)}}>Сбросить</button>:null}</div>
+   {manage?<div className="card manage-box"><ComponentEdit id={id} csrf={csrf} canWrite={canWrite} onBack={onBack} onOpenAsset={onOpenAsset} onExpired={onExpired} embedded onChanged={reload}/><button className="link" onClick={()=>{setManage(false);reload()}}>Готово — обновить список</button></div>:null}
+   {picked.size&&canWrite?<div className="bulk-bar">Выбрано: {picked.size} <button className="button small" disabled={busy} onClick={()=>void unbind()}>Отвязать от компонента</button> <button className="link" onClick={()=>setPicked(new Set())}>снять выбор</button></div>:null}
+   <div className="card">
+    {rows.length===0?<p className="muted pad13">{hosts===0?'Хостов нет — привяжите их: «⋯» → «Привязка и правила».':'По фильтру хостов нет.'}</p>:
+    <table className="hosts-table"><thead><tr><th style={{width:36}}>{canWrite?<input type="checkbox" aria-label="Выбрать все" checked={rows.every(h=>picked.has(h.asset_uid))} onChange={e=>setPicked(e.target.checked?new Set(rows.map(h=>h.asset_uid)):new Set())}/>:null}</th><Th k="name" label="Хост" sort={sort} desc={desc} onSort={onSort}/><Th k="ip" label="IP" sort={sort} desc={desc} onSort={onSort}/><Th k="site" label="Площадка" sort={sort} desc={desc} onSort={onSort}/><Th k="fresh" label="Актуальность" sort={sort} desc={desc} onSort={onSort}/>{keys.map(k=><Th key={k} k={k} label={d.baseline_summary.find(b=>b.key===k)!.label} sort={sort} desc={desc} onSort={onSort}/>)}</tr></thead>
+     <tbody>{rows.map(h=><tr key={h.asset_uid}><td>{canWrite?<input type="checkbox" aria-label={'Выбрать '+(h.name||h.asset_uid)} checked={picked.has(h.asset_uid)} onChange={e=>{const n=new Set(picked);if(e.target.checked)n.add(h.asset_uid);else n.delete(h.asset_uid);setPicked(n)}}/>:null}</td>
+      <td><button className="a" onClick={()=>onOpenAsset(h.asset_uid)}>{h.name||h.asset_uid.slice(0,8)}</button>{h.is_primary?null:<small className="muted"> · общий</small>}</td>
+      <td>{h.ip||'—'}</td><td>{h.site||'—'}</td><td><span className={'hdot h-'+h.color}/> {freshShort(h)}</td>
+      {keys.map(k=>{const x=cellOf(h,k);return <td key={k} className={x.missing?'problem-text':x.v===undefined?'muted':x.bad?'amber-text':''}>{x.v??(x.missing?'нет':'—')}</td>})}</tr>)}</tbody></table>}
+    <div className="pad13 muted" style={{fontSize:13}}>{fmt(rows.length)} из {fmt(d.matched)}{d.next_offset!=null?<> · <button className="a" onClick={()=>setOffset(d.next_offset!)}>следующие →</button></>:null}{offset>0?<> · <button className="a" onClick={()=>setOffset(Math.max(0,offset-100))}>← предыдущие</button></>:null}</div>
+   </div>
+   {d.placement.length?(()=>{const risky=d.placement.filter(g=>g.hosts.length>=2&&d.placement_hosts>=2);const host=(u:string)=>d.hosts.find(h=>h.asset_uid===u)?.name??u.slice(0,8);return <section className="card"><h3>Размещение хостов<span className="sp"/><small className="muted">ВМ на {d.placement.length} {d.placement.length===1?'гипервизоре':'гипервизорах'}</small></h3>
+     <table><thead><tr><th>Гипервизор</th><th>Кластер</th><th>Хостов</th><th>Хосты</th></tr></thead><tbody>{d.placement.map(g=><tr key={g.platform+g.hypervisor}><td>{g.hypervisor_asset_uid?<button className="a" onClick={()=>onOpenAsset(g.hypervisor_asset_uid!)}>{g.hypervisor}</button>:g.hypervisor}</td><td>{g.cluster??'—'}</td><td className={g.hosts.length>=2?'problem-text':''}>{g.hosts.length}</td><td className="muted">{g.hosts.slice(0,4).map(host).join(', ')}{g.hosts.length>4?' …':''}</td></tr>)}</tbody></table>
+     {risky.length?<p className="pad13 problem-text"><span className="hdot h-red"/> {risky.map(g=>g.hosts.length+' из '+d.placement_hosts+' хостов — на одном гипервизоре '+g.hypervisor).join('; ')}: его отказ остановит их одновременно.</p>:null}</section>})():null}
+  </div>
+  <aside className="syscard-side"><BaselineSide d={d} onSetup={canWrite?()=>setSetup(true):undefined}/><CompRecent id={id} onAll={()=>setTab('changes')} onExpired={onExpired}/></aside></div>:null}
   {tab==='baseline'?<div className="card-pad"><BaselinePanel d={d} wide onSetup={canWrite?()=>setSetup(true):undefined}/></div>:null}
   {tab==='software'?<div className="card-pad"><SoftwarePanel kind="components" id={id} onExpired={onExpired}/></div>:null}
   {tab==='changes'?<div className="card-pad"><ComponentChanges id={id} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div>:null}
@@ -241,6 +258,20 @@ function ComponentChanges({id,onOpenAsset,onExpired}:{id:string;onOpenAsset:(uid
  const [d,error]=useLive(()=>api.rsmComponentChanges(id),[id],onExpired);
  if(error)return <Err e={error}/>;
  return d?<ChangesPanel list={d.changes} total={d.total} onOpenAsset={onOpenAsset}/>:<p className="muted pad">Загрузка…</p>;
+}
+
+// итоговый макет 06: «Отклонения от эталона» справа — значение и число хостов, цвет по расхождению.
+function BaselineSide({d,onSetup}:{d:RSMComponentCard;onSetup?:()=>void}){
+ const total=d.matched;
+ return <section className="card"><h3>Отклонения от эталона<span className="sp"/>{onSetup?<button className="a" onClick={onSetup}>настроить эталон</button>:null}</h3>
+  {d.baseline_summary.length===0?<p className="muted pad13">Эталон не задан{onSetup?<> — <button className="a" onClick={onSetup}>задать</button></>:null}.</p>:
+  <div className="kv2">{d.baseline_summary.map(b=>{const okv=b.values.filter(v=>b.key==='os'?v.name.toLowerCase().includes(b.expected.toLowerCase()):!b.expected||v.name.split(', ').some(x=>x.startsWith(b.expected)));const badv=b.values.filter(v=>!okv.includes(v));const ok=okv.reduce((n,v)=>n+v.count,0);const missing=Math.max(0,total-ok-badv.reduce((n,v)=>n+v.count,0)-b.no_data);
+   return <div key={b.key}><span>{b.key==='os'?'ОС':b.label}</span>{badv.length?<span className="amber-text">{badv.map(v=>v.name+' — '+fmt(v.count)+' '+plural(v.count,'хост','хоста','хостов')).join(' · ')}</span>:missing&&b.key!=='os'?<span className="problem-text">нет — {fmt(missing)} {plural(missing,'хост','хоста','хостов')}</span>:<span className="ok-t">{(b.expected||okv[0]?.name||'есть')+' — '+fmt(ok)+' из '+fmt(total)}</span>}</div>})}</div>}
+ </section>;
+}
+function CompRecent({id,onAll,onExpired}:{id:string;onAll:()=>void;onExpired:()=>void}){
+ const [d]=useLive(()=>api.rsmComponentChanges(id),[id],onExpired);
+ return <section className="card"><h3>Последние изменения<span className="sp"/><button className="a" onClick={onAll}>история →</button></h3>{!d?<p className="muted pad13">Загрузка…</p>:d.changes.length===0?<p className="muted pad13">Изменений нет.</p>:<ul className="chg-list">{d.changes.slice(0,3).map((c,i)=><li key={i}><span className="muted">{new Date(c.occurred_at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})}</span><span>{changeText(c)}{c.asset_name?' · '+c.asset_name:''}</span></li>)}</ul>}</section>;
 }
 
 function BaselinePanel({d,wide,onSetup}:{d:RSMComponentCard;wide?:boolean;onSetup?:()=>void}){
