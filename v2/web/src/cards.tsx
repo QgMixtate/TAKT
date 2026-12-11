@@ -1,10 +1,11 @@
 import {KubernetesCard} from './k8s';
 import {LabelEditor} from './labels';
-import {PlatformPanel} from './platforms';
+import {PlatformPanel,ago} from './platforms';
+import {Drop} from './mk';
 import {stateName} from './itsm';
 import {useEffect,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMHostRow,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMSystemState,type RSMTicketList,type Subject,type TicketKind} from './api';
-import {CritBadge,critLabel,problemsText} from './systems';
+import {critLabel,problemsText} from './systems';
 import {SystemCard as SystemEdit,ComponentCard as ComponentEdit} from './rsm';
 
 // C53.03 — карточки системы (макет C53-mockups/7) и компонента (макет 8) — по макетам: шапка с кнопками «Экспорт»,
@@ -12,7 +13,6 @@ import {SystemCard as SystemEdit,ComponentCard as ComponentEdit} from './rsm';
 // «Состав» и «Ответственные» (система), «настроить эталон», «Правила» и «Привязать хосты» (компонент).
 
 const envShort:Record<RSMEnvKind,string>={prod:'Прод',dr:'DR',stage:'Предпрод',test:'Тест',dev:'Разр.',other:'Другая'};
-const envLower:Record<RSMEnvKind,string>={prod:'прод',dr:'DR',stage:'предпрод',test:'тест',dev:'разработка',other:'другая'};
 const fmt=(n:number)=>n.toLocaleString('ru-RU');
 const when=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).replace(',',''):'—';
 function plural(n:number,a:string,b:string,c:string){const m10=n%10,m100=n%100;return m10===1&&m100!==11?a:m10>=2&&m10<=4&&(m100<10||m100>=20)?b:c}
@@ -24,13 +24,14 @@ function useLive<T>(load:()=>Promise<T>,deps:unknown[],onExpired:()=>void):[T|nu
 const Err=({e}:{e:unknown})=>e?<div className="error" role="alert">{errorMessage(e)}</div>:null;
 const reasonPhrase:Record<string,string>={INVENTORY_STALE:'данные устарели',INVENTORY_LOST:'данных нет больше недели',NO_INVENTORY:'нет инвентаризации',HOST_MISSING:'пропали из подсети',RECONCILIATION_CONFLICT:'конфликт сопоставления',BASELINE_OS:'ОС не по эталону',BASELINE_SOFTWARE_MISSING:'нет ПО из эталона',BASELINE_SOFTWARE_VERSION:'версия ПО не по эталону',ALARM_CRIT:'авария по тревоге',ALARM_WARN:'тревога «внимание»'};
 const changeName:Record<string,string>={'binding/created':'Хост привязан к компоненту','binding/closed':'Хост отвязан от компонента','binding/proposed':'Правило предложило привязку','binding/confirmed':'Привязка подтверждена','binding/rejected':'Предложение отклонено','binding/retargeted':'Привязка перенесена при слиянии','binding/updated':'Сменилась основная привязка','component/created':'Создан компонент','component/updated':'Изменён компонент','environment/created':'Создана среда','service/created':'Создана система','service/updated':'Изменены поля системы','service/retired':'Система выведена','binding_rule/created':'Добавлено правило автопривязки','binding_rule/retired':'Снято правило автопривязки','component_dependency/created':'Добавлена зависимость компонентов','relation/created':'Добавлена связь','relation/retired':'Снята связь'};
-const assetChange:Record<string,string>={ASSET_RESTORED:'Возвращён в учёт',SITE_FALLBACK:'Назначен ответственный площадки',MERGED_INTO_ASSET:'Поглощён другой карточкой',RELATION_CHANGED:'Изменены связи',HOSTNAME_CHANGED:'Сменилось имя ПК',ASSET_MERGE:'Слияние карточек',ASSET_SPLIT:'Разделение карточки',AUTO_STRONG_MATCH:'Автопривязка по сильному признаку',BUSINESS_FIELDS_CHANGED:'Изменены поля карточки',ASSET_CLASS_CHANGED:'Изменён класс',ASSET_RETIRED:'Выведен из учёта',MANUAL_RECONCILIATION:'Разбор конфликта',SOURCE_MAPPING:'Привязан источник',CSV_IMPORT:'Импорт CSV'};
+const assetChange:Record<string,string>={MANUAL_ASSIGNMENT:'Ответственный назначен вручную',ASSET_RESTORED:'Возвращён в учёт',SITE_FALLBACK:'Назначен ответственный площадки',MERGED_INTO_ASSET:'Поглощён другой карточкой',RELATION_CHANGED:'Изменены связи',HOSTNAME_CHANGED:'Сменилось имя ПК',ASSET_MERGE:'Слияние карточек',ASSET_SPLIT:'Разделение карточки',AUTO_STRONG_MATCH:'Автопривязка по сильному признаку',BUSINESS_FIELDS_CHANGED:'Изменены поля карточки',ASSET_CLASS_CHANGED:'Изменён класс',ASSET_RETIRED:'Выведен из учёта',MANUAL_RECONCILIATION:'Разбор конфликта',SOURCE_MAPPING:'Привязан источник',CSV_IMPORT:'Импорт CSV'};
 function changeText(c:RSMChange){
  if(c.source==='asset'){const base=assetChange[c.object_type]??c.object_type;const d=c.detail as {from?:string[];to?:string[]};return c.object_type==='HOSTNAME_CHANGED'&&d.from&&d.to?base+': '+d.from.join(', ')+' → '+d.to.join(', '):base}
  const d=c.detail as Record<string,string>;return (changeName[c.object_type+'/'+c.action]??c.object_type+' · '+c.action)+(d.name?' «'+d.name+'»':'')+(d.pattern?': '+d.pattern:'')
 }
+const rank=(c:string)=>c==='red'?0:c==='yellow'?1:c==='grey'?2:3;
+const colorWord:Record<string,string>={red:'авария',yellow:'внимание',green:'норма',grey:'нет данных'};
 const ptext=(p:RSMProblems)=>problemsText({problems:p,computed_at:'x'} as never);
-function ProblemPill({p,color}:{p:RSMProblems;color:string}){const t=ptext(p);return t?<span className={'pill '+(color==='red'?'pill-bad':'pill-warn')}>{t}</span>:<span className="pill pill-ok">ок</span>}
 function Kpi({label,children}:{label:string;children:ReactNode}){return <div className="kpi"><small>{label}</small><strong>{children}</strong></div>}
 function Tabs<T extends string>({tabs,value,onChange}:{tabs:[T,string][];value:T;onChange:(t:T)=>void}){return <div className="card-tabs-bar" role="tablist">{tabs.map(([k,l])=><button key={k} role="tab" aria-selected={value===k} className={value===k?'active':''} onClick={()=>onChange(k)}>{l}</button>)}</div>}
 function Toast({text,onClose}:{text:string;onClose:()=>void}){useEffect(()=>{if(!text)return;const t=setTimeout(onClose,6000);return()=>clearTimeout(t)},[text]);return text?<p className="rsm-note" role="status">{text} <button className="link" onClick={onClose}>скрыть</button></p>:null}
@@ -85,7 +86,8 @@ function CollectButton({kind,id,label,csrf,canWrite,onDone,onExpired}:{kind:'sys
 
 type SysTab='overview'|'composition'|'deps'|'software'|'changes'|'tickets'|'people';
 export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,onOpenAsset,onOpenSystem,onExpired,onChanged,onCrumbs}:{uid:string;csrf:string;canWrite:boolean;directions:RSMOverview['directions'];onBack:()=>void;onComponent:(id:string,from:string)=>void;onOpenAsset:(uid:string)=>void;onOpenSystem:(uid:string)=>void;onExpired:()=>void;onChanged:()=>void;onCrumbs:(c:string[])=>void}){
- const [tab,setTab]=useState<SysTab>('overview'),[mq,setMq]=useState(''),[aq,setAq]=useState(''),[ticket,setTicket]=useState(false),[note,setNote]=useState('');
+ const [tab,setTab]=useState<SysTab>('overview'),[ticket,setTicket]=useState(false),[note,setNote]=useState('');
+ const [envF,setEnvF]=useState<RSMEnvKind|''>(''),[stateF,setStateF]=useState(''),[onlyBad,setOnlyBad]=useState(false),[allRows,setAllRows]=useState(false),[reasonF,setReasonF]=useState(''),[compF,setCompF]=useState(''),[aEnvF,setAEnvF]=useState('');
  const [d,error,reload]=useLive<RSMSystemCard>(()=>api.rsmSystemCard(uid),[uid],onExpired);
  useEffect(()=>{if(d)onCrumbs([d.system.name])},[d?.system.name]);
  if(error)return <Err e={error}/>;
@@ -95,34 +97,61 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
  if(pf?.platform==='kubernetes')return <KubernetesCard instance={pf.instance_id} csrf={csrf} canWrite={canWrite} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>;
  // №160: у системы-платформы хосты — из снимка платформы (как в списке «Систем»), а не из привязок компонентов
  const hosts=pf?(pf.platform==='ad'?pf.computers:pf.hosts):st?.hosts??0;
- const kinds=d.env_kinds;const matrix=d.matrix.filter(r=>!mq||r.name.toLowerCase().includes(mq.toLowerCase()));
- const attention=d.attention.filter(a=>!aq||(a.component_name+' '+a.hosts.map(h=>h.name).join(' ')+' '+(reasonPhrase[a.code]??a.code)).toLowerCase().includes(aq.toLowerCase()));
- const dep=(x:RSMSystemCard['depends_on'][number],critical:boolean)=><li key={x.service_uid}><button className="link plain" onClick={()=>onOpenSystem(x.service_uid)}>{x.name}</button>{critical?<CritBadge value={x.criticality}/>:<ProblemPill p={x.problems} color={x.color}/>}</li>;
- const depsPanel=<section className="panel"><header><h3>Зависимости</h3></header><div className="dep-block"><small>Зависит от</small>{d.depends_on.length?<ul className="dep-list">{d.depends_on.map(x=>dep(x,false))}</ul>:<p className="muted">—</p>}<small>От неё зависят</small>{d.dependents.length?<ul className="dep-list">{d.dependents.map(x=>dep(x,true))}</ul>:<p className="muted">—</p>}</div></section>;
- const people=<section className="panel"><header><h3>Ответственные</h3></header><dl className="resp"><dt>Владелец</dt><dd>{s.business_owner??<span className="muted">не задан</span>}</dd><dt>ИТ</dt><dd>{d.it_subject_name??<span className="muted">не задан</span>}</dd><dt>Дежурные</dt><dd>{s.on_call??<span className="muted">не заданы</span>}</dd><dt>Резерв</dt><dd>{d.backup_subject_name??<span className="muted">не задан</span>}</dd></dl></section>;
- return <div className="card-page">
+ const kinds=d.env_kinds;const matrix=d.matrix;
+ // итоговый макет 05: шапка (критичность, состояние, «метки · N», «⋯»), 4 поля, плитки, «Состав», «Требует внимания»,
+ // справа — «Зависимости» и «Последние изменения». «Зависимости», «ПО и версии», «Ответственные» — из меню «⋯».
+ const dot=(c:string)=><span className={'hdot h-'+c}/>;
+ const depLinks=(list:RSMSystemCard['depends_on'],dots:boolean)=>list.length?<span className="dep-links">{list.map((x,i)=><span key={x.service_uid}>{i?' · ':''}<button className="a" onClick={()=>onOpenSystem(x.service_uid)}>{x.name}</button>{dots?<> {dot(x.color)}</>:null}</span>)}</span>:<span className="muted">—</span>;
+ const depsPanel=<section className="card"><h3>Зависимости</h3><div className="kv2"><div><span className="muted">Зависит от</span>{depLinks(d.depends_on,true)}</div><div><span className="muted">От неё зависят</span>{depLinks(d.dependents,false)}</div></div></section>;
+ const stateWord=!st?'нет данных':st.color==='red'?'авария':st.color==='yellow'?'внимание':st.color==='green'?'норма':'нет данных';
+ const freshPct=hosts&&!pf?Math.round(fresh*100/hosts):null;
+ const shownKinds=envF?kinds.filter(k=>k===envF):kinds;
+ const rowsAll=matrix.filter(r=>(!stateF||r.color===stateF)&&(!onlyBad||r.color==='red'||r.color==='yellow')).sort((x,y)=>rank(x.color)-rank(y.color));
+ const rowsShown=allRows?rowsAll:rowsAll.filter((r,i)=>i<5||r.color==='red'||r.color==='yellow');
+ const rest=rowsAll.length-rowsShown.length,restGreen=rowsAll.slice(rowsShown.length).every(r=>r.color==='green');
+ const reasons=[...new Set(d.attention.map(a=>a.code))],attComps=[...new Set(d.attention.map(a=>a.component_name))],attEnvs=[...new Set(d.attention.map(a=>a.environment_name))];
+ const att=d.attention.filter(a=>(!reasonF||a.code===reasonF)&&(!compF||a.component_name===compF)&&(!aEnvF||a.environment_name===aEnvF));
+ const shortName=(name:string,first:string)=>{if(!first)return name;let i=0;while(i<name.length&&i<first.length&&name[i]===first[i])i++;const cut=name.lastIndexOf('-',i);return cut>2&&cut<name.length-1?name.slice(cut):name};
+ const more=[['deps','Зависимости'],['software','ПО и версии'],['people','Ответственные']] as [SysTab,string][];
+ const tabList:[SysTab,string][]=[['overview','Обзор'],['composition','Состав · '+fmt(hosts)],['changes','Изменения'],['tickets','Обращения · '+fmt(d.tickets_total)],...more.filter(([k])=>k===tab)];
+ return <div className="card-page syscard">
   <header className="card-header">
    <small className="kicker">Система{d.direction_name?' · направление «'+d.direction_name+'»':''}</small>
-   <div className="card-title"><h1>{s.name}</h1><LabelEditor kind="system" id={uid} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/><span className={'crit crit-'+s.criticality}>критичность {critLabel[s.criticality]}</span>{kinds.length?<span className="pill">{kinds.map(k=>envLower[k]).join(' · ')}</span>:null}
-    <span className="title-actions"><a className="button" href={'/api/v1/rsm/systems/'+encodeURIComponent(uid)+'/hosts.csv'} download>Экспорт</a>{canWrite?<button className="button" onClick={()=>setTicket(true)}>Создать обращение</button>:null}<CollectButton kind="systems" id={uid} label="Собрать по системе" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
-   <div className="kpis"><Kpi label="Владелец (бизнес)">{s.business_owner??<span className="amber-text">не задан</span>}</Kpi><Kpi label="Ответственный ИТ">{d.it_subject_name??<span className="muted">не задан</span>}</Kpi><Kpi label="Хостов">{fmt(hosts)} · {d.sites} {plural(d.sites,'площадка','площадки','площадок')}</Kpi><Kpi label="Данные актуальны">{hosts?Math.round(fresh*100/hosts)+'\u00a0% ('+fmt(fresh)+' из '+fmt(hosts)+')':'—'}</Kpi><Kpi label="Проблемы">{pt?<span className="problem-text">{pt}</span>:st?'нет':'не рассчитано'}</Kpi><Kpi label="Окно обслуживания">{s.maintenance_window??<span className="muted">не задано</span>}</Kpi></div>
+   <div className="card-title"><h1>{s.name}</h1><span className={'crit crit-'+s.criticality}>критичность {critLabel[s.criticality]}</span><span className={'state-pill st-'+(st?.color??'grey')}>состояние: {stateWord}</span>
+    {d.labels.length?<span className="lbl-count" tabIndex={0}>метки · {d.labels.length}<span className="lbl-pop" role="tooltip">Метки: <LabelEditor kind="system" id={uid} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></span></span>:<LabelEditor kind="system" id={uid} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/>}
+    <span className="title-actions">{canWrite?<button className="button" onClick={()=>setTicket(true)}>Создать обращение</button>:null}
+     <details className="more-menu"><summary className="button" aria-label="Ещё действия">⋯</summary><div className="popover right"><a className="menu-item" href={'/api/v1/rsm/systems/'+encodeURIComponent(uid)+'/hosts.csv'} download>Экспорт хостов (CSV)</a>{more.map(([k,l])=><button key={k} className="menu-item" onClick={e=>{setTab(k);(e.currentTarget.closest('details') as HTMLDetailsElement).open=false}}>{l}</button>)}</div></details>
+     <CollectButton kind="systems" id={uid} label="Собрать по системе" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
+   <div className="kpis four"><Kpi label="Владелец">{s.business_owner??<span className="amber-text">не задан</span>}</Kpi><Kpi label="Ответственный">{d.it_subject_name??<span className="muted">не задан</span>}</Kpi><Kpi label="Площадки">{d.site_names.length?d.site_names.join(', '):<span className="muted">—</span>}</Kpi><Kpi label="Окно обслуживания">{s.maintenance_window??<span className="muted">не задано</span>}</Kpi></div>
   </header>
-  <Tabs<SysTab> tabs={[['overview','Обзор'],['composition','Состав · '+fmt(hosts)],['deps','Зависимости'],['software','ПО и версии'],['changes','Изменения'],['tickets','Обращения · '+fmt(d.tickets_total)],['people','Ответственные']]} value={tab} onChange={setTab}/>
-  {tab==='overview'?<div className="card-grid">
-   <div className="card-col">
-    {pf?<PlatformPanel system={{service_uid:uid,platform:pf} as unknown as RSMSystemState} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
-    <section className="panel"><header><h3>Состав по средам</h3><input className="panel-filter" placeholder="Фильтр по компонентам" aria-label="Фильтр по компонентам" value={mq} onChange={e=>setMq(e.target.value)}/></header>
-     {d.matrix.length===0?<p className="muted pad">Компонентов нет — добавьте их на вкладке «Состав».</p>:<table className="panel-table"><thead><tr><th>Компонент</th>{kinds.map(k=><th key={k} className="num">{envShort[k]}</th>)}<th>Проблемы</th></tr></thead><tbody>{matrix.map(r=><tr key={r.name}><td><button className="link plain" onClick={()=>{const first=kinds.map(k=>r.cells[k]).find(Boolean);if(first)onComponent(first.component_id,uid)}}>{r.name}</button></td>{kinds.map(k=><td key={k} className="num">{r.cells[k]?fmt(r.cells[k]!.hosts):'—'}</td>)}<td className={ptext(r.problems)?(r.color==='red'?'problem-text':'amber-text'):'muted'}>{ptext(r.problems)||'—'}</td></tr>)}</tbody></table>}
-    </section>
-    <section className="panel"><header><h3>Требует внимания · {d.attention.reduce((n,a)=>n+a.total,0)}</h3><input className="panel-filter" placeholder="Фильтр" aria-label="Фильтр требует внимания" value={aq} onChange={e=>setAq(e.target.value)}/></header>
-     {attention.length===0?<p className="muted pad">{st?'Проблем нет.':'Состояние появится после пересчёта.'}</p>:<ul className="attention">{attention.map((a,i)=><li key={i}><span className={'hdot h-'+a.color}/><span className="att-main">{a.hosts.map((h,j)=><span key={h.asset_uid}>{j?', ':''}<button className="link plain" onClick={()=>onOpenAsset(h.asset_uid)}>{h.name||h.asset_uid.slice(0,8)}</button></span>)}{a.total>a.hosts.length?' и ещё '+(a.total-a.hosts.length):''} — {reasonPhrase[a.code]??a.code}{a.detail?': '+a.detail:''}</span><span className="att-where">{a.component_name} · {a.environment_name.toLowerCase()}</span></li>)}</ul>}
-    </section>
+  <Tabs<SysTab> tabs={tabList} value={tab} onChange={setTab}/>
+  {tab==='overview'?<div className="mk syscard-body"><div className="syscard-main">
+   <div className="tiles">
+    <div className="tile-c"><small>Состояние</small><b className={'st-'+(st?.color??'grey')}>{stateWord[0].toUpperCase()+stateWord.slice(1)}</b><span>{pt||(st?'проблем нет':'появится после пересчёта')}</span></div>
+    <div className="tile-c"><small>Хостов</small><b>{fmt(hosts)}</b><span>{pf?(pf.platform==='ad'?'компьютеров домена':fmt(pf.vms)+' ВМ на платформе'):fmt(d.vms)+' ВМ · '+fmt(Math.max(0,hosts-d.vms))+' '+plural(Math.max(0,hosts-d.vms),'физический','физических','физических')}</span></div>
+    <div className="tile-c"><small>Актуальность</small><b>{freshPct===null?'—':freshPct+' %'}</b><span>{freshPct===null?(pf?ago(pf.last_snapshot_at):'хостов нет'):fmt(fresh)+' из '+fmt(hosts)}</span></div>
+    <div className="tile-c"><small>Тревоги · обращения</small><b>{fmt(d.alarms_open)} · {fmt(d.tickets_open)}</b><span>{d.open_incident?'инцидент '+d.open_incident+' открыт':'открытых инцидентов нет'}</span></div>
    </div>
-   <div className="card-col">{depsPanel}{people}</div>
-   <div className="card-wide"><ChangesPanel list={d.changes.slice(0,5)} total={d.changes_total} onOpenAsset={onOpenAsset} onAll={()=>setTab('changes')}/></div>
-  </div>:null}
+   {pf?<div className="card"><PlatformPanel system={{service_uid:uid,name:s.name,labels:[],criticality:s.criticality,platform:pf} as unknown as RSMSystemState} csrf={csrf} canWrite={canWrite} onOpenSystem={onOpenSystem} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div>:null}
+   <section className="card"><h3>Состав<span className="sp"/>
+     <Drop variant="chip-sm" aria="Среда" label={envF?envShort[envF]:'Среда'} value={envF} options={[['','все среды'],...kinds.map(k=>[k,envShort[k]] as [RSMEnvKind,string])] as [RSMEnvKind|'',string][]} onChange={v=>setEnvF(v)}/>
+     <Drop variant="chip-sm" aria="Состояние" label={stateF?colorWord[stateF]:'Состояние'} value={stateF} options={[['','любое'],['red','авария'],['yellow','внимание'],['green','норма'],['grey','нет данных']]} onChange={v=>setStateF(v)}/>
+     <button className={'chip sm'+(onlyBad?' on':'')} aria-pressed={onlyBad} onClick={()=>setOnlyBad(!onlyBad)}>только проблемы</button></h3>
+    {d.matrix.length===0?<p className="muted pad13">Компонентов нет — добавьте их на вкладке «Состав».</p>:<table className="panel-table"><thead><tr><th>Компонент</th>{shownKinds.map(k=><th key={k} style={{textAlign:'right'}}>{envShort[k]}</th>)}<th>Состояние</th></tr></thead><tbody>{rowsShown.map(r=><tr key={r.name}><td><button className="link plain" onClick={()=>{const first=kinds.map(k=>r.cells[k]).find(Boolean);if(first)onComponent(first.component_id,uid)}}>{r.name}</button></td>{shownKinds.map(k=><td key={k} style={{textAlign:'right'}}>{r.cells[k]?fmt(r.cells[k]!.hosts):'—'}</td>)}<td>{dot(r.color)} {ptext(r.problems)||(r.color==='green'?'норма':r.color==='grey'?'нет данных':'—')}</td></tr>)}
+     {rest>0?<tr><td colSpan={shownKinds.length+2}><button className="a muted" onClick={()=>setAllRows(true)}>ещё {rest} {plural(rest,'компонент','компонента','компонентов')}{restGreen?' — все в норме':''}</button></td></tr>:null}</tbody></table>}
+   </section>
+   <section className="card"><h3>Требует внимания · {d.attention.reduce((n,a)=>n+a.total,0)}<span className="sp"/>
+     <Drop variant="chip-sm" aria="Причина" label={reasonF?(reasonPhrase[reasonF]??reasonF):'Причина'} value={reasonF} options={[['','любая'],...reasons.map(c=>[c,reasonPhrase[c]??c] as [string,string])]} onChange={setReasonF}/>
+     <Drop variant="chip-sm" aria="Компонент" label={compF||'Компонент'} value={compF} options={[['','любой'],...attComps.map(c=>[c,c] as [string,string])]} onChange={setCompF}/>
+     <Drop variant="chip-sm" aria="Среда внимания" label={aEnvF?aEnvF.toLowerCase():'Среда'} value={aEnvF} options={[['','любая'],...attEnvs.map(c=>[c,c.toLowerCase()] as [string,string])]} onChange={setAEnvF}/></h3>
+    {att.length===0?<p className="muted pad13">{st?'Проблем нет.':'Состояние появится после пересчёта.'}</p>:<ul className="att-list">{att.map((a,i)=>{const first=a.hosts[0]?.name??'';return <li key={i}>{dot(a.color)}<span>{a.hosts.map((h,j)=><span key={h.asset_uid}>{j?', ':''}<button className="a" onClick={()=>onOpenAsset(h.asset_uid)}>{j?shortName(h.name||h.asset_uid.slice(0,8),first):h.name||h.asset_uid.slice(0,8)}</button></span>)}{a.total>a.hosts.length?' и ещё '+(a.total-a.hosts.length):''} — {reasonPhrase[a.code]??a.code}{a.detail?': '+a.detail:''}<span className="muted"> · {a.component_name} · {a.environment_name.toLowerCase()}</span></span></li>})}</ul>}
+   </section>
+  </div>
+  <aside className="syscard-side">{depsPanel}
+   <section className="card"><h3>Последние изменения<span className="sp"/><button className="a" onClick={()=>setTab('changes')}>все →</button></h3>{d.changes.length===0?<p className="muted pad13">Изменений за 7 дней нет.</p>:<ul className="chg-list">{d.changes.slice(0,3).map((c,i)=><li key={i}><span className="muted">{new Date(c.occurred_at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})}</span><span>{changeText(c)}{c.asset_name?' · '+c.asset_name:''}</span></li>)}</ul>}</section>
+  </aside></div>:null}
   {tab==='composition'?<div className="card-pad"><SystemEdit uid={uid} csrf={csrf} canWrite={canWrite} directions={directions} onBack={onBack} onComponent={id=>onComponent(id,uid)} onExpired={onExpired} onDirection={()=>{reload();onChanged()}} embedded/></div>:null}
-  {tab==='deps'?<div className="card-pad">{depsPanel}<p className="muted small">Связи «зависит от» между системами заводятся в «Действия → Новая система, связи систем».</p></div>:null}
+  {tab==='deps'?<div className="card-pad mk syscard-tab">{depsPanel}<p className="muted small">Связи «зависит от» между системами заводятся в «Действия → Новая система, связи систем».</p></div>:null}
   {tab==='software'?<div className="card-pad"><SoftwarePanel kind="systems" id={uid} onExpired={onExpired}/></div>:null}
   {tab==='changes'?<div className="card-pad"><ChangesPanel list={d.changes} total={d.changes_total} onOpenAsset={onOpenAsset}/></div>:null}
   {tab==='tickets'?<div className="card-pad"><TicketsPanel kind="systems" id={uid} onCreate={canWrite?()=>setTicket(true):undefined} onExpired={onExpired}/></div>:null}

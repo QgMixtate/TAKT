@@ -1958,6 +1958,31 @@
      "type": "integer",
      "minimum": 0
     },
+    "site_names": {
+     "type": "array",
+     "maxItems": 20,
+     "items": {
+      "type": "string"
+     }
+    },
+    "vms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "alarms_open": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "open_incident": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
     "env_kinds": {
      "type": "array",
      "items": {
@@ -2036,6 +2061,10 @@
     "direction_name",
     "it_subject_name",
     "sites",
+    "site_names",
+    "vms",
+    "alarms_open",
+    "open_incident",
     "env_kinds",
     "matrix",
     "attention",

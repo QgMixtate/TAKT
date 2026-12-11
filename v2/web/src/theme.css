@@ -1331,3 +1331,28 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .plat-panel .take-row .link{white-space:nowrap;flex:none}
 .plat-panel .right-note{text-align:right;justify-content:flex-end;display:flex}
 .plat-panel .take-row .link,.plat-panel .right-note .link{text-decoration:none}
+/* итоговый макет 05 — карточка системы */
+.syscard .kpis.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.state-pill{display:inline-block;border-radius:10px;padding:3px 10px;font-size:12.5px;font-weight:600;background:#EEF1F5;color:#4A5566}
+.state-pill.st-yellow{background:#FBF1D9;color:#86600A}.state-pill.st-red{background:#FDECEA;color:#C4251A}.state-pill.st-green{background:#E6F4EC;color:#147A4A}
+.lbl-count{position:relative;display:inline-block;border-radius:10px;padding:3px 10px;font-size:12.5px;background:#EEF1F5;color:#4A5566;cursor:default;outline:none}
+.lbl-count .lbl-pop{display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:20;background:#0F1A2B;color:#fff;border-radius:7px;padding:6px 10px;white-space:nowrap;align-items:center;gap:6px;box-shadow:0 6px 18px #0F1A2B33}
+.lbl-count:hover .lbl-pop,.lbl-count:focus-within .lbl-pop{display:flex}
+.more-menu{position:relative;display:inline-block}.more-menu>summary{list-style:none;cursor:pointer}.more-menu>summary::-webkit-details-marker{display:none}
+.more-menu .popover{position:absolute;right:0;top:calc(100% + 4px);z-index:25;min-width:220px}
+.mk.syscard-body{min-height:calc(100vh - 290px);flex-direction:row;align-items:stretch;margin:0 0 -16px;background:var(--panel)}
+.syscard-main{flex:1;min-width:0;padding:16px 16px 16px 24px;display:flex;flex-direction:column;gap:14px}
+.syscard-side{width:420px;flex:none;background:#fff;border-left:1px solid var(--line);padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.mk .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.mk .tile-c{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 16px;display:flex;flex-direction:column;gap:3px}
+.mk .tile-c small{color:var(--text-2);font-size:12.5px}.mk .tile-c b{font-family:Manrope,sans-serif;font-size:22px;font-weight:700}.mk .tile-c span{color:var(--text-2);font-size:12.5px}
+.mk .tile-c b.st-yellow{color:#86600A}.mk .tile-c b.st-red{color:var(--bad)}.mk .tile-c b.st-green{color:var(--ok)}.mk .tile-c b.st-grey{color:var(--muted)}
+.mk .card h3 .sp{flex:1}
+.mk .chip.sm.on{background:#EEF5FB;border-color:#CFE2EF}
+.mk .att-list{list-style:none;margin:0;padding:10px 16px;display:flex;flex-direction:column;gap:7px;font-size:13.5px}
+.mk .att-list li{display:flex;gap:8px;align-items:baseline}
+.mk .kv2{padding:4px 14px}.mk .kv2>div{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid var(--line-2)}.mk .kv2>div:last-child{border-bottom:0}.mk .kv2 .dep-links{text-align:right}
+.mk .chg-list{list-style:none;margin:0;padding:0 14px}.mk .chg-list li{display:flex;gap:16px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line-2);font-size:13px}.mk .chg-list li:last-child{border-bottom:0}.mk .chg-list li span:last-child{text-align:right}
+.mk.syscard-tab{min-height:0;background:none}
+@media(max-width:1250px){.syscard-side{width:340px}.mk .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.mk.syscard-body{flex-direction:column}.syscard-side{width:auto;border-left:0}.syscard .kpis.four{grid-template-columns:repeat(2,minmax(0,1fr))}}

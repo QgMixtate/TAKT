@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"sort"
 	"strings"
@@ -72,6 +73,10 @@ type RSMSystemCard struct {
 	TicketsOpen   int                   `json:"tickets_open"`
 	TicketsTotal  int                   `json:"tickets_total"`
 	Sites         int                   `json:"sites"`
+	SiteNames     []string              `json:"site_names"`    // итоговый макет 05: «Площадки»
+	VMs           int                   `json:"vms"`           // хосты системы — ВМ из снимков платформ
+	AlarmsOpen    int                   `json:"alarms_open"`   // открытые тревоги на хостах системы
+	OpenIncident  *string               `json:"open_incident"` // номер последнего открытого инцидента
 	EnvKinds      []string              `json:"env_kinds"`
 	Matrix        []RSMMatrixRow        `json:"matrix"`
 	Attention     []RSMAttention        `json:"attention"`
@@ -86,7 +91,7 @@ type RSMSystemCard struct {
 var envOrder = map[string]int{"prod": 0, "dr": 1, "stage": 2, "test": 3, "dev": 4, "other": 5}
 
 func (r *Registry) RSMSystemCard(ctx context.Context, id accessport.Identity, uid string) (RSMSystemCard, error) {
-	out := RSMSystemCard{EnvKinds: []string{}, Matrix: []RSMMatrixRow{}, Attention: []RSMAttention{}, DependsOn: []RSMDependency{}, Dependents: []RSMDependency{}, Changes: []RSMChange{}}
+	out := RSMSystemCard{SiteNames: []string{}, EnvKinds: []string{}, Matrix: []RSMMatrixRow{}, Attention: []RSMAttention{}, DependsOn: []RSMDependency{}, Dependents: []RSMDependency{}, Changes: []RSMChange{}}
 	if !identifier.Valid(uid) {
 		return out, domain.NotFound
 	}
@@ -205,6 +210,9 @@ LEFT JOIN cmdb.node_states ns ON ns.tenant_id=s.tenant_id AND ns.node_kind='syst
 		return out, e
 	}
 	if out.TicketsOpen, out.TicketsTotal, e = rsmTicketCounts(ctx, tx, id.TenantID, "system", uid); e != nil {
+		return out, e
+	}
+	if e = r.rsmCardTiles(ctx, tx, id.TenantID, uid, compIDs, &out); e != nil {
 		return out, e
 	}
 	labels, e := r.CMDB.ObjectLabels(ctx, tx, id.TenantID, "system", []string{uid})
@@ -634,4 +642,44 @@ func rsmTicketCounts(ctx context.Context, tx pgx.Tx, tenant, kind, scope string)
 	e = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE t.resolved_at IS NULL AND t.closed_at IS NULL),count(*) FROM itsm.tickets t WHERE t.tenant_id=$1 AND EXISTS(SELECT 1 FROM itsm.ticket_links l
 WHERE l.tenant_id=t.tenant_id AND l.ticket_id=t.ticket_id AND ((l.target_kind='service' AND l.target_id::text=$2) OR (l.target_kind='asset' AND l.target_id=ANY($3::uuid[]))))`, tenant, service, hosts).Scan(&open, &total)
 	return open, total, e
+}
+
+// rsmCardTiles — итоговый макет 05: площадки по именам, ВМ среди хостов, открытые тревоги и последний открытый инцидент.
+func (r *Registry) rsmCardTiles(ctx context.Context, tx pgx.Tx, tenant, uid string, compIDs []string, out *RSMSystemCard) error {
+	rows, e := tx.Query(ctx, `SELECT DISTINCT si.name FROM cmdb.bindings b JOIN assets.assets a ON a.tenant_id=b.tenant_id AND a.asset_uid=b.asset_uid
+JOIN scope.sites si ON si.tenant_id=a.tenant_id AND si.site_id=a.site_id
+WHERE b.tenant_id=$1 AND b.component_id=ANY($2::uuid[]) AND b.valid_to IS NULL AND b.status='active' ORDER BY 1 LIMIT 20`, tenant, compIDs)
+	if e != nil {
+		return e
+	}
+	for rows.Next() {
+		var n string
+		if e = rows.Scan(&n); e != nil {
+			rows.Close()
+			return e
+		}
+		out.SiteNames = append(out.SiteNames, n)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return e
+	}
+	if e = tx.QueryRow(ctx, `WITH h AS (SELECT DISTINCT b.asset_uid FROM cmdb.bindings b WHERE b.tenant_id=$1 AND b.component_id=ANY($2::uuid[]) AND b.valid_to IS NULL AND b.status='active')
+SELECT (SELECT count(*) FROM h WHERE EXISTS(SELECT 1 FROM cmdb.platform_objects o WHERE o.tenant_id=$1 AND o.asset_uid=h.asset_uid AND o.kind='vm' AND o.removed_at IS NULL)),
+ (SELECT count(*) FROM monitoring.alarms al WHERE al.tenant_id=$1 AND al.state='open' AND al.asset_uid IN (SELECT asset_uid FROM h))`, tenant, compIDs).Scan(&out.VMs, &out.AlarmsOpen); e != nil {
+		return e
+	}
+	hosts, e := rsmScopeHosts(ctx, tx, tenant, "system", uid)
+	if e != nil {
+		return e
+	}
+	var n string
+	e = tx.QueryRow(ctx, `SELECT t.number FROM itsm.tickets t WHERE t.tenant_id=$1 AND t.kind='incident' AND t.resolved_at IS NULL AND t.closed_at IS NULL AND EXISTS(SELECT 1 FROM itsm.ticket_links l
+WHERE l.tenant_id=t.tenant_id AND l.ticket_id=t.ticket_id AND ((l.target_kind='service' AND l.target_id::text=$2) OR (l.target_kind='asset' AND l.target_id=ANY($3::uuid[])))) ORDER BY t.created_at DESC LIMIT 1`, tenant, uid, hosts).Scan(&n)
+	if e == nil {
+		out.OpenIncident = &n
+	} else if !errors.Is(e, pgx.ErrNoRows) {
+		return e
+	}
+	return nil
 }
