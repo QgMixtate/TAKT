@@ -1368,3 +1368,6 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .role-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;padding:12px 16px}.mk .role-grid>div{display:flex;flex-direction:column;gap:3px;font-size:13.5px}.mk .role-grid small{color:var(--text-2);font-size:12.5px}
 .mk .src-badge{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#EEF1F5;align-items:center;justify-content:center;font-size:11px;color:var(--text-2)}
 @media(max-width:1250px){.mk .role-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.host-page .kpis.six{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* итоговый макет 10 — карточка ВМ */
+.mk .role-grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.syscard-side.flush-side{padding:0}.syscard-side.flush-side>.composition{border:0;position:static;max-height:none}
