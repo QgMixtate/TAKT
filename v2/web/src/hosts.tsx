@@ -1,6 +1,6 @@
 import {LabelChips,useLabels} from './labels';
 import {Fragment,useEffect,useMemo,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser} from './api';
+import {api,ApiError,errorMessage,type HostCoverage,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser} from './api';
 import {TicketDialog} from './cards';
 import {fmt,useLoad} from './ui';
 
@@ -36,10 +36,10 @@ function loadCols():Col[]{try{const v=JSON.parse(localStorage.getItem('takt.host
 export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onExpired}:{onRefresh:()=>void;csrf:string;canWrite:boolean;refresh:number;onOpenAsset:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
  const [filter,setFilter]=useState<Filter>({}),[labels,setLabels]=useState<Record<string,string>>({}),[typed,setTyped]=useState('');
  const [sort,setSort]=useState('name'),[desc,setDesc]=useState(false),[offset,setOffset]=useState(0),[limit,setLimit]=useState<100|250|500>(100);
- const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>(''),[viewCols,setViewCols]=useState<Col[]|null>(null),[panel,setPanel]=useState<string|null>(null),[tab,setTab]=useState<'list'|'coverage'|'support'|'vulns'>('list');
+ const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>(''),[viewCols,setViewCols]=useState<Col[]|null>(null),[panel,setPanel]=useState<string|null>(null),[tab,setTab]=useState<'list'|'views'|'coverage'|'support'|'vulns'>('list');
  const [sel,setSel]=useState<string[]>([]),[allByFilter,setAllByFilter]=useState(false),[n,setN]=useState(0),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[actError,setActError]=useState<unknown>(null);
  const [views,setViews]=useState<View[]>(loadViews),[addMenu,setAddMenu]=useState(false),[treeQ]=useState('');
- const [viewsOpen,setViewsOpen]=useState(false);
+ const [viewsOpen,setViewsOpen]=useState(false),[covGap,setCovGap]=useState('');
  const [assign,setAssign]=useState(false),[role,setRole]=useState('accountable'),[subject,setSubject]=useState(''),[ticket,setTicket]=useState(false);
  useEffect(()=>{const t=setTimeout(()=>{setFilter(f=>({...f,q:typed.trim()||undefined}));setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
  const query:HostQuery={...filter,sort,dir:desc?'desc':'asc',offset,limit};
@@ -101,9 +101,10 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
    </aside></div>
    <section className="hosts-main">
     <div className="screen-head"><h1>Хосты</h1><span className="muted">{page?fmt(page.total)+' по фильтру из '+fmt(c?.total??0):'…'}</span></div>
-    <div className="card-tabs-bar page-tabs" role="tablist" aria-label="Хосты">{([['list','Список'],['coverage','Покрытие'],['support','Поддержка'],['vulns','Уязвимости']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
-    {tab==='coverage'?<CoverageView query={query} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
-    {tab!=='list'&&tab!=='coverage'?<div className="empty"><h3>{({coverage:'Покрытие',support:'Поддержка',vulns:'Уязвимости'} as Record<string,string>)[tab]}</h3><p>Экран в работе (итоговые макеты {({coverage:'20',support:'22–23',vulns:'35'} as Record<string,string>)[tab]}).</p></div>:<>
+    <div className="card-tabs-bar page-tabs" role="tablist" aria-label="Хосты">{([['list','Список'],['views','Готовые представления'],['coverage','Покрытие'],['support','Поддержка'],['vulns','Уязвимости']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
+    {tab==='views'?<ReadyViews my={views} onOpen={(f,l,t,g)=>{setFilter({...f});setLabels(l??{});setOffset(0);setCovGap(g??'');setTab(t)}} onCopy={(name,f)=>saveViews([...views.filter(v=>v.name!==name),{name,filter:f}])} csv={f=>api.hostsCSVURL({...f})} onExpired={onExpired}/>:null}
+    {tab==='coverage'?<CoverageView key={covGap} initialGap={covGap} query={query} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
+    {tab==='coverage'||tab==='views'?null:tab!=='list'?<div className="empty"><h3>{({coverage:'Покрытие',support:'Поддержка',vulns:'Уязвимости'} as Record<string,string>)[tab]}</h3><p>Экран в работе (итоговые макеты {({coverage:'20',support:'22–23',vulns:'35'} as Record<string,string>)[tab]}).</p></div>:<>
     <div className="filter-row"><select className="view-select" aria-label="Представление" value={curView?.name??''} onChange={e=>{if(e.target.value==='+save'){saveView();return}if(e.target.value==='+cols'){setColMenu(true);return}if(e.target.value==='+csv'){location.href=api.hostsCSVURL(query);return}if(e.target.value==='+del'){if(curView&&views.includes(curView))saveViews(views.filter(v=>v!==curView));return}const v=allViews.find(x=>x.name===e.target.value);if(v)applyView(v)}}>
       {!curView?<option value="">Представление: свой фильтр ▾</option>:null}{allViews.map(v=><option key={v.name} value={v.name}>Представление: {v.name}</option>)}<option value="+cols">Колонки…</option><option value="+csv">Выгрузить CSV по фильтру</option>{curView&&views.includes(curView)?<option value="+del">Удалить «{curView.name}»</option>:null}</select>
      <input className="toolbar-search filter-search" aria-label="Поиск хостов" placeholder="Имя, IP, пользователь" value={typed} onChange={e=>setTyped(e.target.value)}/>
@@ -196,8 +197,8 @@ function FilterPanel({query,current,onPick,onClose,onExpired}:{query:HostQuery;c
 // (процент и «нет: N»), быстрые фильтры пробелов; справа — пробелы выбранного хоста и действия.
 const covCols:[string,string][]=[['agent','Агент'],['collector','Коллектор'],['ad','AD'],['platform','Платформа'],['antivirus','Антивирус']];
 const gapNames:[string,string][]=[['agent','Без агента'],['antivirus','Без антивируса'],['ad','Нет в AD'],['monitoring','Нет в мониторинге'],['multi','Два и более пробела']];
-function CoverageView({query,csrf,canWrite,onOpenAsset,onExpired}:{query:HostQuery;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
- const [gap,setGap]=useState(''),[offset,setOffset]=useState(0),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[sel,setSel]=useState<string|null>(null),[note,setNote]=useState('');
+function CoverageView({initialGap,query,csrf,canWrite,onOpenAsset,onExpired}:{initialGap?:string;query:HostQuery;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
+ const [gap,setGap]=useState(initialGap??''),[offset,setOffset]=useState(0),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[sel,setSel]=useState<string|null>(null),[note,setNote]=useState('');
  useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
  const [d,error]=useLoad(()=>api.hostCoverage({...query,q:q||query.q},gap,offset),[JSON.stringify(query),q,gap,offset],onExpired);
  const mark=(v:string)=>v==='yes'?<span className="cov-yes" aria-label="есть">✓</span>:v==='no'?<span className="cov-no" aria-label="нет">—</span>:<span className="muted">н/п</span>;
@@ -217,5 +218,43 @@ function CoverageView({query,csrf,canWrite,onOpenAsset,onExpired}:{query:HostQue
    <div className="pad13" style={{display:'flex',flexDirection:'column',gap:12}}><ul className="chg-list">{Object.entries(why).map(([k,[l,bad]])=>{const v=(row as unknown as Record<string,string>)[k];return <li key={k}><span><span className={'hdot h-'+(v==='yes'?'green':v==='no'?'red':'grey')}/> {l}</span><span className={v==='no'?'':'muted'}>{v==='yes'?'есть':v==='no'?bad:'не применяется'}</span></li>})}</ul>
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="btn" onClick={()=>onOpenAsset(row.asset_uid)}>Карточка хоста</button>{canWrite?<button className="btn p" onClick={()=>void api.hostsCollect(csrf,{asset_uids:[row.asset_uid]}).then(r=>setNote('Сбор запрошен: целей '+r.requested+(r.no_target?', без цели сбора '+r.no_target+' — установите агент или заведите цель':''))).catch(e=>setNote(errorMessage(e)))}>Собрать сейчас</button>:null}</div>
     <p className="muted" style={{fontSize:12.5}}>Агент ставится пакетом из «Источники → Установка»; коллектор видит хост после обнаружения подсети; мониторинг — метрики агента Linux.</p></div></div>:null}
+ </div>;
+}
+
+// итоговый макет 21: «Готовые представления» — наборы по группам со счётчиками; справа — фильтр, колонки, «Открыть»,
+// «Копия в «Мои»», «Выгрузить CSV». Счётчики — сервером (реестр хостов и покрытие).
+type Ready={name:string;group:string;filter:Filter;labels?:Record<string,string>;tab:'list'|'coverage';gap?:string;cols:string;count:(c:{h:HostRegistryPage|null;cov:HostCoverage|null;out:number|null})=>number|null};
+const readyViews:Ready[]=[
+ {group:'Актуальность',name:'Устарели',filter:{freshness:'stale'},tab:'list',cols:'Хост · ОС · Актуальность · Источник · Ответственный',count:x=>x.h?.counters.stale??null},
+ {group:'Актуальность',name:'Неполные данные',filter:{freshness:'partial'},tab:'list',cols:'Хост · Данные · Источник',count:x=>x.h?.counters.partial??null},
+ {group:'Актуальность',name:'Нет сведений',filter:{freshness:'unknown'},tab:'list',cols:'Хост · IP · Источник',count:x=>x.h?.counters.unknown??null},
+ {group:'Покрытие',name:'Без агента',filter:{},tab:'coverage',gap:'agent',cols:'Хост · Система · Агент · Коллектор · AD · Платформа · Антивирус',count:x=>x.cov?.gaps.agent??null},
+ {group:'Покрытие',name:'Нет в AD',filter:{},tab:'coverage',gap:'ad',cols:'Хост · Система · покрытие',count:x=>x.cov?.gaps.ad??null},
+ {group:'Покрытие',name:'Нет в мониторинге',filter:{},tab:'coverage',gap:'monitoring',cols:'Хост · Система · покрытие',count:x=>x.cov?.gaps.monitoring??null},
+ {group:'Покрытие',name:'Два и более пробела',filter:{},tab:'coverage',gap:'multi',cols:'Хост · Система · покрытие',count:x=>x.cov?.gaps.multi??null},
+ {group:'Безопасность',name:'Без антивируса',filter:{},tab:'coverage',gap:'antivirus',cols:'Хост · Система · Антивирус',count:x=>x.cov?.gaps.antivirus??null},
+ {group:'Учёт',name:'Хосты вне систем',filter:{system:'none'},labels:{system:'вне систем'},tab:'list',cols:'Хост · IP · ОС · Площадка',count:x=>x.out},
+ {group:'Учёт',name:'Без ответственного',filter:{owner:'none'},labels:{owner:'резерв площадки'},tab:'list',cols:'Хост · Площадка · Ответственный',count:x=>x.h?.counters.without_owner??null},
+ {group:'Учёт',name:'Рабочие места',filter:{class:'workstation'},labels:{class:'рабочее место'},tab:'list',cols:'Хост · ОС · Пользователь · Подразделение',count:()=>null},
+ {group:'Учёт',name:'Серверы',filter:{class:'server'},labels:{class:'сервер'},tab:'list',cols:'Хост · ОС · Система · Ответственный',count:()=>null}];
+function ReadyViews({my,onOpen,onCopy,csv,onExpired}:{my:View[];onOpen:(f:Filter,labels:Record<string,string>|undefined,tab:'list'|'coverage',gap?:string)=>void;onCopy:(name:string,f:Filter)=>void;csv:(f:Filter)=>string;onExpired:()=>void}){
+ const [h]=useLoad(()=>api.hosts({limit:100}),[],onExpired);
+ const [cov]=useLoad(()=>api.hostCoverage({},'',0).catch(()=>null),[],onExpired);
+ const [out]=useLoad(()=>api.hosts({system:'none',limit:100}).then(p=>p.total).catch(()=>null),[],onExpired);
+ const [sel,setSel]=useState<Ready|null>(null),[copied,setCopied]=useState('');
+ const ctx={h,cov,out};
+ const groups=[...new Set(readyViews.map(v=>v.group))];
+ const fmtN=(n:number|null)=>n==null?'':n.toLocaleString('ru-RU');
+ const filterChips=(v:Ready)=>[...Object.entries(v.filter).map(([k,val])=>(({freshness:'Актуальность',system:'Система',owner:'Ответственный',class:'Тип'} as Record<string,string>)[k]??k)+': '+(v.labels?.[k]??(k==='freshness'?freshNames[val!]?.[0]:val))),...(v.gap?['Пробел: '+(gapNames.find(g=>g[0]===v.gap)?.[1]??v.gap).toLowerCase()]:[])];
+ return <div className="mk ready">
+  <div className="ttl" style={{background:'none',padding:'4px 0 8px'}}><h1>Готовые представления <small>{readyViews.length} готовых · {my.length} моих</small></h1></div>
+  <div className="ready-grid">{groups.map(g=>{const list=readyViews.filter(v=>v.group===g);return <section key={g} className="card"><h3>{g}<span className="sp"/><span className="muted">{list.length}</span></h3><ul className="rv-list">{list.map(v=><li key={v.name} className={sel===v?'on':''}><button className="a" onClick={()=>setSel(v)}>{v.name}</button><span className="muted">{fmtN(v.count(ctx))}</span></li>)}</ul></section>})}
+   <section className="card"><h3>Мои<span className="sp"/><span className="muted">{my.length}</span></h3><ul className="rv-list">{my.map(v=><li key={v.name}><button className="a" onClick={()=>onOpen(v.filter,v.labels,'list')}>{v.name}</button></li>)}<li><span className="muted">+ Сохранить текущий — кнопкой «Сохранить» на «Списке»</span></li></ul></section></div>
+  {sel?<div className="side-r slide" role="complementary" aria-label={'Представление '+sel.name} style={{width:440}}><div className="hdr"><div style={{flex:1}}><h2 style={{margin:0,fontSize:20}}>{sel.name}</h2><div className="muted">{fmtN(sel.count(ctx))}{sel.count(ctx)!=null?' хостов':''}</div></div><button className="drawer-x" aria-label="Закрыть" onClick={()=>setSel(null)}>×</button></div>
+   <div className="pad13" style={{display:'flex',flexDirection:'column',gap:12}}>
+    <section className="card"><h3>Фильтр</h3><div className="pad13" style={{display:'flex',flexWrap:'wrap',gap:8}}>{filterChips(sel).map(c=><span key={c} className="chip">{c}</span>)}</div></section>
+    <section className="card"><h3>Колонки</h3><p className="pad13" style={{margin:0}}>{sel.cols}</p></section>
+    {copied?<p className="ok-t" role="status">{copied}</p>:null}
+    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="btn p" onClick={()=>onOpen(sel.filter,sel.labels,sel.tab,sel.gap)}>Открыть</button>{sel.tab==='list'?<button className="btn" onClick={()=>{onCopy(sel.name,sel.filter);setCopied('Копия добавлена в «Мои»')}}>Копия в «Мои»</button>:null}{sel.tab==='list'?<a className="btn" href={csv(sel.filter)}>Выгрузить CSV</a>:null}</div></div></div>:null}
  </div>;
 }

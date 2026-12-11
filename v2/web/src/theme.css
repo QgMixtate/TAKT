@@ -1418,3 +1418,6 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 /* итоговый макет 20 — покрытие */
 .mk.cov{min-height:0;background:none;gap:10px}.mk .cov-yes{color:var(--ok);font-weight:700}.mk .cov-no{color:var(--magenta);font-weight:700}
 .mk .cov-sum td{background:#FAFBFC;font-size:13px}.mk .chip.on{background:#EEF5FB;border-color:var(--blue)}
+/* итоговый макет 21 — готовые представления */
+.mk.ready{min-height:0;background:none}.mk .ready-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.mk .rv-list{list-style:none;margin:0;padding:0 14px}.mk .rv-list li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line-2);font-size:13.5px}.mk .rv-list li:last-child{border-bottom:0}.mk .rv-list li.on .a{font-weight:600}
