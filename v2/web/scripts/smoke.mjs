@@ -78,7 +78,7 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  checks.push('C57.04 labels: admin creates a label; it appears in the systems label filter');
  // C55.02: тревоги (пусто — нет агента с метриками) и пороги у администратора: изменить порог ЦП по умолчанию и сбросить
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Тревоги/}).click();await expect(page.getByRole('heading',{name:'Тревоги.'})).toBeVisible();
- await expect(page.getByText('Открытых тревог нет')).toBeVisible();await expect(page.getByRole('toolbar',{name:'Тревоги'})).toContainText('в аварии');
+ await expect(page.getByText('Открытых тревог нет')).toBeVisible();await expect(page.getByRole('toolbar',{name:'Сводка тревог'})).toContainText('в аварии');
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Мониторинг/}).click();await expect(page.getByRole('heading',{name:'Мониторинг.'})).toBeVisible();
  await expect(page.locator('.panel-table').first()).toContainText('> 90 % 15 мин');
  await page.getByLabel('Внимание, %').fill('70');await page.getByLabel('Внимание дольше, мин').fill('15');await page.getByLabel('Авария, %').fill('85');await page.getByLabel('Авария дольше, мин').fill('15');

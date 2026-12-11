@@ -1375,3 +1375,4 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .range-btns{display:flex;gap:8px}.range-btns button{border:1px solid var(--line,#E3E7EE);background:#fff;border-radius:7px;padding:6px 12px;font-size:13.5px;cursor:pointer}.range-btns button.active{background:#0F1A2B;color:#fff;border-color:#0F1A2B}
 .mon-big .mon-note{font-size:13px;font-weight:400;color:var(--text-2,#4A5566);margin-left:6px}
 .mon-big.bad{color:#C4251A}.mon-big.warn{color:#86600A}
+.mk .kv2.bare{padding:0}.mk .kv2.bare>div{border-bottom:0;padding:3px 0;font-size:13.5px}.mk .kv2.bare>div>span:first-child{flex:none;width:110px}.mk .kv2.bare>div>span:last-child{text-align:left;flex:1}

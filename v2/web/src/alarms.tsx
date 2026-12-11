@@ -1,12 +1,12 @@
 import {useState} from 'react';
 import {api,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type RSMComponentRow,type Threshold} from './api';
-import {Err,Panel,Split,Strip,useLoad,when} from './ui';
+import {Err,Panel,Split,useLoad,when} from './ui';
+import {Drop} from './mk';
 
 // C55.02 (макеты 18–19): «Работа → Тревоги» — список, карточка тревоги справа, подтвердить/заглушить;
 // «Администрирование → Мониторинг» — пороги и правило «тревога → инцидент»; тревоги хоста — во вкладке «Мониторинг».
 
 export const metricName:Record<AlarmMetric,string>={cpu_pct:'ЦП, загрузка',memory_pct:'Память',disk_used_pct:'Диск, заполнение',service_down:'Служба из эталона',unreachable:'Доступность'};
-const critName:Record<string,string>={unknown:'не задана',low:'низкая',medium:'средняя',high:'высокая',critical:'критичная'};
 const eventName:Record<string,string>={opened:'открыта',escalated:'авария',deescalated:'снижена до «внимание»',acknowledged:'подтверждена',silenced:'заглушена',suppressed:'подавлена',incident:'инцидент',incident_linked:'в общий инцидент',notified:'уведомление',closed:'закрыта'};
 
 const span=(from:string,to?:string|null)=>{const s=Math.max(0,Math.round(((to?Date.parse(to):Date.now())-Date.parse(from))/1000));return s<3600?Math.max(1,Math.round(s/60))+' мин':s<172800?Math.round(s/3600)+' ч':Math.round(s/86400)+' дн'};
@@ -20,67 +20,73 @@ function alarmState(a:Alarm){
 }
 const dot=(a:Alarm)=>a.state==='closed'?'green':a.suppressed_by?'grey':a.severity==='crit'?'red':'yellow';
 
-// AlarmSide — карточка тревоги справа (макет 18): объект, правило, инцидент, действия, история.
-function AlarmSide({id,csrf,canWrite,onOpenAsset,onChanged,onExpired}:{id:string;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onChanged:()=>void;onExpired:()=>void}){
+// итоговый макет 15: карточка тревоги справа — объект, источник, открыта, правило, инцидент, «Влияние», действия, история.
+function AlarmSide({id,csrf,canWrite,onOpenAsset,onOpenTickets,onClose,onChanged,onExpired}:{id:string;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onOpenTickets?:()=>void;onClose:()=>void;onChanged:()=>void;onExpired:()=>void}){
  const [fresh,setFresh]=useState<AlarmDetail|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null);
  const [loaded,lerr]=useLoad(()=>api.alarm(id),[id],onExpired);
  const d=fresh?.alarm.alarm_id===id?fresh:loaded;
- if(!d)return lerr?<Err e={lerr}/>:<p className="muted">Загрузка…</p>;
- const a=d.alarm;
  const act=(p:Promise<AlarmDetail>)=>{setBusy(true);setError(null);p.then(x=>{setFresh(x);onChanged()}).catch(setError).finally(()=>setBusy(false))};
- return <>
-  <div><p className="sub">Тревоги / {a.host_name||'хост'}</p><h2>{alarmTitle(a)} <span className={'pill '+(a.state==='closed'?'pill-ok':a.severity==='crit'?'pill-bad':'pill-warn')}>{a.state==='closed'?'закрыта':a.severity==='crit'?'авария':'внимание'}</span></h2></div>
-  <dl className="kv">
-   <dt>Объект</dt><dd><button className="text-link" onClick={()=>onOpenAsset(a.asset_uid)}>{a.host_name||a.asset_uid}</button></dd>
-   <dt>Система</dt><dd>{a.systems.length?a.systems.map(s=>s.system_name+' · '+s.component_name+' ('+critName[s.criticality]+')').join('; '):'вне систем'}</dd>
-   <dt>Открыта</dt><dd>{when(a.opened_at)} · {a.state==='open'?'держится '+span(a.opened_at):'закрыта '+when(a.closed_at)}</dd>
-   <dt>Значение</dt><dd>{a.metric==='service_down'||a.metric==='unreachable'?(a.last_value>=1?'нарушение':'норма'):Math.round(a.last_value*10)/10+' %'}</dd>
-   <dt>Инцидент</dt><dd>{a.incident?a.incident.number+' · '+a.incident.state:'—'}</dd>
-   {a.suppressed_by?<><dt>Подавлена</dt><dd>окно обслуживания {a.suppressed_by.number}</dd></>:null}
-  </dl>
-  {canWrite&&a.state==='open'?<div className="row-actions">
-   <button className="button primary" disabled={busy||!!a.acknowledged_at} onClick={()=>act(api.alarmAck(a.alarm_id,csrf,a.revision))}>{a.acknowledged_at?'Подтверждена':'Подтвердить'}</button>
-   <button className="button" disabled={busy} onClick={()=>act(api.alarmSilence(a.alarm_id,csrf,a.revision,60))}>Заглушить на 1 ч</button>
-  </div>:null}
-  <Err e={error}/>
-  <Panel title="История" flush><table className="panel-table"><tbody>{d.events.map((e,i)=><tr key={i}><td className="muted">{when(e.at)}</td><td>{eventName[e.kind]??e.kind}{e.detail?' — '+e.detail:''}</td></tr>)}</tbody></table></Panel>
- </>;
+ const a=d?.alarm;
+ return <div className="side-r slide" role="complementary" aria-label={'Тревога '+(a?alarmTitle(a):'')} style={{width:520}}>
+  <div className="hdr"><div style={{flex:1,minWidth:0}}><div className="muted" style={{fontSize:12.5}}>Тревоги / {a?.host_name||'хост'}</div>
+   {a?<h2 style={{margin:'6px 0 0',fontSize:20,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>{alarmTitle(a)} <span className={'state-pill '+(a.state==='closed'?'st-green':a.severity==='crit'?'st-red':'st-yellow')}>{a.state==='closed'?'закрыта':a.severity==='crit'?'авария':'внимание'}</span></h2>:null}</div>
+   <button className="drawer-x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  {!d||!a?(lerr?<Err e={lerr}/>:<p className="muted pad13">Загрузка…</p>):<div className="pad13" style={{display:'flex',flexDirection:'column',gap:14}}>
+   <div className="kv2 bare">
+    <div><span className="muted">Объект</span><span><button className="a" onClick={()=>onOpenAsset(a.asset_uid)}>{a.host_name||a.asset_uid}</button></span></div>
+    <div><span className="muted">Источник</span><span>{metricName[a.metric]} · {a.metric==='service_down'||a.metric==='unreachable'?(a.last_value>=1?'нарушение':'норма'):Math.round(a.last_value*10)/10+' %'}</span></div>
+    <div><span className="muted">Открыта</span><span>{when(a.opened_at)} · {a.state==='open'?'держится '+span(a.opened_at):'закрыта '+when(a.closed_at)}</span></div>
+    <div><span className="muted">Правило</span><span>«{a.rule}»</span></div>
+    <div><span className="muted">Инцидент</span><span>{a.incident?<>{onOpenTickets?<button className="a" onClick={onOpenTickets}>{a.incident.number}</button>:a.incident.number} · {a.incident.state}</>:'—'}</span></div>
+    {a.suppressed_by?<div><span className="muted">Подавлена</span><span>окно обслуживания {a.suppressed_by.number}</span></div>:null}
+    {a.acknowledged_at?<div><span className="muted">Подтверждена</span><span>{a.acknowledged_by??''} · {when(a.acknowledged_at)}</span></div>:null}
+   </div>
+   <section className="card"><h3>Влияние</h3><div className="pad13" style={{fontSize:13.5,lineHeight:1.6}}>{a.systems.length?<>системы: {a.systems.map((x,i)=><span key={x.system_uid+i}>{i?', ':''}<b className={x.criticality==='critical'||x.criticality==='high'?'problem-text':''}>{x.system_name}</b> ({x.component_name})</span>)}</>:<span className="muted">хост вне систем — влияние на системы не определено</span>}</div></section>
+   {canWrite&&a.state==='open'?<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+    <button className="btn p" disabled={busy||!!a.acknowledged_at} onClick={()=>act(api.alarmAck(a.alarm_id,csrf,a.revision))}>{a.acknowledged_at?'Подтверждена':'Подтвердить'}</button>
+    <button className="btn" disabled={busy} onClick={()=>act(api.alarmSilence(a.alarm_id,csrf,a.revision,60))}>Заглушить на 1 ч</button>
+    {a.incident&&onOpenTickets?<button className="btn" onClick={onOpenTickets}>Открыть инцидент</button>:null}
+   </div>:null}
+   <Err e={error}/>
+   <section className="card"><h3>История</h3><ul className="chg-list">{d.events.map((e,i)=><li key={i}><span className="muted">{when(e.at)}</span><span>{eventName[e.kind]??e.kind}{e.detail?' ('+e.detail+')':''}</span></li>)}</ul></section>
+  </div>}
+ </div>;
 }
 
-// AlarmsView — «Работа → Тревоги».
-export function AlarmsView({csrf,canWrite,onOpenAsset,onExpired}:{csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
- const [q,setQ]=useState<AlarmQuery>({state:'open'}),[n,setN]=useState(0),[open,setOpen]=useState<string|null>(null);
+// AlarmsView — «Работа → Тревоги» (итоговый макет 15).
+export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onOpenTickets?:()=>void;onExpired:()=>void}){
+ const [q,setQ]=useState<AlarmQuery>({state:'open'}),[n,setN]=useState(0),[open,setOpen]=useState<string|null>(null),[text,setText]=useState(''),[addF,setAddF]=useState(false);
  const [page,error]=useLoad(()=>api.alarms(q),[JSON.stringify(q),n],onExpired);
  const c=page?.counters;
- const set=(p:Partial<AlarmQuery>)=>setQ({...q,...p});
  const view=(state:AlarmQuery['state'],extra:Partial<AlarmQuery>={})=>()=>setQ({state,criticality:q.criticality,...extra});
- return <>
-  <Strip label="Тревоги" items={[
-   {key:'open',n:c?.open??null,label:'открыты',active:q.state==='open'&&!q.severity&&!q.view,onClick:view('open')},
-   {key:'crit',n:c?.crit??null,label:'в аварии',tone:'warn',active:q.severity==='crit',onClick:view('open',{severity:'crit'})},
-   {key:'warn',n:c?.warn??null,label:'предупреждения',tone:'amber',active:q.severity==='warn',onClick:view('open',{severity:'warn'})},
-   {key:'inc',n:c?.with_incident??null,label:'с инцидентом',active:q.view==='incident',onClick:view('open',{view:'incident'})},
-   {key:'sup',n:c?.suppressed??null,label:'подавлены окном обслуживания',active:q.view==='suppressed',onClick:view('open',{view:'suppressed'})},
-   {key:'closed',n:c?.closed_24h??null,label:'закрыты за 24 ч',active:q.state==='closed',onClick:view('closed')}]}/>
-  <Split side={open?<AlarmSide key={open} id={open} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:undefined}>
-   <div className="filter-row">
-    <label>Представление <select aria-label="Представление" value={q.state} onChange={e=>setQ({state:e.target.value as AlarmQuery['state'],criticality:q.criticality})}><option value="open">Открытые</option><option value="closed">Закрытые</option><option value="all">Все</option></select></label>
-    <label>Критичность системы <select aria-label="Критичность системы" value={q.criticality??''} onChange={e=>set({criticality:e.target.value as AlarmQuery['criticality']})}><option value="">любая</option><option value="medium">средняя и выше</option><option value="high">высокая и выше</option><option value="critical">критичная</option></select></label>
-   </div>
+ const kpis:[string,number|undefined,string,string,boolean,()=>void][]=[['open',c?.open,'открыты','m',q.state==='open'&&!q.severity&&!q.view,view('open')],['crit',c?.crit,'в аварии','m',q.severity==='crit',view('open',{severity:'crit'})],['warn',c?.warn,'предупреждения','w',q.severity==='warn',view('open',{severity:'warn'})],['inc',c?.with_incident,'с инцидентом','',q.view==='incident',view('open',{view:'incident'})],['sup',c?.suppressed,'подавлены окном обслуживания','',q.view==='suppressed',view('open',{view:'suppressed'})],['closed',c?.closed_24h,'закрыты за 24 ч','',q.state==='closed',view('closed')]];
+ const tl=text.trim().toLowerCase();
+ const items=(page?.items??[]).filter(a=>!tl||(alarmTitle(a)+' '+a.host_name+' '+a.systems.map(x=>x.system_name+' '+x.component_name).join(' ')).toLowerCase().includes(tl));
+ const critLabel:Record<string,string>={medium:'средняя и выше',high:'высокая и выше',critical:'критичная'};
+ return <div className="mk alarms-mk">
+  <div className="ttl"><h1>Тревоги <small>{c?c.open:''}</small></h1></div>
+  <div className="kpis" role="toolbar" aria-label="Сводка тревог">{kpis.map(([k,v,l,t,on,fn])=><button key={k} className={'kpi '+t+(on?' on':'')} aria-pressed={on} onClick={fn}><b>{v??'…'}</b>{l}</button>)}</div>
+  <div className="body"><div className="content">
+   <div className="toolbar"><Drop aria="Представление" label={'Представление: '+({open:'Открытые',closed:'Закрытые',all:'Все'} as Record<string,string>)[q.state??'open']} value={q.state??'open'} options={[['open','Открытые'],['closed','Закрытые'],['all','Все']]} onChange={v=>setQ({state:v as AlarmQuery['state'],criticality:q.criticality})}/>
+    <input className="inp" style={{flex:1,width:'auto'}} aria-label="Поиск тревог" placeholder="Тревога, объект, система" value={text} onChange={e=>setText(e.target.value)}/></div>
+   <div className="toolbar">{q.criticality?<span className="chip">Критичность системы: {critLabel[q.criticality]} <button className="chip-x" aria-label="Убрать фильтр критичности" onClick={()=>setQ({...q,criticality:undefined})}>×</button></span>:null}
+    <div className="drop"><button type="button" className="chip d" aria-expanded={addF} onClick={()=>setAddF(!addF)}>+ Фильтр</button>{addF?<div className="pop" role="dialog" aria-label="Фильтр тревог" style={{left:0,top:'calc(100% + 4px)',width:260}}><div><div className="lbl">Критичность системы</div><select className="inp" aria-label="Критичность системы" value={q.criticality??''} onChange={e=>{setQ({...q,criticality:(e.target.value||undefined) as AlarmQuery['criticality']});setAddF(false)}}><option value="">любая</option><option value="medium">средняя и выше</option><option value="high">высокая и выше</option><option value="critical">критичная</option></select></div></div>:null}</div>
+    {q.criticality||text||q.severity||q.view||q.state!=='open'?<button className="a" style={{fontSize:12.5,marginLeft:4,color:'var(--muted)'}} onClick={()=>{setText('');setQ({state:'open'})}}>Сбросить</button>:null}</div>
    <Err e={error}/>
-   {page&&page.items.length===0?<div className="empty"><h3>{q.state==='open'?'Открытых тревог нет':'Тревог нет'}</h3><p className="muted">Тревога открывается по порогу и закрывается сама, когда метрика вернулась в норму (с гистерезисом). Пороги — «Администрирование → Мониторинг».</p></div>:null}
-   {page&&page.items.length>0?<section className="panel"><table className="panel-table alarms-table"><thead><tr><th>Тревога</th><th>Объект</th><th>Система · компонент</th><th>С какого времени</th><th>Инцидент</th><th>Состояние</th></tr></thead><tbody>
-    {page.items.map(a=><tr key={a.alarm_id} className={open===a.alarm_id?'selected':''} onClick={()=>setOpen(a.alarm_id)}>
-     <td><span className={'hdot h-'+dot(a)}/> <button className="text-link" onClick={e=>{e.stopPropagation();setOpen(a.alarm_id)}}>{alarmTitle(a)}</button></td>
-     <td><button className="text-link" onClick={e=>{e.stopPropagation();onOpenAsset(a.asset_uid)}}>{a.host_name||'—'}</button></td>
+   <div className="card">{page&&items.length===0?<div className="pad13"><b>{q.state==='open'?'Открытых тревог нет':'Тревог нет'}</b><p className="muted">Тревога открывается по порогу и закрывается сама, когда метрика вернулась в норму (с гистерезисом). Пороги — «Администрирование → Мониторинг».</p></div>:
+    <table className="alarms-table"><thead><tr><th>Тревога</th><th>Объект</th><th>Система · компонент</th><th>С какого времени</th><th>Инцидент</th><th>Состояние</th></tr></thead><tbody>
+    {items.map(a=><tr key={a.alarm_id} className={'click'+(open===a.alarm_id?' sel':'')} onClick={()=>setOpen(a.alarm_id)}>
+     <td><span className={'hdot h-'+dot(a)}/> {alarmTitle(a)}</td>
+     <td>{a.host_name||'—'}</td>
      <td>{a.systems[0]?a.systems[0].system_name+' · '+a.systems[0].component_name:<span className="muted">вне систем</span>}{a.systems.length>1?<span className="muted"> +{a.systems.length-1}</span>:null}</td>
-     <td>{when(a.opened_at)} · {span(a.opened_at,a.closed_at)}</td>
-     <td>{a.incident?a.incident.number:'—'}</td>
+     <td>{a.state==='closed'?when(a.opened_at)+'–'+when(a.closed_at).slice(-5):when(a.opened_at)+' · '+span(a.opened_at)}</td>
+     <td>{a.incident?<span className="a">{a.incident.number}</span>:'—'}</td>
      <td className={a.state==='open'&&!a.acknowledged_at&&!a.suppressed_by?'problem-text':'muted'}>{alarmState(a)}</td></tr>)}
-   </tbody></table></section>:null}
+    </tbody></table>}</div>
    {page&&page.total>page.items.length?<p className="muted">Показаны {page.items.length} из {page.total}.</p>:null}
-  </Split>
- </>;
+  </div></div>
+  {open?<AlarmSide key={open} id={open} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onOpenTickets={onOpenTickets} onClose={()=>setOpen(null)} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:null}
+ </div>;
 }
 
 // HostAlarms — правая колонка вкладки «Мониторинг» хоста: открытые тревоги этого хоста.
