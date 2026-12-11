@@ -177,6 +177,19 @@ func (r *Registry) platformHandlers(h map[string]rsmRoute) {
 		}
 		registryJSON(w, out)
 	})
+	// итоговый макет 28: сравнение профиля хоста между датой «Было» и сейчас
+	h["GET /api/v1/assets/{asset_uid}/compare"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		q, ok := queryOnly(w, req, "from")
+		if !ok {
+			return
+		}
+		out, e := r.HostCompare(ctx, id, req.PathValue("asset_uid"), q.Get("from"))
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		registryJSON(w, out)
+	})
 	h["GET /api/v1/assets/{asset_uid}/platform"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		if _, ok := queryOnly(w, req); !ok {
 			return

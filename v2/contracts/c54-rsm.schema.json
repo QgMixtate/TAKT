@@ -4893,6 +4893,88 @@
     "counters"
    ],
    "additionalProperties": false
+  },
+  "HostCompare": {
+   "description": "Итоговый макет 28: сравнение профиля хоста (GET /api/v1/assets/{asset_uid}/compare?from=ГГГГ-ММ-ДД)",
+   "type": "object",
+   "properties": {
+    "asset_uid": {
+     "type": "string"
+    },
+    "from": {
+     "type": "string"
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 2000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "enum": [
+         "added",
+         "changed",
+         "removed"
+        ]
+       },
+       "section": {
+        "type": "string"
+       },
+       "record": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "field": {
+        "type": "string"
+       },
+       "before": {},
+       "after": {},
+       "at": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "source_id": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "section",
+       "record",
+       "label",
+       "field",
+       "before",
+       "after",
+       "at",
+       "source_id"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "sources": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     }
+    },
+    "counters": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   },
+   "required": [
+    "asset_uid",
+    "from",
+    "items",
+    "sources",
+    "counters"
+   ],
+   "additionalProperties": false
   }
  }
 }

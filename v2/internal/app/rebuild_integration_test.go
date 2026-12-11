@@ -97,4 +97,28 @@ UNION ALL SELECT 'source|'||section_name||'|'||source_id::text||'|'||last_attemp
 	if rebuilt := snapshot(); rebuilt != sequential {
 		t.Fatalf("rebuild differs from sequential projection:\n--- sequential\n%s\n--- rebuilt\n%s", sequential, rebuilt)
 	}
+	// итоговый макет 28: сравнение «было (последнее наблюдение источника до даты) → стало»; частичные наборы ПО
+	// дают добавленные, удалённые и изменённые (версия) записи
+	tx2, err := f.pool.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx2.Rollback(f.ctx)
+	changes, err := f.registry.Inventory.Compare12(f.ctx, tx2, tenant, asset, base.Add(12*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]int{}
+	for _, c := range changes {
+		kinds[c.Kind]++
+		if c.Section != "software" || c.Label == "" {
+			t.Fatalf("unexpected change %+v", c)
+		}
+	}
+	if kinds["changed"] == 0 || kinds["added"]+kinds["removed"] == 0 {
+		t.Fatalf("compare must see version changes and added/removed packages: %v", kinds)
+	}
+	if none, err := f.registry.Inventory.Compare12(f.ctx, tx2, tenant, asset, base.Add(-time.Hour)); err != nil || len(none) != 0 {
+		t.Fatal("no observation before the date — nothing to compare", none, err)
+	}
 }

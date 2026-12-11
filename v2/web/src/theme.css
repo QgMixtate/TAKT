@@ -1422,3 +1422,7 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk.ready{min-height:0;background:none}.mk .ready-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
 .mk .rv-list{list-style:none;margin:0;padding:0 14px}.mk .rv-list li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line-2);font-size:13.5px}.mk .rv-list li:last-child{border-bottom:0}.mk .rv-list li.on .a{font-weight:600}
 .mk .sup-kpis{background:none;padding:0;border-bottom:1px solid var(--line)}
+/* итоговый макет 28 — сравнение дат */
+.mk.cmp .cmp-date input{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}.mk .cmp-now{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:#fff}
+.mk .cmp-table tr td:first-child{box-shadow:inset 3px 0 0 var(--line)}.mk .cmp-table tr.k-added td:first-child{box-shadow:inset 3px 0 0 var(--ok)}.mk .cmp-table tr.k-changed td:first-child{box-shadow:inset 3px 0 0 var(--warn)}.mk .cmp-table tr.k-removed td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+.mk .cmp-k.added{color:var(--ok)}.mk .cmp-k.changed{color:#86600A}.mk .cmp-k.removed{color:var(--bad)}
