@@ -1376,3 +1376,12 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mon-big .mon-note{font-size:13px;font-weight:400;color:var(--text-2,#4A5566);margin-left:6px}
 .mon-big.bad{color:#C4251A}.mon-big.warn{color:#86600A}
 .mk .kv2.bare{padding:0}.mk .kv2.bare>div{border-bottom:0;padding:3px 0;font-size:13.5px}.mk .kv2.bare>div>span:first-child{flex:none;width:110px}.mk .kv2.bare>div>span:last-child{text-align:left;flex:1}
+/* итоговый макет 16 — администрирование мониторинга */
+.mk.mon-admin .body{display:flex}.mk.mon-admin .mon-side-r{width:440px}
+.mk .src-table td{vertical-align:top}
+.mk .thr-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:12px 14px;border-top:1px solid var(--line-2);align-items:end}
+.mk .thr-form label,.mk .rule-form label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--text-2)}
+.mk .thr-btns{display:flex;gap:8px}
+.mk .rule-form{display:flex;flex-direction:column;gap:10px}.mk .rule-form label.cb{flex-direction:row;align-items:center;gap:6px;color:var(--text)}
+@media(max-width:1100px){.mk.mon-admin .body{flex-direction:column}.mk.mon-admin .mon-side-r{width:auto}}
+.mk td.amber-text,.mk .amber-text{color:#86600A}.mk td.problem-text,.mk .problem-text{color:var(--bad)}.mk .kv2.bare.pad13{padding:10px 14px}

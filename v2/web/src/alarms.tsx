@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {api,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type RSMComponentRow,type Threshold} from './api';
-import {Err,Panel,Split,useLoad,when} from './ui';
+import {Err,Panel,useLoad,when} from './ui';
 import {Drop} from './mk';
 
 // C55.02 (макеты 18–19): «Работа → Тревоги» — список, карточка тревоги справа, подтвердить/заглушить;
@@ -105,57 +105,72 @@ const num=(s:string)=>s.trim()===''?null:Number(s);
 
 // MonitoringAdminView — «Администрирование → Мониторинг» (макет 19): пороги и правило «тревога → инцидент».
 export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
+ // итоговый макет 16: счётчики, «Источники метрик», «Пороги» (правка — по «Изменить» / «+ Порог»), справа — правило
+ // «Тревога → инцидент» (читаемо, «Изменить правило») и интеграции, получающие события тревог.
  const [n,setN]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null),[saved,setSaved]=useState('');
  const [data,lerr]=useLoad(()=>api.thresholds(),[n],onExpired);
  const [labels]=useLoad(()=>api.labels(),[],onExpired);
  const [comps]=useLoad(()=>api.rsmComponents('',0),[],onExpired);
+ const [hooks]=useLoad(()=>api.webhooks().catch(()=>null),[],onExpired);
  const [form,setForm]=useState({metric:'cpu_pct' as AlarmMetric,scope:'default',scope_id:'',warn:'',warn_min:'0',crit:'',crit_min:'0'});
+ const [formOpen,setFormOpen]=useState(false),[ruleEdit,setRuleEdit]=useState(false);
  const [settings,setSettings]=useState<MonitoringSettings|null>(null);
  const s=settings??data?.settings??null;
- const act=(p:Promise<unknown>,msg:string)=>{setBusy(true);setError(null);setSaved('');p.then(()=>{setSaved(msg);setSettings(null);setN(x=>x+1)}).catch(setError).finally(()=>setBusy(false))};
+ const act=(p:Promise<unknown>,msg:string,after?:()=>void)=>{setBusy(true);setError(null);setSaved('');p.then(()=>{setSaved(msg);setSettings(null);setN(x=>x+1);after?.()}).catch(setError).finally(()=>setBusy(false))};
  const state=form.metric==='service_down'||form.metric==='unreachable';
  const submit=()=>act(api.saveThreshold(csrf,{metric:form.metric,scope_kind:form.scope as Threshold['scope_kind'],scope_id:form.scope==='default'?null:form.scope_id||null,
-  warn_value:state?null:num(form.warn),warn_minutes:state?0:Number(form.warn_min)||0,crit_value:state?1:num(form.crit),crit_minutes:Number(form.crit_min)||0}),'Порог сохранён.');
- const edit=(t:Threshold)=>setForm({metric:t.metric,scope:t.scope_kind,scope_id:t.scope_id??'',warn:t.warn_value==null?'':String(t.warn_value),warn_min:String(t.warn_minutes),crit:t.crit_value==null?'':String(t.crit_value),crit_min:String(t.crit_minutes)});
- return <Split side={<>
-   <h2>Тревога → инцидент</h2>
-   {s?<form className="form-grid" onSubmit={e=>{e.preventDefault();act(api.saveMonitoringSettings(csrf,s),'Правило сохранено.')}}>
-    <label className="check"><input type="checkbox" checked={s.incident_enabled} onChange={e=>setSettings({...s,incident_enabled:e.target.checked})}/> Создавать инцидент C47 по аварии</label>
-    <label>Критичность системы не ниже <select value={s.incident_min_criticality} onChange={e=>setSettings({...s,incident_min_criticality:e.target.value as MonitoringSettings['incident_min_criticality']})}><option value="medium">средняя</option><option value="high">высокая</option><option value="critical">критичная</option></select></label>
-    <label>Авария держится, мин <input type="number" min={0} max={1440} value={s.incident_hold_minutes} onChange={e=>setSettings({...s,incident_hold_minutes:Number(e.target.value)})}/></label>
-    <label>Влияние / срочность <span className="inline"><select aria-label="Влияние" value={s.incident_impact} onChange={e=>setSettings({...s,incident_impact:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select><select aria-label="Срочность" value={s.incident_urgency} onChange={e=>setSettings({...s,incident_urgency:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select></span></label>
-    <p className="muted">Один инцидент на систему за 1 ч (новые тревоги — комментарием); во время окна обслуживания C49 не создаётся; закрытие тревоги — комментарий, инцидент не закрывается сам.</p>
-    <h2>Доступность ping/TCP</h2>
-    <label className="check"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Проверять раз в минуту с коллектора площадки</label>
-    <label>Кого проверять <select aria-label="Кого проверять" value={s.probe_min_criticality} onChange={e=>setSettings({...s,probe_min_criticality:e.target.value as MonitoringSettings['probe_min_criticality']})}><option value="any">все хосты с адресом</option><option value="low">системы: критичность низкая и выше</option><option value="medium">системы: средняя и выше</option><option value="high">системы: высокая и выше</option><option value="critical">системы: критичная</option></select></label>
-    <p className="muted">ICMP, если нет ответа — TCP 22/80/443/445/3389 (отказ соединения тоже значит «жив»). Порог «нет ответа» — в таблице порогов.</p>
-    <button className="button primary" disabled={busy}>Сохранить правило</button>
-   </form>:null}
-   <Panel title="Интеграции"><p>Подписка в «Администрирование → Интеграции» на события «Тревога открыта», «Тревога: авария», «Тревога закрыта».</p></Panel>
-   <p className="muted">Хранение — VictoriaMetrics рядом с центром; пишет и читает только центр.</p>
-  </>}>
-  <Err e={lerr}/><Err e={error}/>{saved?<p className="ok-text" role="status">{saved}</p>:null}
-  <Panel title="Пороги" right={<span className="muted">по умолчанию + переопределения на компонент или метку</span>} flush>
-   <table className="panel-table"><thead><tr><th>Метрика</th><th>Внимание (жёлтый)</th><th>Авария (красный)</th><th>Область действия</th><th/></tr></thead><tbody>
-    {(data?.items??[]).map((t,i)=><tr key={(t.rule_id??'builtin')+i}><td>{metricName[t.metric]}</td><td className="amber-text">{thresholdText(t,'warn')}</td><td className="problem-text">{thresholdText(t,'crit')}</td>
-     <td>{t.scope_kind==='default'?'по умолчанию'+(t.built_in?'':' (изменено)'):(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»'}</td>
-     <td className="actions"><button className="text-link" onClick={()=>edit(t)}>Изменить</button>{t.rule_id?<button className="text-link" disabled={busy} onClick={()=>act(api.retireThreshold(t.rule_id!,csrf),t.scope_kind==='default'?'Порог возвращён к встроенному.':'Переопределение убрано.')}>{t.scope_kind==='default'?'Сбросить':'Убрать'}</button>:null}</td></tr>)}
-   </tbody></table>
-  </Panel>
-  <Panel title="Задать порог">
-   <form className="filter-row threshold-form" onSubmit={e=>{e.preventDefault();submit()}}>
-    <label>Метрика <select aria-label="Метрика" value={form.metric} onChange={e=>setForm({...form,metric:e.target.value as AlarmMetric})}>{(Object.keys(metricName) as AlarmMetric[]).map(m=><option key={m} value={m}>{metricName[m]}</option>)}</select></label>
-    <label>Область <select aria-label="Область действия" value={form.scope} onChange={e=>setForm({...form,scope:e.target.value,scope_id:''})}><option value="default">по умолчанию</option><option value="component">компонент</option><option value="label">метка</option></select></label>
-    {form.scope==='component'?<label>Компонент <select aria-label="Компонент" value={form.scope_id} onChange={e=>setForm({...form,scope_id:e.target.value})}><option value="">—</option>{(comps?.items??[]).map((c:RSMComponentRow)=><option key={c.component_id} value={c.component_id}>{c.system_name} · {c.environment_name} · {c.name}</option>)}</select></label>:null}
-    {form.scope==='label'?<label>Метка <select aria-label="Метка" value={form.scope_id} onChange={e=>setForm({...form,scope_id:e.target.value})}><option value="">—</option>{(labels?.items??[]).map((l:Label)=><option key={l.label_id} value={l.label_id}>{l.name}</option>)}</select></label>:null}
-    {!state?<><label>Внимание, % <input aria-label="Внимание, %" type="number" min={0} max={100} value={form.warn} onChange={e=>setForm({...form,warn:e.target.value})}/></label>
-     <label>дольше, мин <input aria-label="Внимание дольше, мин" type="number" min={0} max={1440} value={form.warn_min} onChange={e=>setForm({...form,warn_min:e.target.value})}/></label>
-     <label>Авария, % <input aria-label="Авария, %" type="number" min={0} max={100} value={form.crit} onChange={e=>setForm({...form,crit:e.target.value})}/></label></>:null}
-    <label>авария дольше, мин <input aria-label="Авария дольше, мин" type="number" min={0} max={1440} value={form.crit_min} onChange={e=>setForm({...form,crit_min:e.target.value})}/></label>
-    <button className="button primary" disabled={busy||form.scope!=='default'&&!form.scope_id}>Сохранить порог</button>
-   </form>
-   <p className="muted">Тревога закрывается, когда значение ниже порога на 5 п. п. Переопределение компонента сильнее метки; из нескольких одного уровня действует строже.</p>
-  </Panel>
- </Split>;
+  warn_value:state?null:num(form.warn),warn_minutes:state?0:Number(form.warn_min)||0,crit_value:state?1:num(form.crit),crit_minutes:Number(form.crit_min)||0}),'Порог сохранён.',()=>setFormOpen(false));
+ const edit=(t:Threshold)=>{setForm({metric:t.metric,scope:t.scope_kind,scope_id:t.scope_id??'',warn:t.warn_value==null?'':String(t.warn_value),warn_min:String(t.warn_minutes),crit:t.crit_value==null?'':String(t.crit_value),crit_min:String(t.crit_minutes)});setFormOpen(true)};
+ const critWord:Record<string,string>={any:'все хосты с адресом',low:'системы: критичность низкая и выше',medium:'системы: критичность средняя и выше',high:'системы: критичность высокая и выше',critical:'системы: критичность критичная'};
+ const sources:[string,string,string,string][]=[['Агенты','ЦП, память, диски, сеть, службы эталона','все хосты с агентом Linux','5 мин'],...(s?.probe_enabled?[['Доступность ping/TCP','ping + TCP 22/80/443/445/3389',critWord[s.probe_min_criticality],'1 мин'] as [string,string,string,string]]:[])];
+ const alarmHooks=(hooks?.items??[]).filter(h=>h.active&&h.event_types.some(t=>String(t).startsWith('alarm')));
+ return <div className="mk mon-admin">
+  <div className="ttl"><h1>Мониторинг</h1></div>
+  <div className="kpis"><span className="kpi on"><b>{sources.length}</b>{sources.length===1?'источник':'источника'}</span><span className="kpi"><b>{(data?.items??[]).length}</b>порогов</span><span className="kpi"><b>VictoriaMetrics</b>· хранение рядом с центром</span></div>
+  <div className="body"><div className="content">
+   <Err e={lerr}/><Err e={error}/>{saved?<p className="ok-t" role="status">{saved}</p>:null}
+   <section className="card"><h3>Источники метрик<span className="sp"/><small className="muted">кого мониторить — фильтром источника</small></h3>
+    <table className="src-table"><thead><tr><th>Источник</th><th>Фильтр — кого мониторить</th><th>Частота</th></tr></thead><tbody>{sources.map(([t,d,f,fr])=><tr key={t}><td className="wrap"><div>{t}</div><small className="muted">{d}</small></td><td><span className="chip">{f}</span></td><td>{fr}</td></tr>)}</tbody></table></section>
+   <section className="card"><h3>Пороги<span className="sp"/><small className="muted">по умолчанию + переопределения на компонент или метку</small><button className="btn s" onClick={()=>{setForm({metric:'cpu_pct',scope:'component',scope_id:'',warn:'',warn_min:'0',crit:'',crit_min:'0'});setFormOpen(true)}}>+ Порог</button></h3>
+    <table className="panel-table"><thead><tr><th>Метрика</th><th>Внимание (жёлтый)</th><th>Авария (красный)</th><th>Область действия</th><th/></tr></thead><tbody>
+     {(data?.items??[]).map((t,i)=><tr key={(t.rule_id??'builtin')+i}><td>{metricName[t.metric]}</td><td className="amber-text">{thresholdText(t,'warn')}</td><td className="problem-text">{thresholdText(t,'crit')}</td>
+      <td>{t.scope_kind==='default'?'по умолчанию'+(t.built_in?'':' (изменено)'):(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»'}</td>
+      <td style={{textAlign:'right',whiteSpace:'nowrap'}}><button className="a" onClick={()=>edit(t)}>Изменить</button>{t.rule_id?<> · <button className="a" disabled={busy} onClick={()=>act(api.retireThreshold(t.rule_id!,csrf),t.scope_kind==='default'?'Порог возвращён к встроенному.':'Переопределение убрано.')}>{t.scope_kind==='default'?'Сбросить':'Убрать'}</button></>:null}</td></tr>)}
+    </tbody></table>
+    {formOpen?<form className="thr-form" onSubmit={e=>{e.preventDefault();submit()}}>
+     <label>Метрика<select className="inp" aria-label="Метрика" value={form.metric} onChange={e=>setForm({...form,metric:e.target.value as AlarmMetric})}>{(Object.keys(metricName) as AlarmMetric[]).map(m=><option key={m} value={m}>{metricName[m]}</option>)}</select></label>
+     <label>Область<select className="inp" aria-label="Область действия" value={form.scope} onChange={e=>setForm({...form,scope:e.target.value,scope_id:''})}><option value="default">по умолчанию</option><option value="component">компонент</option><option value="label">метка</option></select></label>
+     {form.scope==='component'?<label>Компонент<select className="inp" aria-label="Компонент" value={form.scope_id} onChange={e=>setForm({...form,scope_id:e.target.value})}><option value="">—</option>{(comps?.items??[]).map((c:RSMComponentRow)=><option key={c.component_id} value={c.component_id}>{c.system_name} · {c.environment_name} · {c.name}</option>)}</select></label>:null}
+     {form.scope==='label'?<label>Метка<select className="inp" aria-label="Метка" value={form.scope_id} onChange={e=>setForm({...form,scope_id:e.target.value})}><option value="">—</option>{(labels?.items??[]).map((l:Label)=><option key={l.label_id} value={l.label_id}>{l.name}</option>)}</select></label>:null}
+     {!state?<><label>Внимание, %<input className="inp" aria-label="Внимание, %" type="number" min={0} max={100} value={form.warn} onChange={e=>setForm({...form,warn:e.target.value})}/></label>
+      <label>дольше, мин<input className="inp" aria-label="Внимание дольше, мин" type="number" min={0} max={1440} value={form.warn_min} onChange={e=>setForm({...form,warn_min:e.target.value})}/></label>
+      <label>Авария, %<input className="inp" aria-label="Авария, %" type="number" min={0} max={100} value={form.crit} onChange={e=>setForm({...form,crit:e.target.value})}/></label></>:null}
+     <label>авария дольше, мин<input className="inp" aria-label="Авария дольше, мин" type="number" min={0} max={1440} value={form.crit_min} onChange={e=>setForm({...form,crit_min:e.target.value})}/></label>
+     <span className="thr-btns"><button className="btn p" disabled={busy||form.scope!=='default'&&!form.scope_id}>Сохранить порог</button><button type="button" className="btn" onClick={()=>setFormOpen(false)}>Отмена</button></span>
+     <small className="muted" style={{gridColumn:'1/-1'}}>Тревога закрывается, когда значение ниже порога на 5 п. п. Переопределение компонента сильнее метки; из нескольких одного уровня действует строже.</small>
+    </form>:null}
+   </section>
+  </div>
+  <aside className="syscard-side mon-side-r"><h2 style={{margin:'0 0 4px',fontSize:20}}>Тревога → инцидент</h2>
+   {s?<section className="card"><h3>Правило «Критичные системы»<span className="sp"/>{!ruleEdit?<button className="a" onClick={()=>setRuleEdit(true)}>Изменить правило</button>:null}</h3>
+    {!ruleEdit?<div className="kv2 bare pad13">
+     <div><span className="muted">Условие</span><span>{s.incident_enabled?<>авария на хосте системы с критичностью <b>{({medium:'средняя',high:'высокая',critical:'критичная'} as Record<string,string>)[s.incident_min_criticality]}</b> и выше</>:<span className="muted">выключено — инциденты по тревогам не создаются</span>}</span></div>
+     <div><span className="muted">Держится</span><span>&gt; {s.incident_hold_minutes} мин (не мигает)</span></div>
+     <div><span className="muted">Создать</span><span>инцидент, влияние {s.incident_impact} / срочность {s.incident_urgency}, группа — ответственный системы</span></div>
+     <div><span className="muted">Один инцидент</span><span>на систему за 1 ч (новые тревоги — в него)</span></div>
+     <div><span className="muted">Не создавать</span><span>во время окна обслуживания</span></div>
+     <div><span className="muted">Закрыть тревогу</span><span>— инцидент получает комментарий, не закрывается сам</span></div>
+     <div><span className="muted">Доступность</span><span>{s.probe_enabled?'ping/TCP раз в минуту — '+critWord[s.probe_min_criticality]:'не проверяется'}</span></div>
+    </div>:<form className="pad13 rule-form" onSubmit={e=>{e.preventDefault();act(api.saveMonitoringSettings(csrf,s),'Правило сохранено.',()=>setRuleEdit(false))}}>
+     <label className="cb"><input type="checkbox" checked={s.incident_enabled} onChange={e=>setSettings({...s,incident_enabled:e.target.checked})}/> Создавать инцидент по аварии</label>
+     <label>Критичность системы не ниже<select className="inp" value={s.incident_min_criticality} onChange={e=>setSettings({...s,incident_min_criticality:e.target.value as MonitoringSettings['incident_min_criticality']})}><option value="medium">средняя</option><option value="high">высокая</option><option value="critical">критичная</option></select></label>
+     <label>Авария держится, мин<input className="inp" type="number" min={0} max={1440} value={s.incident_hold_minutes} onChange={e=>setSettings({...s,incident_hold_minutes:Number(e.target.value)})}/></label>
+     <label>Влияние / срочность<span style={{display:'flex',gap:8}}><select className="inp" aria-label="Влияние" value={s.incident_impact} onChange={e=>setSettings({...s,incident_impact:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select><select className="inp" aria-label="Срочность" value={s.incident_urgency} onChange={e=>setSettings({...s,incident_urgency:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select></span></label>
+     <label className="cb"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Доступность ping/TCP раз в минуту с коллектора площадки</label>
+     <label>Кого проверять<select className="inp" aria-label="Кого проверять" value={s.probe_min_criticality} onChange={e=>setSettings({...s,probe_min_criticality:e.target.value as MonitoringSettings['probe_min_criticality']})}><option value="any">все хосты с адресом</option><option value="low">системы: критичность низкая и выше</option><option value="medium">системы: средняя и выше</option><option value="high">системы: высокая и выше</option><option value="critical">системы: критичная</option></select></label>
+     <span style={{display:'flex',gap:8}}><button className="btn p" disabled={busy}>Сохранить правило</button><button type="button" className="btn" onClick={()=>{setSettings(null);setRuleEdit(false)}}>Отмена</button></span>
+    </form>}</section>:null}
+   <section className="card"><h3>Интеграции</h3><div className="pad13" style={{fontSize:13.5,lineHeight:1.7}}>{alarmHooks.length?alarmHooks.map(h=><div key={h.subscription_id}>{new URL(h.url).host} — {h.event_types.filter(t=>String(t).startsWith('alarm')).length} {h.event_types.length===1?'событие':'событий'} тревог</div>):<span className="muted">Подписок на события тревог нет — «Администрирование → Интеграции».</span>}</div></section>
+  </aside></div>
+ </div>;
 }
-
