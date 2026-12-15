@@ -287,21 +287,37 @@ func (r *Registry) RSMCollect(ctx context.Context, id accessport.Identity, kind,
 	if len(hosts) == 0 {
 		return out, tx.Commit(ctx)
 	}
-	if e = tx.QueryRow(ctx, `WITH t AS (SELECT DISTINCT t.target_id,t.collect_requested_at FROM sources.remote_targets t JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_source_id
-WHERE t.tenant_id=$1 AND r.asset_uid=ANY($2::uuid[]) AND t.state<>'disabled'),
-upd AS (UPDATE sources.remote_targets x SET collect_requested_at=now() FROM t WHERE x.tenant_id=$1 AND x.target_id=t.target_id AND (t.collect_requested_at IS NULL OR t.collect_requested_at<now()-interval '2 minutes') RETURNING 1)
-SELECT (SELECT count(*) FROM upd),(SELECT count(*) FROM t)`, id.TenantID, hosts).Scan(&out.Requested, &out.Recent); e != nil {
+	// A discovery observation can own the asset before its configured target has
+	// submitted inventory. Resolve that target within the same collector and network.
+	if e = tx.QueryRow(ctx, `WITH matched AS (
+ SELECT r.asset_uid,t.target_id FROM sources.remote_targets t
+ JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_source_id
+ WHERE t.tenant_id=$1 AND r.asset_uid=ANY($2::uuid[]) AND t.state<>'disabled'
+ UNION
+ SELECT d.asset_uid,t.target_id FROM sources.discovery_hosts d
+ JOIN sources.discovery_networks n USING (tenant_id,network_id)
+ JOIN sources.remote_targets t ON t.tenant_id=d.tenant_id AND t.network_id=d.network_id
+  AND t.collector_id=n.collector_id AND t.address=d.ip
+ WHERE d.tenant_id=$1 AND d.asset_uid=ANY($2::uuid[]) AND d.state='present'
+  AND d.disposition<>'ignored' AND t.state<>'disabled'
+  AND NOT EXISTS (SELECT 1 FROM assets.source_records r WHERE r.tenant_id=t.tenant_id
+   AND r.source_id=t.agent_source_id AND r.asset_uid<>d.asset_uid)
+), upd AS (
+ UPDATE sources.remote_targets t SET collect_requested_at=now()
+ WHERE t.tenant_id=$1 AND t.target_id IN (SELECT target_id FROM matched)
+ AND (t.collect_requested_at IS NULL OR t.collect_requested_at<now()-interval '2 minutes') RETURNING 1
+), agents AS (
+ SELECT DISTINCT r.asset_uid FROM assets.source_records r JOIN sources.agents a
+ ON a.tenant_id=r.tenant_id AND a.source_id=r.source_id
+ WHERE r.tenant_id=$1 AND r.asset_uid=ANY($2::uuid[]) AND a.acquisition='agent'
+ AND NOT EXISTS (SELECT 1 FROM matched m WHERE m.asset_uid=r.asset_uid)
+)
+SELECT (SELECT count(*) FROM upd),(SELECT count(DISTINCT target_id) FROM matched),
+ (SELECT count(*) FROM agents),$3::int-(SELECT count(DISTINCT asset_uid) FROM matched)-(SELECT count(*) FROM agents)`,
+		id.TenantID, hosts, len(hosts)).Scan(&out.Requested, &out.Recent, &out.Agents, &out.NoTarget); e != nil {
 		return out, e
 	}
 	out.Recent -= out.Requested
-	if e = tx.QueryRow(ctx, `SELECT count(DISTINCT r.asset_uid) FILTER (WHERE s.source_kind='agent' AND NOT EXISTS(SELECT 1 FROM sources.remote_targets t WHERE t.tenant_id=s.tenant_id AND t.agent_source_id=s.source_id)),
-$3::int-count(DISTINCT r.asset_uid) FILTER (WHERE s.source_kind='agent')
-FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id AND s.source_id=r.source_id WHERE r.tenant_id=$1 AND r.asset_uid=ANY($2::uuid[])`, id.TenantID, hosts, len(hosts)).Scan(&out.Agents, &out.NoTarget); e != nil {
-		return out, e
-	}
-	if out.NoTarget < 0 {
-		out.NoTarget = 0
-	}
 	if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "cmdb.rsm_collect_requested", kind, scope); e != nil {
 		return out, e
 	}
