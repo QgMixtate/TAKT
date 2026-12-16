@@ -94,9 +94,7 @@ FILES = [
  ("x-51-sverka.html", "51-sverka", "", ""),
  ("x-52-avtonomnyy-audit.html", "52-avtonomnyy-audit", "", ""),
  ("x-53-avtonomnyy-audit-rezultat.html", "53-avtonomnyy-audit-rezultat", "", ""),
- ("x-54a-vhod.html", "54a-vhod", "", ""),
- ("x-54b-vhod.html", "54b-vhod", "", ""),
- ("x-54c-vhod.html", "54c-vhod", "", ""),
+ ("x-54a-vhod.html", "54-vhod", "", ""),
  ("x-55-org-polzovateli-ad.html", "55-orgstruktura-polzovateli-ad", "", ""),
  ("x-56-org-administratory.html", "56-orgstruktura-administratory", "", ""),
 ]
