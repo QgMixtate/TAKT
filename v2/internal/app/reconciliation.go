@@ -14,6 +14,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/assets"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/cmdb"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/jackc/pgx/v5"
 )
@@ -29,6 +30,12 @@ type ConflictItem struct {
 	ObservedHostname    string `json:"observed_hostname,omitempty"`
 	// C53.07: признаки записи из последнего ожидающего наблюдения — для сравнения с кандидатами в Web.
 	Identifiers []ConflictIdentifier `json:"identifiers,omitempty"`
+	// Макет 51: вид и площадка источника, время последнего ожидающего наблюдения, кандидаты с именами.
+	SourceKind     string                   `json:"source_kind"`
+	SiteID         string                   `json:"site_id"`
+	SiteName       string                   `json:"site_name"`
+	ObservedAt     *time.Time               `json:"observed_at"`
+	CandidateCards []cmdb.ConflictCandidate `json:"candidates"`
 }
 
 type ConflictIdentifier struct {
@@ -77,8 +84,53 @@ func (r *Registry) Conflicts(ctx context.Context, id accessport.Identity, state,
 		out.NextCursor = &next
 		rows = rows[:limit]
 	}
+	srcIDs, uids := []string{}, []string{}
 	for _, c := range rows {
-		item := ConflictItem{Conflict: c}
+		srcIDs = append(srcIDs, c.SourceID)
+		uids = append(uids, c.Candidates...)
+		if c.AssetID != nil {
+			uids = append(uids, *c.AssetID)
+		}
+	}
+	srcs := map[string]contracts.SourceSummary{}
+	sites := map[string]string{}
+	cands := map[string]cmdb.ConflictCandidate{}
+	if len(rows) > 0 {
+		list, e := r.Sources.Summaries(ctx, tx, id.TenantID, srcIDs)
+		if e != nil {
+			return out, e
+		}
+		for _, s := range list {
+			srcs[s.SourceID] = s
+		}
+		all, e := r.Scope.Sites(ctx, tx, id.TenantID)
+		if e != nil {
+			return out, e
+		}
+		for _, s := range all {
+			sites[s.ID] = s.Name
+		}
+		if cands, e = r.CMDB.ConflictCandidates(ctx, tx, id.TenantID, uids); e != nil {
+			return out, e
+		}
+	}
+	for _, c := range rows {
+		item := ConflictItem{Conflict: c, CandidateCards: []cmdb.ConflictCandidate{}}
+		if s, ok := srcs[c.SourceID]; ok {
+			item.SourceKind, item.SiteID, item.SiteName = s.Kind, s.SiteID, sites[s.SiteID]
+		}
+		for _, uid := range c.Candidates {
+			if x, ok := cands[uid]; ok {
+				item.CandidateCards = append(item.CandidateCards, x)
+			} else {
+				item.CandidateCards = append(item.CandidateCards, cmdb.ConflictCandidate{AssetUID: uid})
+			}
+		}
+		if c.AssetID != nil && len(c.Candidates) == 0 {
+			if x, ok := cands[*c.AssetID]; ok {
+				item.CandidateCards = append(item.CandidateCards, x)
+			}
+		}
 		pending, e := r.Inventory.PendingObservations(ctx, tx, id.TenantID, c.RecordKey, 10000)
 		if e != nil {
 			return out, e
@@ -86,6 +138,8 @@ func (r *Registry) Conflicts(ctx context.Context, id accessport.Identity, state,
 		item.PendingObservations = len(pending)
 		if n := len(pending); n > 0 {
 			item.ObservedHostname = hostnameOf(pending[n-1].Observation.Candidates)
+			at := pending[n-1].Observation.CollectedAt
+			item.ObservedAt = &at
 			for _, c := range pending[n-1].Observation.Candidates {
 				if len(item.Identifiers) < 32 && len(c.Value) <= 512 {
 					item.Identifiers = append(item.Identifiers, ConflictIdentifier{Kind: c.Kind, Value: c.Value})

@@ -448,3 +448,33 @@ GROUP BY k ORDER BY 3 DESC,1 LIMIT 200`, args...)
 	}
 	return out, rows.Err()
 }
+
+// ConflictCandidate — карточка-кандидат в очереди сверки (макет 51): имя, адрес и ОС из реестра хостов,
+// выведенный из учёта актив — с пометкой (в реестре его уже нет, имя — из бизнес-полей).
+type ConflictCandidate struct {
+	AssetUID string `json:"asset_uid"`
+	Name     string `json:"name"`
+	IP       string `json:"ip"`
+	OS       string `json:"os"`
+	Retired  bool   `json:"retired"`
+}
+
+func (Store) ConflictCandidates(ctx context.Context, tx pgx.Tx, tenant string, uids []string) (map[string]ConflictCandidate, error) {
+	out := map[string]ConflictCandidate{}
+	rows, e := tx.Query(ctx, `SELECT a.asset_uid::text,COALESCE(NULLIF(h.name,''),NULLIF(b.display_name,''),''),COALESCE(h.ip,''),COALESCE(h.os,''),a.retired_at IS NOT NULL
+FROM assets.assets a LEFT JOIN cmdb.host_registry h ON h.tenant_id=a.tenant_id AND h.asset_uid=a.asset_uid
+LEFT JOIN assets.asset_business_fields b ON b.tenant_id=a.tenant_id AND b.asset_uid=a.asset_uid
+WHERE a.tenant_id=$1 AND a.asset_uid=ANY($2::uuid[])`, tenant, uids)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c ConflictCandidate
+		if e = rows.Scan(&c.AssetUID, &c.Name, &c.IP, &c.OS, &c.Retired); e != nil {
+			return nil, e
+		}
+		out[c.AssetUID] = c
+	}
+	return out, rows.Err()
+}

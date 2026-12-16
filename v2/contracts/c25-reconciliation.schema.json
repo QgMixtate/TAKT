@@ -31,9 +31,14 @@
         "candidate_asset_uids": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/uuid"}},
         "pending_observations": {"type": "integer", "minimum": 0},
         "observed_hostname": {"type": "string", "maxLength": 255},
-        "identifiers": {"type": "array", "maxItems": 32, "items": {"type": "object", "properties": {"kind": {"type": "string", "maxLength": 64}, "value": {"type": "string", "maxLength": 512}}, "required": ["kind", "value"], "additionalProperties": false}}
+        "identifiers": {"type": "array", "maxItems": 32, "items": {"type": "object", "properties": {"kind": {"type": "string", "maxLength": 64}, "value": {"type": "string", "maxLength": 512}}, "required": ["kind", "value"], "additionalProperties": false}},
+        "source_kind": {"description": "Макет 51: вид источника записи (agent, collector, portable, import…); пусто — источник не найден.", "type": "string", "maxLength": 32},
+        "site_id": {"type": "string", "maxLength": 36},
+        "site_name": {"type": "string", "maxLength": 200},
+        "observed_at": {"description": "Время сбора последнего ожидающего наблюдения записи.", "oneOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]},
+        "candidates": {"description": "Карточки-кандидаты (или текущая привязка) с именем, адресом и ОС из реестра; retired — выведен из учёта.", "type": "array", "maxItems": 16, "items": {"type": "object", "properties": {"asset_uid": {"$ref": "#/$defs/uuid"}, "name": {"type": "string", "maxLength": 520}, "ip": {"type": "string", "maxLength": 64}, "os": {"type": "string", "maxLength": 520}, "retired": {"type": "boolean"}}, "required": ["asset_uid", "name", "ip", "os", "retired"], "additionalProperties": false}}
       },
-      "required": ["conflict_id", "reason_code", "state", "revision", "source_record_key", "source_id", "namespace", "source_local_id", "resolution_state", "asset_uid", "candidate_asset_uids", "pending_observations"],
+      "required": ["conflict_id", "reason_code", "state", "revision", "source_record_key", "source_id", "namespace", "source_local_id", "resolution_state", "asset_uid", "candidate_asset_uids", "pending_observations", "source_kind", "site_id", "site_name", "observed_at", "candidates"],
       "additionalProperties": false
     },
     "ConflictResult": {

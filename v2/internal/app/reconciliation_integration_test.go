@@ -84,6 +84,10 @@ func TestC25ManualReconciliationQueue(t *testing.T) {
 	if item.SourceID != b.id || item.PendingObservations != 1 || len(item.Candidates) != 1 || item.Candidates[0] != a1 || item.ObservedHostname != "srv-a" {
 		t.Fatalf("conflict item: %+v", item)
 	}
+	// макет 51: карточки кандидатов (имя), вид источника и время наблюдения для строки и панели
+	if len(item.CandidateCards) != 1 || item.CandidateCards[0].AssetUID != a1 || item.CandidateCards[0].Name != "srv-a" || item.SourceKind == "" || item.ObservedAt == nil {
+		t.Fatalf("conflict view fields: %+v", item)
+	}
 	// неверная ревизия и неизвестное действие отвергаются
 	if _, err = f.registry.ResolveConflict(f.ctx, f.identity, item.ID, app.ConflictResolution{Action: "attach", AssetUID: a1, Revision: "99"}); !errors.Is(err, domain.Revision) {
 		t.Fatal("stale revision must be rejected", err)

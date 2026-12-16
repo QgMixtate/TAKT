@@ -75,6 +75,9 @@ func TestC58SiteQuality(t *testing.T) {
 	for _, x := range [][2]string{{"10.20.0.11", "present"}, {"10.20.0.90", "present"}, {"10.20.0.91", "missing"}} {
 		exec("INSERT INTO sources.discovery_hosts(tenant_id,network_id,ip,first_seen,last_seen,last_run_id,state) VALUES($1,$2,$3,now(),now(),$4,$5)", tenant, network, x[0], identifier.New(), x[1])
 	}
+	// №181: ответственный от резерва площадки (site_fallback) — «не назначен»; сегмент заполнен независимо от ответственного
+	exec("UPDATE cmdb.host_registry SET accountable_id=$3,site_fallback=true,segment='app-prod' WHERE tenant_id=$1 AND asset_uid=$2", tenant, a, identifier.New())
+	exec("UPDATE cmdb.host_registry SET accountable_id=$3,site_fallback=false,segment='' WHERE tenant_id=$1 AND asset_uid=$2", tenant, b, identifier.New())
 
 	tx, e := f.pool.Begin(ctx)
 	if e != nil {
@@ -93,6 +96,9 @@ func TestC58SiteQuality(t *testing.T) {
 		found = true
 		if s.Hosts != 2 || s.Duplicates != 2 || s.Correctness == nil || *s.Correctness != 0 || s.Freshness == nil || *s.Freshness != 100 || s.Completeness == nil || len(s.Fields) != 5 {
 			t.Fatalf("site quality %+v", s)
+		}
+		if s.Fields[1].Field != "accountable" || s.Fields[1].Filled != 1 || s.Fields[2].Field != "site_segment" || s.Fields[2].Filled != 1 {
+			t.Fatalf("№181 accountable/segment %+v", s.Fields)
 		}
 		if s.Fields[0].Field != "system" || s.Fields[0].Total != 2 || s.Fields[0].Filled != 0 || s.Fields[4].Field != "criticality" || s.Fields[4].Total != 0 {
 			t.Fatalf("fields %+v", s.Fields)

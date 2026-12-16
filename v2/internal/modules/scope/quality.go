@@ -11,7 +11,8 @@ import (
 )
 
 // C58.11 (итоговый макет 25): «Качество данных» площадки — три показателя по хостам реестра площадки:
-//   - полнота — среднее заполнения «Система», «Ответственный», «Площадка и сегмент»;
+//   - полнота — среднее заполнения «Система», «Ответственный», «Площадка и сегмент»; ответственный, унаследованный
+//     от резервной команды площадки (site_fallback), — «не назначен» и не считается заполненным (№181);
 //   - корректность — доля хостов без открытого расхождения сверки и без дубля (то же имя или IP у другого хоста);
 //   - актуальность — доля хостов со сбором не старше 24 ч.
 // Плюс заполнение полей (стойка — для физических хостов, критичность — для хостов в системах) и заполненность
@@ -73,8 +74,8 @@ x AS (SELECT h.*,EXISTS(SELECT 1 FROM conf WHERE conf.asset_uid=h.asset_uid) AS 
   EXISTS(SELECT 1 FROM cmdb.services sv WHERE sv.tenant_id=$1 AND sv.service_uid=h.system_uid AND sv.criticality<>'unknown') AS critical
  FROM h)
 SELECT s.site_id::text,s.name,count(x.asset_uid)::int,
- count(x.system_uid)::int,count(x.accountable_id)::int,
- count(*) FILTER (WHERE x.asset_uid IS NOT NULL AND NOT x.site_fallback AND x.segment<>'')::int,
+ count(x.system_uid)::int,count(*) FILTER (WHERE x.accountable_id IS NOT NULL AND NOT x.site_fallback)::int,
+ count(*) FILTER (WHERE x.asset_uid IS NOT NULL AND x.site_id IS NOT NULL AND x.segment<>'')::int,
  count(*) FILTER (WHERE x.physical)::int,count(*) FILTER (WHERE x.physical AND x.placed)::int,
  count(*) FILTER (WHERE x.critical)::int,
  count(*) FILTER (WHERE x.last_inventory_at>now()-interval '24 hours')::int,
