@@ -113,7 +113,7 @@ func (Store) LoadTopology(ctx context.Context, tx pgx.Tx, tenant string) (Topolo
 	rows, e := tx.Query(ctx, `SELECT c.component_id::text,c.environment_id::text,c.name,c.critical,c.baseline FROM cmdb.components c
 JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id AND e.retired_at IS NULL
 JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid AND s.retired_at IS NULL
-WHERE c.tenant_id=$1 AND c.retired_at IS NULL`, tenant)
+WHERE c.tenant_id=$1 AND c.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=s.tenant_id AND pi.service_uid=s.service_uid)`, tenant)
 	if e != nil {
 		return t, e
 	}
@@ -129,7 +129,7 @@ WHERE c.tenant_id=$1 AND c.retired_at IS NULL`, tenant)
 	if e = rows.Err(); e != nil {
 		return t, e
 	}
-	rows, e = tx.Query(ctx, "SELECT environment_id::text,service_uid::text,kind,name FROM cmdb.environments WHERE tenant_id=$1 AND retired_at IS NULL", tenant)
+	rows, e = tx.Query(ctx, "SELECT e.environment_id::text,e.service_uid::text,e.kind,e.name FROM cmdb.environments e WHERE e.tenant_id=$1 AND e.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=e.tenant_id AND pi.service_uid=e.service_uid)", tenant)
 	if e != nil {
 		return t, e
 	}
@@ -145,7 +145,7 @@ WHERE c.tenant_id=$1 AND c.retired_at IS NULL`, tenant)
 	if e = rows.Err(); e != nil {
 		return t, e
 	}
-	rows, e = tx.Query(ctx, "SELECT service_uid::text,name,criticality,direction_uid::text FROM cmdb.services WHERE tenant_id=$1 AND retired_at IS NULL", tenant)
+	rows, e = tx.Query(ctx, "SELECT s.service_uid::text,s.name,s.criticality,s.direction_uid::text FROM cmdb.services s WHERE s.tenant_id=$1 AND s.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=s.tenant_id AND pi.service_uid=s.service_uid)", tenant)
 	if e != nil {
 		return t, e
 	}
@@ -283,7 +283,8 @@ func (f SystemFilter) valid() bool {
 		(f.Label == "" || identifier.Valid(f.Label))
 }
 
-// SystemsByState — страница систем: сначала проблемные, затем по имени; группировка по направлению делается в Web
+// SystemsByState — страница систем (без систем-платформ: решение пользователя 16.12 — AD, виртуализация, Kubernetes и
+// облака не системы, они в «Источники → Платформы»): сначала проблемные, затем по имени; группировка по направлению делается в Web
 // внутри страницы (страница до 500 систем).
 func (Store) SystemsByState(ctx context.Context, tx pgx.Tx, tenant string, f SystemFilter) ([]SystemState, error) {
 	if f.Limit <= 0 || f.Limit > 501 {
@@ -298,7 +299,7 @@ func (Store) SystemsByState(ctx context.Context, tx pgx.Tx, tenant string, f Sys
 	rows, e := tx.Query(ctx, `SELECT s.service_uid::text,s.name,s.criticality,s.direction_uid::text,s.business_owner,
 'system',s.service_uid::text,COALESCE(ns.color,'grey'),COALESCE(ns.hosts,0),COALESCE(ns.green,0),COALESCE(ns.yellow,0),COALESCE(ns.red,0),COALESCE(ns.grey,0),COALESCE(ns.unassigned,0),COALESCE(ns.reasons,'[]'::jsonb),COALESCE(ns.computed_at,'epoch'::timestamptz),COALESCE(ns.fresh,0),COALESCE(ns.problems,'{}'::jsonb)
 FROM cmdb.services s LEFT JOIN cmdb.node_states ns ON ns.tenant_id=s.tenant_id AND ns.node_kind='system' AND ns.node_id=s.service_uid
-WHERE s.tenant_id=$1 AND s.retired_at IS NULL AND ($2='' OR COALESCE(ns.color,'grey')=$2) AND (cardinality($3::text[])=0 OR s.criticality=ANY($3::text[]))
+WHERE s.tenant_id=$1 AND s.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=s.tenant_id AND pi.service_uid=s.service_uid) AND ($2='' OR COALESCE(ns.color,'grey')=$2) AND (cardinality($3::text[])=0 OR s.criticality=ANY($3::text[]))
 AND ($4='' OR EXISTS(SELECT 1 FROM cmdb.environments e WHERE e.tenant_id=s.tenant_id AND e.service_uid=s.service_uid AND e.kind=$4 AND e.retired_at IS NULL))
 AND ($5='' OR ($5='none' AND s.direction_uid IS NULL) OR s.direction_uid::text=$5)
 AND (NOT $6 OR COALESCE(ns.color,'grey') IN ('red','yellow')) AND (NOT $7 OR s.business_owner IS NULL)
@@ -334,7 +335,7 @@ type SystemCounters struct {
 func (Store) SystemCounters(ctx context.Context, tx pgx.Tx, tenant string) (SystemCounters, error) {
 	var c SystemCounters
 	e := tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE s.criticality IN ('high','critical')),count(*) FILTER (WHERE ns.color IN ('red','yellow')),count(*) FILTER (WHERE s.business_owner IS NULL)
-FROM cmdb.services s LEFT JOIN cmdb.node_states ns ON ns.tenant_id=s.tenant_id AND ns.node_kind='system' AND ns.node_id=s.service_uid WHERE s.tenant_id=$1 AND s.retired_at IS NULL`, tenant).Scan(&c.Systems, &c.Critical, &c.Problems, &c.NoOwner)
+FROM cmdb.services s LEFT JOIN cmdb.node_states ns ON ns.tenant_id=s.tenant_id AND ns.node_kind='system' AND ns.node_id=s.service_uid WHERE s.tenant_id=$1 AND s.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=s.tenant_id AND pi.service_uid=s.service_uid)`, tenant).Scan(&c.Systems, &c.Critical, &c.Problems, &c.NoOwner)
 	return c, e
 }
 

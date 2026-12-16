@@ -449,9 +449,11 @@ func (r *Registry) RSMSiteHealth(ctx context.Context, id accessport.Identity) (R
 		return out, e
 	}
 	defer tx.Rollback(ctx)
-	rows, e := tx.Query(ctx, `SELECT st.site_id::text,st.name,count(*),count(*) FILTER (WHERE COALESCE(hs.color,'grey')='green'),count(*) FILTER (WHERE hs.color='yellow'),count(*) FILTER (WHERE hs.color='red'),count(*) FILTER (WHERE COALESCE(hs.color,'grey')='grey')
-FROM assets.assets a JOIN scope.sites st ON st.tenant_id=a.tenant_id AND st.site_id=a.site_id LEFT JOIN cmdb.host_states hs ON hs.tenant_id=a.tenant_id AND hs.asset_uid=a.asset_uid
-WHERE a.tenant_id=$1 AND a.merged_into IS NULL AND a.retired_at IS NULL GROUP BY 1,2 ORDER BY count(*) FILTER (WHERE hs.color='red') DESC,2`, id.TenantID)
+	// все площадки, в т. ч. без коллектора и хостов (пользователь 16.12: «новая площадка всё равно должна появиться»)
+	rows, e := tx.Query(ctx, `SELECT st.site_id::text,st.name,count(a.asset_uid),count(a.asset_uid) FILTER (WHERE COALESCE(hs.color,'grey')='green'),count(a.asset_uid) FILTER (WHERE hs.color='yellow'),count(a.asset_uid) FILTER (WHERE hs.color='red'),count(a.asset_uid) FILTER (WHERE COALESCE(hs.color,'grey')='grey')
+FROM scope.sites st LEFT JOIN assets.assets a ON a.tenant_id=st.tenant_id AND a.site_id=st.site_id AND a.merged_into IS NULL AND a.retired_at IS NULL
+LEFT JOIN cmdb.host_states hs ON hs.tenant_id=a.tenant_id AND hs.asset_uid=a.asset_uid
+WHERE st.tenant_id=$1 GROUP BY 1,2 ORDER BY count(a.asset_uid) FILTER (WHERE hs.color='red') DESC,2`, id.TenantID)
 	if e != nil {
 		return out, e
 	}
@@ -474,7 +476,7 @@ JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.envir
 JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid AND s.retired_at IS NULL
 JOIN assets.assets a ON a.tenant_id=b.tenant_id AND a.asset_uid=b.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
 LEFT JOIN cmdb.host_states hs ON hs.tenant_id=a.tenant_id AND hs.asset_uid=a.asset_uid
-WHERE b.tenant_id=$1 AND b.valid_to IS NULL AND b.status='active' GROUP BY 1,2,3,4 ORDER BY 8 DESC,7 DESC,3`, id.TenantID)
+WHERE b.tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=s.tenant_id AND pi.service_uid=s.service_uid) AND b.valid_to IS NULL AND b.status='active' GROUP BY 1,2,3,4 ORDER BY 8 DESC,7 DESC,3`, id.TenantID)
 	if e != nil {
 		return out, e
 	}

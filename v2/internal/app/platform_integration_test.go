@@ -74,13 +74,22 @@ func TestC57PlatformSnapshotMatchRepeatAndRemoval(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	var summary *cmdb.PlatformSummary
+	// решение пользователя 16.12: платформа — не система, в «Системах» её нет; сводка — в «Источники → Платформы»
 	for _, it := range page.Items {
 		if it.UID == sysUID {
-			summary = it.Platform
+			t.Fatal("platform system must not be listed in systems")
 		}
 	}
-	if summary == nil || summary.Platform != "vsphere" || summary.Hosts != 1 || summary.VMs != 1 || summary.Unmatched != 0 {
+	txs, _ := f.pool.Begin(f.ctx)
+	sums, e := f.registry.CMDB.PlatformSummaries(f.ctx, txs, tenant, []string{sysUID})
+	txs.Rollback(f.ctx)
+	summary := new(cmdb.PlatformSummary)
+	if p, ok := sums[sysUID]; ok {
+		*summary = p
+	} else {
+		summary = nil
+	}
+	if e != nil || summary == nil || summary.Platform != "vsphere" || summary.Hosts != 1 || summary.VMs != 1 || summary.Unmatched != 0 {
 		t.Fatalf("platform summary in systems: %+v", summary)
 	}
 	tx0, _ := f.pool.Begin(f.ctx)

@@ -62,7 +62,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
    {ld?<span className="muted-w">за {since(new Date(Date.now()-ld.window_seconds*1000).toISOString())} · {new Date(ld.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span>:null}</>};
  const titleW=siteName.length*8.4+20;
  return <div className="cv" ref={box} onMouseLeave={()=>setTip(null)}>
-  <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
+  <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
    <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · коллектор '+collector:''}</text>
    {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>

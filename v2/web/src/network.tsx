@@ -1,13 +1,14 @@
 import {useMemo,useRef,useState} from 'react';
 import {NetMap,NodePanel,UnlinkedPanel,useNetData,type MapPlace} from './netmap';
-import {api,errorMessage,type HostRegistryPage,type HostTree,type RSMSystemPage,type Topology,type TopologyNode} from './api';
+import {api,c58,errorMessage,type HostRegistryPage,type RSMSystemPage,type Site,type Topology,type TopologyNode} from './api';
 import {TopologyView} from './topology';
 import {Panel,Pill,fmt,useLoad} from './ui';
 
 // C53.05 (макет «Схема сети»): уровни — площадки, L3 (подсети), L2 (коммутаторы), системы; слева дерево подсетей
 // с числом узлов, справа — паспорт выбранной подсети: шлюз, состав по типам, системы, актуальность данных и аномалии
 // (неизвестный шлюз, один IP у разных активов, узлы без сбора). Карта L3 — прежняя, с поиском по выбранной подсети.
-type Level='sites'|'l3'|'l2'|'systems';
+// 16.12: отдельной вкладки «Площадки» нет — площадка выбирается в левой панели карты (макет 27/12).
+type Level='l3'|'l2'|'systems';
 const prefixOf=(cidr:string)=>{const [ip,bits]=cidr.split('/');const p=ip.split('.');const n=Number(bits);return n>=24?p.slice(0,3).join('.')+'.':n>=16?p.slice(0,2).join('.')+'.':p[0]+'.'};
 
 export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExpired}:{csrf:string;canWrite:boolean;focus:string;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onExpired:()=>void}){
@@ -18,8 +19,12 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
  // C58.10 (макет 24): «Без связей · N» площадки — панель справа со списком и «Связать…»
  const [unl,setUnl]=useState(false),[linkNote,setLinkNote]=useState('');
  const mapBox=useRef<HTMLDivElement>(null);
+ // 16.12: созданные площадки без коллектора и хостов тоже видны в списке
+ const [allSites]=useLoad<{items:Site[]}>(()=>c58.sites(),[],onExpired);
  const siteList=useMemo(()=>{const m=new Map<string,{name:string;n:number}>();for(const h of net.hosts.values()){if(!h.site_id)continue;const x=m.get(h.site_id)??{name:h.site_name,n:0};x.n++;m.set(h.site_id,x)}
-  for(const c of net.collectors)if(!m.has(c.site_id))m.set(c.site_id,{name:c.site_name,n:0});return [...m].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>[k,v.name] as [string,string])},[net.hosts,net.collectors]);
+  for(const c of net.collectors)if(!m.has(c.site_id))m.set(c.site_id,{name:c.site_name,n:0});for(const st of allSites?.items??[])if(!m.has(st.site_id))m.set(st.site_id,{name:st.name,n:0});
+  return [...m].sort((a,b)=>b[1].n-a[1].n||a[1].name.localeCompare(b[1].name)).map(([k,v])=>[k,v.name,v.n] as [string,string,number])},[net.hosts,net.collectors,allSites]);
+ const noSite=useMemo(()=>{let n=0;for(const h of net.hosts.values())if(!h.site_id)n++;return n},[net.hosts]);
  const mapSite=mapSiteSel==='·auto'?(siteList[0]?.[0]??''):mapSiteSel==='·all'?'':mapSiteSel;
  const mapSiteName=siteList.find(s=>s[0]===mapSite)?.[1]??'';
  const unlinked=(net.topo?.unlinked??[]).filter(u=>!mapSite||u.site_id===mapSite);
@@ -37,14 +42,13 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
  const siteOf=useMemo(()=>{const host=new Map<string,{key:string;label:string}>();for(const p of registry??[])for(const h of p.items)host.set(h.asset_uid,{key:h.site_id,label:h.site_name||'Без названия'});
   const m=new Map<string,{key:string;label:string}>();for(const s of subnets){const votes=new Map<string,{site:{key:string;label:string};n:number}>();for(const h of s.hosts){const x=h.asset_uid?host.get(h.asset_uid):undefined;if(!x)continue;const v=votes.get(x.key)??{site:x,n:0};v.n++;votes.set(x.key,v)}
    const best=[...votes.values()].sort((a,b)=>b.n-a.n)[0];if(best)m.set(s.node.id,best.site)}return m},[registry,subnets]);
- const [sites]=useLoad<HostTree|null>(()=>level==='sites'?api.hostsTree('site'):Promise.resolve(null),[level],onExpired);
  const [systems]=useLoad<RSMSystemPage|null>(()=>level==='systems'?api.rsmSystems({limit:500}):Promise.resolve(null),[level],onExpired);
  const [sysHosts]=useLoad<HostRegistryPage|null>(()=>system?api.hosts({system,limit:500}):Promise.resolve(null),[system],onExpired);
  const l2=(topo?.links??[]).filter(l=>l.layer==='L2');
  return <div className="network mk-net">
   <div className="mk"><div className="body"><div className="content" style={{gap:12}}>
   <div className="toolbar">
-   <span className="seg" role="tablist" aria-label="Уровень схемы">{([['sites','Площадки'],['l3','L3'],['l2','L2'],['systems','Системы']] as [Level,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={level===k} className={level===k?'on':''} onClick={()=>{setLevel(k);setEditing(false)}}>{l}</button>)}</span>
+   <span className="seg" role="tablist" aria-label="Уровень схемы">{([['l3','L3'],['l2','L2'],['systems','Системы']] as [Level,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={level===k} className={level===k?'on':''} onClick={()=>{setLevel(k);setEditing(false)}}>{l}</button>)}</span>
    {mapSite?<span className="chip">Площадка: {mapSiteName} <button className="chip-x" aria-label="Убрать фильтр площадки" onClick={()=>setMapSite('·all')}>×</button></span>:null}
    <span className="drop"><button className="chip d" aria-expanded={siteMenu} onClick={()=>setSiteMenu(!siteMenu)}>+ Фильтр</button>{siteMenu?<div className="menu" role="listbox" aria-label="Площадка">{siteList.map(([k,l])=><button key={k} role="option" aria-selected={mapSite===k} onClick={()=>{setMapSite(k);setSiteMenu(false)}}>Площадка: {l}</button>)}</div>:null}</span>
    <input className="inp" style={{marginLeft:'auto',width:240}} aria-label="Найти на схеме" placeholder="Хост, подсеть, IP, MAC" value={mq} onChange={e=>setMq(e.target.value)}/>
@@ -54,11 +58,14 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
   {topoErr?<div className="err" role="alert">{errorMessage(topoErr)}</div>:null}
   {linkNote?<div className="note" role="status">{linkNote}</div>:null}
 
-  {level==='l3'&&!editing&&net.topo?<div ref={mapBox} style={{flex:1,display:'flex',minHeight:620}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q={mq} selected={pick?.id??''} onSelect={p=>{setPick(p);if(p)setUnl(false)}} unlinked={unlinked.length} onUnlinked={()=>{setUnl(true);setPick(null)}}/></div>:null}
+  {level==='l3'&&!editing&&net.topo?<div style={{flex:1,display:'flex',gap:12,minHeight:620}}><nav className="net-sites" aria-label="Площадки и подсети"><h4>Площадки</h4>
+   <button className={mapSite===''?'on':''} aria-current={mapSite===''} onClick={()=>setMapSite('·all')}><span>▾ Все площадки</span><span className="n">{fmt(net.hosts.size)}</span></button>
+   {siteList.map(([k,l,n])=><button key={k} className={'sub'+(mapSite===k?' on':'')} aria-current={mapSite===k} onClick={()=>{setMapSite(k);setPick(null)}}><span>{l||'Без названия'}</span><span className="n">{fmt(n)}</span></button>)}
+   {noSite?<button className="sub" disabled title="Хосты без площадки показываются в «Все площадки»"><span className="muted">Площадка не определена</span><span className="n">{fmt(noSite)}</span></button>:null}</nav>
+  <div ref={mapBox} style={{flex:1,display:'flex',minWidth:0}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q={mq} selected={pick?.id??''} onSelect={p=>{setPick(p);if(p)setUnl(false)}} unlinked={unlinked.length} onUnlinked={()=>{setUnl(true);setPick(null)}}/></div></div>:null}
   {level==='l3'&&!editing&&unl&&net.topo?<UnlinkedPanel csrf={csrf} items={unlinked} switches={net.topo.switches??[]} canWrite={canWrite} onClose={()=>setUnl(false)} onLinked={t=>{setLinkNote(t);net.reloadTopo()}}/>:null}
   {level==='l3'&&editing?<div className="net-map"><TopologyView csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired} focus={focus} sites={siteOf} scope={{}} initialEdit/></div>:null}
   {level==='l3'&&!editing&&pick&&net.topo?<NodePanel csrf={csrf} place={pick} topo={net.topo} hosts={net.hosts} alarms={net.alarms} onClose={()=>setPick(null)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onPick={setPick}/>:null}
-  {level==='sites'?<div className="page-pad"><Panel title="Площадки и сегменты" flush><table className="panel-table"><thead><tr><th>Площадка</th><th>Сегменты</th><th className="num">Хостов</th></tr></thead><tbody>{(sites?.nodes??[]).map(s=><tr key={s.key}><td><b>{s.label||'—'}</b></td><td>{s.children.map(c=>(c.label||'без сегмента')+' · '+fmt(c.count)).join(', ')}</td><td className="num">{fmt(s.count)}</td></tr>)}</tbody></table>{sites&&!sites.nodes.length?<p className="muted pad">Площадок с хостами нет.</p>:null}</Panel></div>:null}
   {level==='l2'?<div className="page-pad"><Panel title={'Связи L2 · '+l2.length} flush>{l2.length?<table className="panel-table"><thead><tr><th>Устройство</th><th>Сосед</th><th>Достоверность</th><th>Основание</th></tr></thead><tbody>{l2.map((l,i)=><tr key={i}><td>{nodes.get(l.a)?.label??l.a}</td><td>{nodes.get(l.b)?.label??l.b}</td><td><Pill tone={l.confidence==='confirmed'?'green':l.confidence==='probable'?'blue':'grey'}>{l.confidence==='confirmed'?'подтверждена':l.confidence==='probable'?'вероятна':'слабая'}</Pill></td><td className="muted">{l.evidence.map(e=>e.detail).join('; ')}</td></tr>)}</tbody></table>:<p className="muted pad">Связей L2 нет: соседи по LLDP/CDP и MAC-таблицы коммутаторов ещё не собраны (SNMP-цели коммутаторов — в «Обнаружении»).</p>}</Panel></div>:null}
   {level==='systems'?<div className="page-pad two-col"><Panel title="Подсветить систему"><select aria-label="Система" value={system} onChange={e=>setSystem(e.target.value)}><option value="">выберите систему…</option>{(systems?.items??[]).map(s=><option key={s.service_uid} value={s.service_uid}>{s.name}</option>)}</select>
     <p className="muted">Показывает, в каких подсетях стоят хосты системы; подсеть открывается на карте L3.</p></Panel>

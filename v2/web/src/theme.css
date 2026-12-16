@@ -1247,8 +1247,16 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff;flex:none}
 .mk .seg button{padding:6px 11px;font-size:12.5px;color:var(--text-2);border:0;border-right:1px solid var(--line);background:#fff;white-space:nowrap}
 .mk .seg button:last-child{border-right:0}.mk .seg button.on{background:#EEF5FB;color:var(--blue);font-weight:600}
-.mk .cv{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden;min-height:0;position:relative}
-.mk .cv svg{width:100%;height:auto;display:block}
+.mk .cv{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:auto;min-height:0;position:relative}
+/* 16.12: карта в натуральном масштабе (не растягивается на всю ширину), сужается только на узком экране */
+.mk .cv svg{max-width:100%;height:auto;display:block;margin:0 auto}
+.mk .net-sites{width:220px;flex:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 0;align-self:flex-start;max-height:100%;overflow:auto}
+.mk .net-sites h4{margin:0 12px 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.mk .net-sites button{display:flex;width:100%;justify-content:space-between;gap:8px;border:0;background:none;padding:6px 12px;font:inherit;text-align:left;cursor:pointer;color:inherit}
+.mk .net-sites button:hover{background:var(--bg2,#f3f5f8)}
+.mk .net-sites button.on{background:#e8f0fe;font-weight:600}
+.mk .net-sites button .n{color:var(--muted);font-variant-numeric:tabular-nums}
+.mk .net-sites button.sub{padding-left:24px}
 .mk .cv text{font-family:Inter,sans-serif}
 .mk .tip{position:absolute;background:var(--navy);color:#fff;border-radius:6px;padding:6px 9px;font-size:12px;z-index:4;box-shadow:0 4px 12px rgba(0,0,0,.2);display:flex;gap:3px;pointer-events:none}
 .mk .tip .muted-w{color:#B8C4D2}

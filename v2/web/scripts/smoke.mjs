@@ -65,7 +65,7 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  checks.push('C53.06 health tree (final mockup 01): site and direction views down to hosts and reasons, side panel with colour path');
  // C53.05/C58.09: «Схема сети» — уровни, подсеть на схеме → паспорт подсети с аномалиями в панели справа
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Схема сети/}).click();await page.getByRole('button',{name:/\d+\.\d+\.\d+\.\d+\/\d+$/}).first().click();await expect(page.locator('.net-panel')).toContainText('Аномалии');
- await page.getByRole('tab',{name:'L2',exact:true}).click();await expect(page.locator('.network')).toContainText('Связи L2');await page.getByRole('tab',{name:'Площадки'}).click();await expect(page.locator('.network')).toContainText('Площадки и сегменты');await page.getByRole('tab',{name:'L3',exact:true}).click();
+ await page.getByRole('tab',{name:'L2',exact:true}).click();await expect(page.locator('.network')).toContainText('Связи L2');await page.getByRole('tab',{name:'L3',exact:true}).click();await expect(page.getByRole('navigation',{name:'Площадки и подсети'})).toContainText('Все площадки');await expect(page.getByRole('tab',{name:'Площадки'})).toHaveCount(0);
  checks.push('C53.05 network levels: subnet on the map opens its passport with anomalies, L2 and sites views');
  // C57.04 (решение 02.12): отдельного раздела «Платформы» нет — платформы в «Системах»
  await expect(page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Платформы/})).toHaveCount(0);checks.push('C57.04 platforms live in Systems: no separate Platforms section');
