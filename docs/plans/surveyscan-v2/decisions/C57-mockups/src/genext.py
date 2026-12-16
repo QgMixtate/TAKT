@@ -17,12 +17,12 @@ box-shadow:-10px 0 28px rgba(15,26,43,.14);padding:14px 16px;display:flex;flex-d
 .drawer .x{margin-left:auto;width:28px;height:28px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;color:var(--text-2);flex:none}
 tr.pick td{background:#EEF5FB}tr.pick td:first-child{box-shadow:inset 3px 0 0 var(--blue)}
 .dh{display:flex;align-items:center;gap:8px}.dh h2{font-family:Manrope;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sub{font-size:12.5px;color:var(--text-2)}
+.sub{font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
 .seg span{padding:6px 11px;font-size:12.5px;color:var(--text-2);border-right:1px solid var(--line);white-space:nowrap}
 .seg span:last-child{border-right:0}.seg .on{background:#EEF5FB;color:var(--blue);font-weight:600}
-.lst{display:flex;flex-direction:column}.lst div{display:flex;justify-content:space-between;gap:10px;padding:7px 14px;font-size:12.5px;border-bottom:1px solid var(--line-2)}
-.lst div:last-child{border-bottom:0}.lst b{font-weight:400;color:var(--muted);white-space:nowrap}
+.lst{display:flex;flex-direction:column}.lst div{display:flex;justify-content:space-between;gap:12px;padding:7px 14px;font-size:12.5px;border-bottom:1px solid var(--line-2);white-space:nowrap}.lst div>span:first-child,.lst div{min-width:0}
+.lst div:last-child{border-bottom:0}.lst b{font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .frm{display:flex;flex-direction:column;gap:10px;padding:12px 14px}.frm .inp{color:var(--text)}
 .sw{display:inline-block;width:28px;height:16px;border-radius:8px;background:#C9D1DC;position:relative;vertical-align:-3px;flex:none}
 .sw:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff}
@@ -67,8 +67,13 @@ def table(cols, rows, pick=None):
     return h + '</tbody></table></div>'
 
 def drawer(title, tag, sub, body, btns):
+    """Боковая панель: заголовок, одна строка под ним, блоки «поле — значение» в одну строку,
+    не больше двух кнопок (остальные — в «⋯»), без подсказок мелким текстом."""
+    import re
+    body = re.sub(r'<span class="hint">.*?</span>', '', body)
+    more = '<span class="btn s">⋯</span>' if len(btns) > 2 else ''
     return (f'<div class="drawer"><div class="dh"><h2>{title}</h2>{tag}<span class="x">×</span></div><div class="sub">{sub}</div>{body}'
-            '<div class="toolbar">' + "".join(f'<span class="btn s{" p" if i == 0 else ""}">{b}</span>' for i, b in enumerate(btns)) + '</div></div>')
+            '<div class="toolbar" style="flex-wrap:nowrap">' + "".join(f'<span class="btn s{" p" if i == 0 else ""}">{b}</span>' for i, b in enumerate(btns[:2])) + more + '</div></div>')
 
 def dot(c, t, col=None):
     return f'<span class="dot {c}"></span>' + (f'<span style="color:{col}">{t}</span>' if col else t)
@@ -159,28 +164,27 @@ def hosts_view(menu):
  {table(['<span class="cb"></span>', "IP" + S, "Хост" + S, "ОС" + S, "Сегмент" + S, "Обнаружено" + SO, "Учёт"], nut)}
 </div></div>'''
 MENU = '<span class="btn s">Подписка · 2</span><span class="btn s">Правила · 2</span>'
-rules = ('<div class="card"><h3>Правила <span class="r t2" style="font-weight:400;font-size:12px">выполняются для новых строк</span></h3><div class="lst">'
-         '<div><span><span class="sw on"></span> Назначить ответственного по сегменту</span><b>412 раз · вчера</b></div>'
-         '<div><span><span class="sw on"></span> Поставить метку «проверить»</span><b>412 раз · вчера</b></div>'
-         '<div><span><span class="sw"></span> Создать обращение в ИТ-поддержку</span><b>выключено</b></div></div></div>'
+rules = ('<div class="card"><h3>Правила · 3</h3><div class="lst">'
+         '<div><span><span class="sw on"></span> Ответственный по сегменту</span><b>412 · вчера</b></div>'
+         '<div><span><span class="sw on"></span> Метка «проверить»</span><b>412 · вчера</b></div>'
+         '<div><span><span class="sw"></span> Обращение в ИТ-поддержку</span><b>выкл.</b></div></div></div>'
          '<div class="card"><h3>Новое правило</h3><div class="frm">'
-         '<div><div class="lbl">Событие</div><div class="inp">в представлении появилась строка ▾</div></div>'
+         ''
          '<div><div class="lbl">Условие</div><div class="toolbar"><span class="chip">Сегмент: db-prod ×</span><span class="chip d">+ Условие</span></div></div>'
          '<div><div class="lbl">Действие</div><div class="inp">Создать обращение ▾</div></div>'
-         '<div><div class="lbl">Ответственная группа</div><div class="inp">Группа СУБД ▾</div></div>'
-         '<div><div class="lbl">Приоритет</div><div class="inp">P3 ▾</div></div>'
-         '<div style="display:flex;gap:8px;align-items:center;font-size:12.5px"><span class="cb on"></span>Не повторять для одного хоста 7 дн</div></div></div>')
+         '<div style="display:grid;grid-template-columns:1fr 90px;gap:10px"><div><div class="lbl">Группа</div><div class="inp">Группа СУБД ▾</div></div><div><div class="lbl">Приоритет</div><div class="inp">P3 ▾</div></div></div>'
+         '<div style="display:flex;gap:8px;align-items:center;font-size:12.5px"><span class="cb on"></span>Не чаще раза в 7 дн</div></div></div>')
 screen("ext-29-pravila-predstavleniya.html", "Хосты", 'Реестр / <b>Хосты</b>', hosts_view(MENU),
-       drawer("Правила", "", "Представление «Не в учёте · прод» · общее для команды ИТ-инфраструктура", rules, ["Сохранить правило", "Проверить на текущих строках"]))
-subs = ('<div class="card"><h3>Подписка</h3><div class="frm">'
-        '<div style="display:flex;align-items:center;gap:8px;font-size:13px"><span class="sw on"></span>Сообщать о новых строках</div>'
-        '<div><div class="lbl">Как часто</div><div class="seg"><span>Сразу</span><span class="on">Раз в день · 09:00</span><span>Раз в неделю</span></div></div>'
+       drawer("Правила", "", "«Не в учёте · прод» · для новых строк", rules, ["Сохранить", "Проверить"]))
+subs = ('<div class="card"><div class="frm">'
+        ''
+        '<div><div class="lbl">Частота</div><div class="seg"><span>Сразу</span><span class="on">Раз в день · 09:00</span><span>Раз в неделю</span></div></div>'
         '<div><div class="lbl">Канал</div><div class="toolbar"><span class="chip">Почта ×</span><span class="chip">Mattermost · #infra ×</span><span class="chip d">+ Канал</span></div></div>'
         '<div><div class="lbl">Получатели</div><div class="toolbar"><span class="chip">Иванов А. ×</span><span class="chip">ИТ-инфраструктура ×</span><span class="chip d">+ Добавить</span></div></div>'
-        '<div style="display:flex;align-items:center;gap:8px;font-size:12.5px"><span class="cb"></span>Не присылать, если новых строк нет</div></div></div>'
+        '</div></div>'
         '<div class="card"><h3>Последние письма</h3><div class="lst"><div>09.12 · 09:00<b>+5 хостов</b></div><div>08.12 · 09:00<b>+12 хостов</b></div><div>07.12 · 09:00<b>+3 хоста</b></div></div></div>')
 screen("ext-30-podpiska.html", "Хосты", 'Реестр / <b>Хосты</b>', hosts_view(MENU),
-       drawer("Подписка", "", "Представление «Не в учёте · прод»", subs, ["Сохранить", "Отправить пробное"]))
+       drawer("Подписка", "", "«Не в учёте · прод» · новые строки", subs, ["Сохранить", "Проверить"]))
 
 # ---------- 31. Основной пользователь устройства ----------
 pcs = [("msk1-pc-1187", "Windows 11", "Смирнова О. В.", "Бухгалтерия", "21 из 22 дн", "сегодня 08:52"),

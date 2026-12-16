@@ -186,20 +186,17 @@ srcs = [('<span class="ico">К</span>col-msk1-01', "коллектор", "ЦОД
         ('<span class="ico">К</span>col-nsk-01', "коллектор", "Офис Новосибирск", '<span class="muted">отключён 01.12</span>', "30.11 · 0 целей", "2.3.0")]
 src_list = fbar("Все источники", ["Вид: все"], "Имя, площадка, версия") + table(["Источник" + S, "Вид" + S, "Площадка" + S, "Последняя связь" + SO, "Последний сбор" + S, "Версия" + S], srcs, 2)
 SK = ([("60 418", "источников", ""), ("6", "коллекторов · 1 без связи", "m"), ("60 409", "агентов · 128 без связи", "w"), ("3", "носителя автономного аудита", ""), ("1", "отключён", "")], 1)
-dr45 = drawer("col-spb-01", '<span class="tag m">нет связи 3 ч</span>', "коллектор · Офис СПб · 10.20.0.5 · версия 2.3.0",
-  '<div class="card"><h3>Сбор</h3><div class="lst"><div>Цели сбора<b>57 · SSH 12 · WinRM 41 · SNMP 4</b></div><div>Сегменты<b>spb-srv 10.20.3.0/24</b></div><div>Последний сбор<b>сегодня 02:00</b></div><div>Сертификат<b>до 14.06.2027</b></div><div>Зарегистрирован<b>02.09.2026 · код ИТ-СПб</b></div></div></div>'
-  '<div class="card"><h3>Хосты от источника</h3><div class="lst"><div>Всего<b>57</b></div><div>Только от этого источника<b>9</b></div></div></div>',
-  ["Проверить связь", "Переустановить", "Отключить", "Удалить…"])
+dr45 = drawer("col-spb-01", '<span class="tag m">нет связи 3 ч</span>', "коллектор · Офис СПб · 2.3.0",
+  '<div class="card"><div class="lst"><div>Цели сбора<b>57</b></div><div>Сегмент<b>spb-srv</b></div><div>Последний сбор<b>сегодня 02:00</b></div><div>Хостов<b>57 · 9 только от него</b></div></div></div>',
+  ["Проверить связь", "Удалить…", "Переустановить", "Отключить"])
 src_page("x-45-istochniki.html", "Источники", SK, src_list, dr45)
 
 modal46 = '''<div class="modal-bg"><div class="modal"><h2>Удалить коллектор col-spb-01</h2>
-<div class="sub">Коллектор · Офис СПб · 57 целей сбора · последняя связь сегодня 07:12</div>
-<div class="card" style="padding:12px 14px;background:#FFF8F7;border-color:#F3C7C2"><b style="font-size:13px">Последствия</b><ul style="margin-top:8px">
-<li>57 целей сбора перестанут собираться; они останутся в списке без коллектора</li>
-<li>сертификат коллектора будет отозван, повторно подключиться он не сможет</li>
-<li>57 хостов останутся в реестре; у 9 хостов это единственный источник — их данные начнут устаревать</li>
-<li>история сбора сохранится; вернуть коллектор — только новой установкой с кодом регистрации</li></ul></div>
-<div><div class="lbl">Для подтверждения введите имя коллектора</div><div class="inp" style="color:var(--text)">col-spb-01</div></div>
+<div class="card" style="padding:12px 14px;background:#FFF8F7;border-color:#F3C7C2"><ul>
+<li>57 целей сбора остановятся</li>
+<li>9 хостов останутся без источника</li>
+<li>сертификат коллектора отзывается</li></ul></div>
+<div><div class="lbl">Имя коллектора</div><div class="inp" style="color:var(--text)">col-spb-01</div></div>
 <div class="toolbar" style="justify-content:flex-end"><span class="btn">Отмена</span><span class="btn danger">Удалить коллектор</span></div></div></div>'''
 src_page("x-46-istochniki-udalit.html", "Источники", SK, src_list, "", modal46)
 
@@ -210,9 +207,9 @@ tg = [("10.20.3.14", "spb-fs-01", "WinRM", "svc-winrm-spb", "col-spb-01", dot("o
       ("10.10.4.57", "msk1-app-0431", "WinRM", "svc-winrm-msk", "col-msk1-01", dot("wa", "ждёт первого сбора", WARN)),
       ("10.10.9.21", '<span class="muted">—</span>', "SNMP v2c", "snmp-office", "col-msk1-02", dot("ba", "нет ответа", BAD)),
       ("10.10.0.3", "msk1-dc-02", "WinRM", "svc-winrm-msk", "col-msk1-01", '<span class="muted">отключена</span>')]
-dr47 = drawer("pg-bill-03", '<span class="tag m">ошибка входа</span>', "10.10.6.40 · SSH · col-msk1-01 · db-prod",
-  '<div class="card"><h3>Цель сбора</h3><div class="lst"><div>Способ<b>SSH · порт 22</b></div><div>Учётные данные<b>svc-ssh-db</b></div><div>Расписание<b>ежедневно 02:00</b></div><div>Последняя ошибка<b>сегодня 02:00 · отказ в доступе (publickey)</b></div><div>Последний успешный сбор<b>02.12</b></div><div>Добавлена<b>по обнаружению · 14.10</b></div></div></div>',
-  ["Проверить сейчас", "Изменить", "Отключить", "Удалить…"])
+dr47 = drawer("pg-bill-03", '<span class="tag m">ошибка входа</span>', "10.10.6.40 · SSH · col-msk1-01",
+  '<div class="card"><div class="lst"><div>Учётные данные<b>svc-ssh-db</b></div><div>Ошибка<b>отказ в доступе (ключ)</b></div><div>Успешный сбор<b>02.12</b></div><div>Расписание<b>ежедневно 02:00</b></div></div></div>',
+  ["Проверить сейчас", "Удалить…", "Изменить", "Отключить"])
 src_page("x-47-celi-sbora.html", "Цели сбора", ([("968", "целей сбора", ""), ("3", "с ошибкой", "m"), ("12", "ждут первого сбора", "w"), ("4", "отключены", "")], 0),
   fbar("Все цели", ["Коллектор: все", "Способ: все"], "Адрес, хост, учётные данные", '<span class="btn s p">+ Цель сбора</span>') + table(["Адрес" + S, "Последний сбор" + SO, "Хост" + S, "Способ" + S, "Учётные данные" + S, "Коллектор" + S], [(a, f, b, c, d, e) for a, b, c, d, e, f in tg], 2), dr47)
 
@@ -222,13 +219,13 @@ cr = [("svc-winrm-msk", "WinRM · пароль", "CORP\\svc-winrm", "412", dot("
       ("root-esx", "SSH · ключ", "root", "6", dot("ok", "проверено сегодня")),
       ("snmp-core", "SNMP v3 · SHA/AES", "takt-ro", "38", dot("ok", "проверено сегодня")),
       ("snmp-office", "SNMP v2c · сообщество", "—", "402", dot("wa", "v2c без шифрования", WARN))]
-dr48 = drawer("svc-ssh-db", '<span class="tag m">отказ на 3 целях</span>', "SSH · ключ · используется в 64 целях",
-  '<div class="card"><h3>Учётные данные</h3><div class="frm"><div><div class="lbl">Имя</div><div class="inp">svc-ssh-db</div></div>'
+dr48 = drawer("svc-ssh-db", '<span class="tag m">отказ на 3 целях</span>', "SSH · ключ · 64 цели сбора",
+  '<div class="card"><div class="frm">'
   '<div><div class="lbl">Пользователь</div><div class="inp">takt</div></div>'
-  '<div><div class="lbl">Закрытый ключ</div><div class="secret">сохранён · не показывается</div><span class="hint">Заменить ключ — новый файл; прежний удаляется из центра.</span></div>'
+  '<div><div class="lbl">Закрытый ключ</div><div class="secret">сохранён</div><span class="hint">Заменить ключ — новый файл; прежний удаляется из центра.</span></div>'
   '<div><div class="lbl">Повышение прав</div><div class="inp">sudo без пароля ▾</div></div></div></div>'
-  '<div class="card"><h3>Использование</h3><div class="lst"><div>Цели сбора<b>64 · db-prod, app-prod</b></div><div>Коллекторы<b>col-msk1-01</b></div></div></div>',
-  ["Сохранить", "Проверить на цели", "Удалить…"])
+  '',
+  ["Сохранить", "Удалить…", "Проверить"])
 src_page("x-48-uchetnye-dannye.html", "Учётные данные", ([("14", "наборов учётных данных", ""), ("1", "с отказом", "m"), ("2", "без шифрования", "w")], 0),
   fbar("Все", ["Способ: все"], "Имя, пользователь", '<span class="btn s p">+ Учётные данные</span>', save=False) + table(["Имя" + S, "Проверка" + SO, "Способ" + S, "Пользователь" + S, ">Целей" + S], [(a, e, b, c, d) for a, b, c, d, e in cr], 2), dr48)
 
@@ -239,16 +236,15 @@ inst_body = '''<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
  <tr><td>ИТ-МСК-1 · удалённая установка 16.12</td><td>агент</td><td>ЦОД-1</td><td class="mono">11 из 12</td><td>16.12 · 22:20</td><td>''' + dot("ok", "действует") + '''</td></tr>
  <tr><td>Бухгалтерия, GPO</td><td>агент</td><td>ЦОД-1</td><td class="mono">412 из 500</td><td>31.12</td><td>''' + dot("ok", "действует") + '''</td></tr>
  <tr><td>Коллектор Казань</td><td>коллектор</td><td>Филиал Казань</td><td class="mono">1 из 1</td><td>02.12</td><td><span class="muted">исчерпан</span></td></tr></tbody></table></div>'''
-dr49 = drawer("Установить удалённо", "", "Центр создаст код регистрации на эту установку и передаст его на хосты",
+dr49 = drawer("Установить удалённо", "", "агент или коллектор · по WinRM / SSH",
   '<div class="card"><div class="frm">'
   '<div><div class="lbl">Установить</div><div class="seg"><span class="on">Агент</span><span>Коллектор</span></div></div>'
   '<div><div class="lbl">Способ</div><div class="seg"><span class="on">WinRM</span><span>SSH</span></div></div>'
-  '<div><div class="lbl">Адреса · по одному в строке или диапазон</div><div class="inp" style="color:var(--text);line-height:1.6">10.10.4.57<br>10.10.4.58<br>10.10.4.60-10.10.4.69</div><span class="hint">12 адресов · из «Обнаружения» можно передать выбранные устройства</span></div>'
-  '<div><div class="lbl">Учётная запись администратора (для SSH — с правом sudo)</div><div class="inp" style="color:var(--text)">CORP\\a.petrov-adm</div></div>'
-  '<div><div class="lbl">Пароль</div><div class="inp">••••••••••••</div><span class="hint">Используется один раз для установки и не сохраняется в центре.</span></div>'
-  '<div><div class="lbl">Площадка</div><div class="inp" style="color:var(--text)">ЦОД-1 ▾</div></div>'
-  '<div><div class="lbl">Через коллектор</div><div class="inp" style="color:var(--text)">col-msk1-01 (сегмент app-prod) ▾</div></div></div></div>',
-  ["Установить на 12 хостов", "Проверить доступ"])
+  '<div><div class="lbl">Адреса · 12</div><div class="inp" style="color:var(--text);line-height:1.6">10.10.4.57<br>10.10.4.58<br>10.10.4.60-10.10.4.69</div><span class="hint">12 адресов · из «Обнаружения» можно передать выбранные устройства</span></div>'
+  '<div><div class="lbl">Администратор (SSH — с sudo)</div><div class="inp" style="color:var(--text)">CORP\\a.petrov-adm</div></div>'
+  '<div><div class="lbl">Пароль · не сохраняется</div><div class="inp">••••••••••••</div><span class="hint">Используется один раз для установки и не сохраняется в центре.</span></div>'
+  '<div><div class="lbl">Площадка</div><div class="inp" style="color:var(--text)">ЦОД-1 ▾</div></div></div></div>',
+  ["Установить · 12", "Проверить доступ"])
 src_page("x-49-ustanovka-udalenno.html", "Установка", None, inst_body, dr49)
 
 pr = [("10.10.4.57", "msk1-app-0431", '<span class="prog"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i></span>', dot("ok", "установлен · первый сбор 10:24")),
@@ -272,15 +268,15 @@ rc = [("@", '<span class="mono">10.10.4.112</span> · MSK1-APP-0412', "совп�
       ("@", "DESKTOP-7Q2LM1K", "несопоставленные", '<span class="muted">нет кандидатов</span>', "автономный аудит · kzn-01", "05.12"),
       ("@", '<span class="mono">10.20.3.31</span> · spb-app-07', "совпадение имени", "spb-app-07 (выведен из учёта)", "коллектор col-spb-01", "01.12"),
       ("@", "pg-bill-03.corp.local", "совпадение имени", "pg-bill-03", "импорт CSV", "30.11")]
-dr51 = drawer("MSK1-APP-0412", '<span class="tag y">совпадение имени</span>', "запись агента 2.4.1 · сегодня 02:00 · кандидат: msk1-app-0412",
-  '<div class="card cmp"><h3>Сравнение</h3><table style="font-size:12.5px"><thead><tr><th>Поле</th><th>Запись</th><th>Карточка msk1-app-0412</th></tr></thead><tbody>'
-  '<tr><td>Имя ПК</td><td>MSK1-APP-0412</td><td class="eq">msk1-app-0412 ✓</td></tr>'
-  '<tr><td>Серийный номер</td><td class="mono">VMware-42 1a…9c</td><td class="eq">совпадает ✓</td></tr>'
-  '<tr><td>IP</td><td class="mono">10.10.4.112</td><td class="ne">10.10.4.12 ✕</td></tr>'
-  '<tr><td>MAC</td><td class="mono">00:50:56:8a:21:0c</td><td class="eq">совпадает ✓</td></tr>'
-  '<tr><td>ОС</td><td>Windows Server 2022</td><td class="eq">совпадает ✓</td></tr></tbody></table></div>'
-  '<div class="card"><h3>Другие кандидаты</h3><div class="lst"><div>msk1-app-0413<b>имя похоже · 1 из 5 полей</b></div></div></div>',
-  ["Привязать к msk1-app-0412", "Создать новый актив", "Отложить"])
+dr51 = drawer("MSK1-APP-0412", '<span class="tag y">совпадение имени</span>', "агент · сегодня 02:00",
+  '<div class="card cmp"><h3>Сравнение</h3><table style="font-size:12.5px"><thead><tr><th></th><th>Запись</th><th>msk1-app-0412</th></tr></thead><tbody>'
+  '<tr><td>Имя ПК</td><td>MSK1-APP-0412</td><td class="eq">✓</td></tr>'
+  '<tr><td>Серийный</td><td class="mono">VMware-42…9c</td><td class="eq">✓</td></tr>'
+  '<tr><td>IP</td><td class="mono">10.10.4.112</td><td class="ne">10.10.4.12</td></tr>'
+  '<tr><td>MAC</td><td class="mono">00:50:56:8a:21:0c</td><td class="eq">✓</td></tr>'
+  '<tr><td>ОС</td><td>Windows Server 2022</td><td class="eq">✓</td></tr></tbody></table></div>'
+  '',
+  ["Привязать", "Новый актив", "Отложить"])
 screen("x-51-sverka.html", "Сверка", 'Реестр / <b>Сверка</b>', CSS2 + hdr("Сверка", "214 открытых", ["Открытые · 214", "Отложенные · 12", "Разобранные"], "Открытые · 214")
        + kpis([("214", "открытых", ""), ("96", "совпадение имени", ""), ("41", "совпадение IP", ""), ("23", "дубли MAC / серийный", "m"), ("54", "несопоставленные", "w")], 0)
        + '<div class="body"><div class="content">' + fbar("Открытые", ["Источник: все", "Площадка: все"], "Имя, IP, серийный номер")
@@ -320,20 +316,31 @@ body53 = (steps(3) + '<div style="display:grid;grid-template-columns:1fr 2fr;gap
 screen("x-53-avtonomnyy-audit-rezultat.html", "Автономный аудит", 'Сбор данных / Автономный аудит / <b>kzn-01 · 05.12</b>', CSS2 + hdr("kzn-01 · 05.12", "Филиал Казань · office-kzn", None)
        + '<div class="body"><div class="content">' + body53 + '</div></div>')
 
-# ---------- 54. Вход ----------
-login = '''<style>body{background:#F3F5F9;display:grid;place-items:center;min-height:100vh}
-.lg{width:400px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(15,26,43,.08);padding:28px 30px;display:flex;flex-direction:column;gap:14px}
-.lg .brand2{display:flex;align-items:center;gap:8px;font-family:Manrope;font-weight:800;font-size:20px}.lg .brand2 i{font-style:normal;width:30px;height:30px;border:2.5px solid var(--magenta);border-radius:8px;display:grid;place-items:center;font-size:15px}
-.lg .brand2 small{font:400 13px Inter;color:var(--muted)}.lg h1{font-family:Manrope;font-size:20px;margin-top:6px}
-.big{border-radius:8px;padding:10px;text-align:center;font-weight:600;font-size:14px;background:#D6157A;color:#fff}
-.lg .inp{padding:10px 12px}</style>
-<div class="lg"><div class="brand2"><i>т</i>такт <small>каталог</small></div><h1>Вход</h1>
-<div class="seg" style="align-self:flex-start"><span class="on">Сотрудник ИТ</span><span>Портал (учётная запись AD)</span></div>
-<div><div class="lbl">Логин</div><div class="inp" style="color:var(--text)">m.aksenova</div><span class="hint">логин ТАКТ или учётная запись AD</span></div>
-<div><div class="lbl">Пароль</div><div class="inp">••••••••••••</div></div>
-<div class="big">Войти</div>
-<div class="hint" style="text-align:center">Сессия защищена · пароль не хранится в браузере</div></div>'''
-(D / "x-54-vhod.html").write_text(f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">{g.EXTRA}{x.CSS}{CSS2}</head><body>{login}</body></html>')
+# ---------- 54. Вход: три варианта ----------
+LOGO = '<span class="lg-logo"><i>т</i>такт <small>каталог</small></span>'
+FORM = ('<div class="lgf"><h1>Вход</h1>'
+        '<div><div class="lbl">Логин</div><div class="inp" style="color:var(--text)">m.aksenova</div></div>'
+        '<div><div class="lbl">Пароль</div><div class="inp">••••••••••••</div></div>'
+        '<div class="big">Войти</div><a class="alt">Портал для сотрудников (вход через AD)</a></div>')
+LCSS = """<style>body{display:block}body>div{width:100vw;height:100vh;min-height:0!important;box-sizing:border-box}
+.lg-logo{display:inline-flex;align-items:center;gap:9px;font-family:Manrope;font-weight:800;font-size:22px}
+.lg-logo i{font-style:normal;width:34px;height:34px;border:2.5px solid var(--magenta);border-radius:9px;display:grid;place-items:center;font-size:17px}
+.lg-logo small{font:400 14px Inter;opacity:.7}
+.lgf{width:360px;display:flex;flex-direction:column;gap:14px}.lgf h1{font-family:Manrope;font-size:24px}
+.lgf .inp{padding:11px 12px;font-size:14px}.lgf .lbl{font-size:12.5px}
+.big{border-radius:8px;padding:11px;text-align:center;font-weight:600;font-size:14px;background:#D6157A;color:#fff}
+.alt{font-size:13px;text-align:center}.ver{position:absolute;bottom:18px;font-size:12px;opacity:.6}</style>"""
+def login(fname, body, extra=""):
+    (D / fname).write_text(f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">{g.EXTRA}{x.CSS}{CSS2}{LCSS}{extra}</head><body>{body}</body></html>')
+# А — слева тёмная полоса только со знаком, справа форма
+login("x-54a-vhod.html", f'<div style="display:flex;min-height:100vh"><div style="width:38%;background:var(--navy);color:#fff;display:grid;place-items:center;position:relative">{LOGO}<span class="ver" style="left:32px">версия 2.4.1</span></div>'
+      f'<div style="flex:1;display:grid;place-items:center;background:#fff">{FORM}</div></div>')
+# Б — тёмный фон, знак над белой карточкой
+login("x-54b-vhod.html", f'<div style="min-height:100vh;background:var(--navy);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;color:#fff;position:relative">{LOGO}'
+      f'<div style="background:#fff;color:var(--text);border-radius:14px;padding:30px 34px;box-shadow:0 20px 50px rgba(0,0,0,.35)">{FORM}</div><span class="ver">версия 2.4.1</span></div>')
+# В — светлый фон, знак сверху слева, форма по центру без рамки
+login("x-54c-vhod.html", f'<div style="min-height:100vh;background:#F3F5F9;position:relative"><div style="position:absolute;top:28px;left:36px">{LOGO}</div>'
+      f'<div style="min-height:100vh;display:grid;place-items:center">{FORM}</div><span class="ver" style="left:36px">версия 2.4.1</span></div>')
 
 # ---------- 55–56. Оргструктура ----------
 OTABS = ["Сотрудники и команды", "Пользователи AD", "Администраторы центра"]
@@ -344,12 +351,12 @@ ad = [("@", '<span class="cb"></span>', "Аксенова Мария", "m.akseno
       ("@", '<span class="cb on"></span>', "Демидов Артём", "a.demidov", "OU=ИТ,OU=Москва", "Группа СУБД", '<span class="tag">не добавлен</span>'),
       ("@", '<span class="cb"></span>', "Ершова Анна", "a.ershova", "OU=Бухгалтерия", "Бухгалтерия", '<span class="tag">не добавлен</span>'),
       ("@", '<span class="cb"></span>', "Лебедев Олег", "o.lebedev", "OU=ИТ,OU=Москва", "—", '<span class="muted">отключён в AD</span>')]
-dr55 = drawer("Добавить в оргструктуру", "", "Выбрано 3 пользователя AD",
-  '<div class="card"><div class="frm"><div><div class="lbl">Команда</div><div class="inp" style="color:var(--text)">по отделу из AD ▾</div><span class="hint">Белоусов К. → ИТ-инфраструктура, Власова Д. → ИТ-поддержка СПб, Демидов А. → Группа СУБД</span></div>'
-  '<div style="display:flex;gap:8px;align-items:center;font-size:12.5px"><span class="sw"></span>Сразу разрешить вход в ТАКТ</div>'
+dr55 = drawer("Добавить в оргструктуру", "", "3 пользователя AD",
+  '<div class="card"><div class="frm"><div><div class="lbl">Команда</div><div class="inp" style="color:var(--text)">по отделу из AD ▾</div></div>'
+  '<div style="display:flex;gap:8px;align-items:center;font-size:12.5px"><span class="sw"></span>Вход в ТАКТ</div>'
   '<div><div class="lbl">Роль</div><div class="inp">Просмотр ▾</div></div></div></div>'
-  '<div class="card"><h3>Каталог</h3><div class="lst"><div>Подключение<b>ldaps://dc01.corp.local · проверено 09:00</b></div><div>Синхронизация<b>каждый час · последняя 10:00</b></div></div></div>',
-  ["Добавить 3", "Отмена"])
+  '',
+  ["Добавить · 3", "Отмена"])
 screen("x-55-org-polzovateli-ad.html", "Оргструктура", 'Администрирование / <b>Оргструктура</b>', CSS2 + hdr("Оргструктура", "214", OTABS, "Пользователи AD")
        + kpis([("2 418", "пользователей AD", ""), ("214", "в оргструктуре", ""), ("2 204", "не добавлены", ""), ("37", "отключены в AD", "")], 2)
        + '<div class="body"><div class="content">' + fbar("Не добавлены · ИТ", ["OU: ИТ", "В оргструктуре: нет"], "Имя, логин, отдел", '<span class="btn s">Синхронизировать</span>')
@@ -361,12 +368,11 @@ adm = [("admin", "Иванов А. И.", "локальная", "сегодня 0
        ("backup-admin", "Резервный администратор", "локальная", "02.10", dot("wa", "разовый, не сменён", WARN), dot("ok", "действует")),
        ("s.kotov", "Котов Сергей", "локальная", "11.09", dot("ok", "сменён 01.09"), '<span class="muted">отключён 01.12</span>')]
 modal56 = '''<div class="modal-bg"><div class="modal"><h2>Пароль сброшен · backup-admin</h2>
-<div class="sub">Разовый пароль показан один раз. При первом входе администратор задаст свой пароль (не короче 16 символов).</div>
+<div class="sub">Разовый пароль · показывается один раз</div>
 <div class="secret" style="font-size:15px;text-align:center">Kq7m-Vx2p-9Rtc-Lw4z</div>
-<div class="hint">Все сессии backup-admin завершены. Действие записано в журнал аудита.</div>
 <div class="toolbar" style="justify-content:flex-end"><span class="btn">Копировать</span><span class="btn p">Готово</span></div></div></div>'''
-dr56 = drawer("backup-admin", '<span class="tag y">разовый пароль</span>', "Резервный администратор · локальная учётная запись",
-  '<div class="card"><h3>Администратор центра</h3><div class="lst"><div>Создан<b>консолью bootstrap-admin · 02.09</b></div><div>Последний вход<b>02.10 · 14:12</b></div><div>Сессии<b>нет</b></div><div>Пароль<b>разовый, не сменён</b></div></div></div>',
+dr56 = drawer("backup-admin", '<span class="tag y">разовый пароль</span>', "Резервный администратор · локальная",
+  '<div class="card"><div class="lst"><div>Создан<b>02.09</b></div><div>Последний вход<b>02.10 · 14:12</b></div><div>Сессии<b>нет</b></div></div></div>',
   ["Сбросить пароль", "Отключить", "Завершить сессии"])
 screen("x-56-org-administratory.html", "Оргструктура", 'Администрирование / <b>Оргструктура</b>', CSS2 + hdr("Оргструктура", "214", OTABS, "Администраторы центра")
        + kpis([("4", "администратора", ""), ("3", "действуют", ""), ("1", "не сменил разовый пароль", "w"), ("1", "отключён", "")], 0)
