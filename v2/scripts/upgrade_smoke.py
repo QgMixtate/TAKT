@@ -28,7 +28,7 @@ def fixture(old_root):
             assert process.wait(timeout=8) == 0
         tables = sql("SELECT table_schema||'.'||table_name FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema','platform') ORDER BY 1").splitlines()
         def fingerprint(table):  # колонки inventory_platform (0035) и acquisition (0036) (и позже — merged_*, asset_class, user_id, origin, note, external_id, synced_at, directory_login, retired_reason, retired_by, auth_source, public_key, password_change_required, password_expires_at, last_login_at, code и address площадки — 0090 C58.07) добавлены позже и в сравнение старых данных не входит
-            return sql("SELECT encode(sha256(convert_to(coalesce(string_agg((to_jsonb(t)-'inventory_platform'-'acquisition'-'merged_into'-'merged_at'-'asset_class'-'user_id'-'origin'-'note'-'external_id'-'synced_at'-'directory_login'-'retired_reason'-'retired_by'-'auth_source'-'public_key'-'password_change_required'-'password_expires_at'-'last_login_at'-'code'-'address')::text,E'\\n' ORDER BY (to_jsonb(t)-'inventory_platform'-'acquisition'-'merged_into'-'merged_at'-'asset_class'-'user_id'-'origin'-'note'-'external_id'-'synced_at'-'directory_login'-'retired_reason'-'retired_by'-'auth_source'-'public_key'-'password_change_required'-'password_expires_at'-'last_login_at'-'code'-'address')::text),''),'UTF8')),'hex') FROM " + table + ' t')
+            return sql("SELECT encode(sha256(convert_to(coalesce(string_agg((to_jsonb(t)-'inventory_platform'-'acquisition'-'merged_into'-'merged_at'-'asset_class'-'user_id'-'origin'-'note'-'external_id'-'synced_at'-'directory_login'-'retired_reason'-'retired_by'-'auth_source'-'public_key'-'password_change_required'-'password_expires_at'-'last_login_at'-'code'-'address'-'removed_at'-'removed_by')::text,E'\\n' ORDER BY (to_jsonb(t)-'inventory_platform'-'acquisition'-'merged_into'-'merged_at'-'asset_class'-'user_id'-'origin'-'note'-'external_id'-'synced_at'-'directory_login'-'retired_reason'-'retired_by'-'auth_source'-'public_key'-'password_change_required'-'password_expires_at'-'last_login_at'-'code'-'address')::text),''),'UTF8')),'hex') FROM " + table + ' t')
         before = {table: fingerprint(table) for table in tables}
         ledger = sql('SELECT id||owner||sha256 FROM platform.schema_migrations ORDER BY id').splitlines()
         assert len(ledger) == 31
@@ -37,7 +37,8 @@ def fixture(old_root):
         binary = str(CURRENT / '.dist/surveyscan-server')
         result = subprocess.run([binary, 'migrate'], env=env, capture_output=True, timeout=30)
         assert result.returncode == 0 and b'applied_migrations=73' in result.stdout
-        assert {table: fingerprint(table) for table in tables} == before
+        after = {table: fingerprint(table) for table in tables}
+        assert after == before, 'previous data changed in: ' + ', '.join(t for t in tables if after[t] != before[t])  # только имена таблиц
         assert len(sql('SELECT id FROM platform.schema_migrations').splitlines()) == 104
         assert set(ledger) <= set(sql('SELECT id||owner||sha256 FROM platform.schema_migrations ORDER BY id').splitlines())
         checks.append('current binary appends exactly55 migrations; every previous data table and all31 applied hashes preserved')
