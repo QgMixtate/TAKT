@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 )
@@ -272,6 +274,104 @@ func (r *Registry) targetLabelHandlers(h map[string]rsmRoute) {
 		ctx, cancel, id := cmdbContext(req)
 		defer cancel()
 		out, e := r.TargetLabels(ctx, id)
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		registryJSON(w, out)
+	})}
+}
+
+// 16.12 (макет 48): сводка по учётным данным — сколько целей сбора ими пользуются, на скольких последний сбор
+// завершился ошибкой, когда был последний успешный сбор и вид секрета («ключ», «пароль», «SHA/AES»). Сам секрет
+// не возвращается; вид читается из хранилища и равен null, если хранилище недоступно или секрет не задан.
+type CredentialStat struct {
+	CredentialID string     `json:"credential_id"`
+	Targets      int        `json:"targets"`
+	Failing      int        `json:"failing"`
+	LastOKAt     *time.Time `json:"last_ok_at"`
+	SecretForm   *string    `json:"secret_form"`
+}
+
+type CredentialStatPage struct {
+	Items []CredentialStat `json:"items"`
+}
+
+func secretForm(kind string, raw []byte) *string {
+	var s CollectSecret
+	if json.Unmarshal(raw, &s) != nil {
+		return nil
+	}
+	v := ""
+	switch {
+	case s.PrivateKey != "":
+		v = "ключ"
+	case s.Password != "":
+		v = "пароль"
+	case s.AuthProtocol != "":
+		v = s.AuthProtocol
+		if s.PrivProtocol != "" {
+			v += "/" + s.PrivProtocol
+		}
+	case s.AuthKey != "":
+		v = "SHA"
+	}
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func (r *Registry) CredentialStats(ctx context.Context, id accessport.Identity) (CredentialStatPage, error) {
+	out := CredentialStatPage{Items: []CredentialStat{}}
+	tx, e := r.readTx(ctx, id)
+	if e != nil {
+		return out, e
+	}
+	defer tx.Rollback(ctx)
+	rows, e := tx.Query(ctx, `SELECT c.credential_id::text, c.kind,
+ count(t.target_id)::int,
+ count(t.target_id) FILTER (WHERE t.last_error IS NOT NULL AND t.state<>'disabled')::int,
+ max(t.last_collected_at)
+FROM sources.collect_credentials c LEFT JOIN sources.remote_targets t ON t.tenant_id=c.tenant_id AND t.credential_id=c.credential_id
+WHERE c.tenant_id=$1 GROUP BY c.credential_id, c.kind ORDER BY c.credential_id`, id.TenantID)
+	if e != nil {
+		return out, e
+	}
+	kinds := map[string]string{}
+	for rows.Next() {
+		var x CredentialStat
+		var kind string
+		if e := rows.Scan(&x.CredentialID, &kind, &x.Targets, &x.Failing, &x.LastOKAt); e != nil {
+			rows.Close()
+			return out, e
+		}
+		kinds[x.CredentialID] = kind
+		out.Items = append(out.Items, x)
+	}
+	rows.Close()
+	if e := rows.Err(); e != nil {
+		return out, e
+	}
+	if r.Secrets != nil {
+		for i := range out.Items {
+			raw, ok, e := r.Secrets.Get(ctx, id.TenantID, sources.CredentialSecretKey(out.Items[i].CredentialID))
+			if e == nil && ok {
+				out.Items[i].SecretForm = secretForm(kinds[out.Items[i].CredentialID], raw)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (r *Registry) credentialStatHandlers(h map[string]rsmRoute) {
+	h["GET /api/v1/sources/credentials/stats"] = rsmRoute{"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		ctx, cancel, id := cmdbContext(req)
+		defer cancel()
+		out, e := r.CredentialStats(ctx, id)
 		if e != nil {
 			cmdbError(w, req, e)
 			return

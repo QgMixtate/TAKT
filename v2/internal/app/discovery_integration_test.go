@@ -481,6 +481,34 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if len(labels.Items) != 1 || labels.Items[0].Credential != "Linux RO" || labels.Items[0].CollectorName == "" {
 		t.Fatalf("target labels: %+v", labels.Items)
 	}
+	// 16.12 (макет 48): сводка учёток (вид секрета без самого секрета) и удаление — только неиспользуемой
+	_ = call("view51", "GET", "/api/v1/sources/credentials/stats", "", 403)
+	var cstats app.CredentialStatPage
+	statsRaw := call("admin", "GET", "/api/v1/sources/credentials/stats", "", 200)
+	_ = json.Unmarshal(statsRaw, &cstats)
+	if strings.Contains(string(statsRaw), "secret") && strings.Contains(string(statsRaw), "c51-target-secret") {
+		t.Fatal("stats must not contain secrets")
+	}
+	found := false
+	for _, x := range cstats.Items {
+		if x.CredentialID == cred.ID {
+			found = true
+			if x.Targets != 1 || x.SecretForm == nil || *x.SecretForm != "пароль" {
+				t.Fatalf("credential stat: %+v", x)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("credential stat missing", cstats.Items)
+	}
+	_ = call("admin", "DELETE", "/api/v1/discovery/credentials/"+cred.ID+"?revision="+cred.Revision, "", 409)
+	_ = call("op51", "DELETE", "/api/v1/discovery/credentials/"+patched.ID+"?revision="+patched.Revision, "", 403)
+	_ = call("admin", "DELETE", "/api/v1/discovery/credentials/"+patched.ID, "", 400)
+	_ = call("admin", "DELETE", "/api/v1/discovery/credentials/"+patched.ID+"?revision="+patched.Revision, "", 200)
+	_ = call("admin", "DELETE", "/api/v1/discovery/credentials/"+patched.ID+"?revision="+patched.Revision, "", 404)
+	if stored, ok, err := f.registry.Secrets.Get(f.ctx, tenant, sources.CredentialSecretKey(patched.ID)); err != nil || ok && string(stored) != "{}" {
+		t.Fatal("deleted credential secret must be wiped", ok, err)
+	}
 	var platform, acquisition string
 	if err := f.pool.QueryRow(f.ctx, "SELECT inventory_platform,acquisition FROM sources.agents WHERE tenant_id=$1 AND source_id=$2", tenant, agentSource).Scan(&platform, &acquisition); err != nil || platform != "linux/amd64" || acquisition != "ssh" {
 		t.Fatal("target agent platform/acquisition", platform, acquisition, err)

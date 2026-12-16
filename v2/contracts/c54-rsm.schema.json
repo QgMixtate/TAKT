@@ -5306,6 +5306,60 @@
      }
     }
    }
+  },
+  "CredentialStat": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "credential_id",
+    "targets",
+    "failing",
+    "last_ok_at",
+    "secret_form"
+   ],
+   "properties": {
+    "credential_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "targets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "failing": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "last_ok_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "secret_form": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 32
+    }
+   }
+  },
+  "CredentialStatPage": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "items"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CredentialStat"
+     }
+    }
+   }
   }
  }
 }

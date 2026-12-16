@@ -100,6 +100,7 @@ export type DirectoryPerson={external_id:string;name:string;login:string;mail:st
 export type SourceLink='online'|'silent'|'off'|'upload'|'pending';
 export type SourceScreenRow={source_id:string;source_kind:'agent'|'collector'|'portable';name:string;site_id:string;site_name:string;state:'pending'|'active'|'revoked'|'disabled';link:SourceLink;last_contact_at:string|null;last_collect_at:string|null;targets:number;hosts:number;version:null};
 export type SourceScreenPage={totals:{all:number;collectors:number;collectors_silent:number;agents:number;agents_silent:number;portable:number;disabled:number};total:number;items:SourceScreenRow[]};
+export type CredentialStat={credential_id:string;targets:number;failing:number;last_ok_at:string|null;secret_form:string|null};
 export type TargetLabel={target_id:string;host:string|null;credential_name:string;collector_name:string};
 export type SourceSummary=SourceScreenRow&{segments:string[];sole_hosts:number;target_errors:number};
 export type DirectoryPeoplePage={mode:'all'|'selected'|null;totals:{all:number;added:number;not_added:number;disabled:number};ous:string[];total:number;items:DirectoryPerson[]};
@@ -400,7 +401,7 @@ export const api={
  setWinrmTrust:(csrf:string,revision:string,ca_pem:string|null)=>call<WinRMTrust>('/api/v1/discovery/winrm-ca','WinRMTrust',{method:'PUT',body:JSON.stringify({revision,ca_pem}),headers:{'X-CSRF-Token':csrf}}),
  collectCredentials:()=>call<{items:CollectCredential[];secrets_available:boolean}>('/api/v1/discovery/credentials','CollectCredentialPage'),
  createCollectCredential:(csrf:string,body:{name:string;kind:CollectKind;username:string;secret:CollectSecret;purpose?:'collect'|'install';scope?:CredentialScope})=>call<CollectCredential>('/api/v1/discovery/credentials','CollectCredential',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
- patchCollectCredential:(id:string,csrf:string,body:{revision:string;active?:boolean;secret?:CollectSecret})=>call<CollectCredential>('/api/v1/discovery/credentials/'+encodeURIComponent(id),'CollectCredential',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
+ patchCollectCredential:(id:string,csrf:string,body:{revision:string;active?:boolean;username?:string;name?:string;secret?:CollectSecret})=>call<CollectCredential>('/api/v1/discovery/credentials/'+encodeURIComponent(id),'CollectCredential',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  remoteTargets:()=>call<{items:RemoteTarget[]}>('/api/v1/discovery/targets','RemoteTargetPage'),
  createRemoteTarget:(csrf:string,body:{collector_id:string;network_id?:string;address:string;kind:CollectKind;port?:number;credential_id:string;host_key_sha256?:string;tls_ca_pem?:string;tls_server_name?:string;tls_trust?:'first_use'|'domain_ca';winrm_transport?:'https'|'http_kerberos';interval_seconds?:number})=>call<RemoteTarget>('/api/v1/discovery/targets','RemoteTarget',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  platformSources:()=>call<PlatformSourceList>('/api/v1/platform-sources','PlatformSourceList'),
@@ -426,6 +427,8 @@ export const api={
  webhookDeliveries:(id:string,state:''|'pending'|'delivered'|'dead')=>call<WebhookDeliveryPage>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries'+(state?'?state='+state:''),'WebhookDeliveryPage'),
  retryWebhook:(id:string,event:string,csrf:string)=>call<void>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries/'+encodeURIComponent(event)+'/retry',undefined,{method:'POST',headers:{'X-CSRF-Token':csrf}}),
  sourcesScreen:(f:{q?:string;kind?:string;link?:string;site?:string;sort?:string;order?:string;offset?:number})=>call<SourceScreenPage>('/api/v1/sources/screen?'+new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)])).toString(),'RSMSourceScreenPage'), // 16.12 макет 45
+ credentialStats:()=>call<{items:CredentialStat[]}>('/api/v1/sources/credentials/stats','RSMCredentialStatPage'), // 16.12 макет 48
+ deleteCollectCredential:(id:string,csrf:string,revision:string)=>call<{credential_id:string;name:string}>('/api/v1/discovery/credentials/'+encodeURIComponent(id)+'?revision='+encodeURIComponent(revision),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}),
  targetLabels:()=>call<{items:TargetLabel[]}>('/api/v1/sources/targets/labels','RSMTargetLabelPage'), // 16.12 макет 47
  sourceSummary:(id:string)=>call<SourceSummary>('/api/v1/sources/'+encodeURIComponent(id)+'/summary','RSMSourceSummary'),
  directoryPeople:(f:{q?:string;ou?:string;state?:string;offset?:number})=>call<DirectoryPeoplePage>('/api/v1/directory/people?'+new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)])).toString(),'DirectoryPeoplePage'),

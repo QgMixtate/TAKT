@@ -124,6 +124,51 @@ func (r *Registry) putCollectSecret(ctx context.Context, tenant, id, kind, label
 
 func (r *Registry) collectHandlers() map[string]route51 {
 	return map[string]route51{
+		// 16.12 (макет 48): удаление учётных данных. Пока ими пользуется цель сбора, облачная учётная запись или
+		// установка агента — 409: сначала перенесите или удалите их. Секрет в хранилище затирается.
+		"DELETE /api/v1/discovery/credentials/{credential_id}": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			revision := req.URL.Query().Get("revision")
+			if revision == "" {
+				access.APIError(w, 400, "INVALID_REQUEST")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:admin", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				cur, e := src51.Credential(ctx, tx, id.TenantID, req.PathValue("credential_id"))
+				if e != nil {
+					return nil, e
+				}
+				if cur.Revision != revision {
+					return nil, domain.Revision
+				}
+				var used int
+				if e = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM sources.remote_targets WHERE tenant_id=$1 AND credential_id=$2)
+ +(SELECT count(*) FROM sources.agent_installs WHERE tenant_id=$1 AND credential_id=$2)
+ +(SELECT count(*) FROM sources.cloud_accounts WHERE tenant_id=$1 AND credential_id=$2)`, id.TenantID, cur.ID).Scan(&used); e != nil {
+					return nil, e
+				}
+				if used > 0 {
+					return nil, domain.Conflict
+				}
+				for _, q := range []string{
+					`UPDATE sources.discovery_runs SET collect_credential=NULL WHERE tenant_id=$1 AND collect_credential=$2`,
+					`UPDATE sources.remote_targets SET tried_credentials=array_remove(tried_credentials,$2::uuid) WHERE tenant_id=$1 AND $2::uuid=ANY(tried_credentials)`,
+					`DELETE FROM sources.collect_credentials WHERE tenant_id=$1 AND credential_id=$2`,
+				} {
+					if _, e = tx.Exec(ctx, q, id.TenantID, cur.ID); e != nil {
+						return nil, e
+					}
+				}
+				if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.credential_deleted", "collect_credential", cur.ID); e != nil {
+					return nil, e
+				}
+				if r.Secrets != nil {
+					if e = r.Secrets.Put(ctx, id.TenantID, sources.CredentialSecretKey(cur.ID), []byte("{}")); e != nil && !errors.Is(e, ErrSecretsUnavailable) {
+						return nil, e
+					}
+				}
+				return map[string]any{"credential_id": cur.ID, "name": cur.Name}, nil
+			})
+		})},
 		"GET /api/v1/discovery/credentials": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if _, ok := queryOnly(w, req); !ok {
 				return
