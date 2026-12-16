@@ -5260,6 +5260,52 @@
     "target_errors"
    ],
    "additionalProperties": false
+  },
+  "TargetLabel": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "target_id",
+    "host",
+    "credential_name",
+    "collector_name"
+   ],
+   "properties": {
+    "target_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "host": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 253
+    },
+    "credential_name": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "collector_name": {
+     "type": "string",
+     "maxLength": 256
+    }
+   }
+  },
+  "TargetLabelPage": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "items"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/TargetLabel"
+     }
+    }
+   }
   }
  }
 }

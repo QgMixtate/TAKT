@@ -475,6 +475,12 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 		t.Fatalf("source summary: %+v", ss)
 	}
 	_ = call("view51", "GET", "/api/v1/sources/"+identifier.New()+"/summary", "", 404)
+	// 16.12 (макет 47): подписи целей — имя учётки и коллектора, хост — по источнику-цели
+	var labels app.TargetLabelPage
+	_ = json.Unmarshal(call("view51", "GET", "/api/v1/sources/targets/labels", "", 200), &labels)
+	if len(labels.Items) != 1 || labels.Items[0].Credential != "Linux RO" || labels.Items[0].CollectorName == "" {
+		t.Fatalf("target labels: %+v", labels.Items)
+	}
 	var platform, acquisition string
 	if err := f.pool.QueryRow(f.ctx, "SELECT inventory_platform,acquisition FROM sources.agents WHERE tenant_id=$1 AND source_id=$2", tenant, agentSource).Scan(&platform, &acquisition); err != nil || platform != "linux/amd64" || acquisition != "ssh" {
 		t.Fatal("target agent platform/acquisition", platform, acquisition, err)

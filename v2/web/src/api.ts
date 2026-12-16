@@ -100,6 +100,7 @@ export type DirectoryPerson={external_id:string;name:string;login:string;mail:st
 export type SourceLink='online'|'silent'|'off'|'upload'|'pending';
 export type SourceScreenRow={source_id:string;source_kind:'agent'|'collector'|'portable';name:string;site_id:string;site_name:string;state:'pending'|'active'|'revoked'|'disabled';link:SourceLink;last_contact_at:string|null;last_collect_at:string|null;targets:number;hosts:number;version:null};
 export type SourceScreenPage={totals:{all:number;collectors:number;collectors_silent:number;agents:number;agents_silent:number;portable:number;disabled:number};total:number;items:SourceScreenRow[]};
+export type TargetLabel={target_id:string;host:string|null;credential_name:string;collector_name:string};
 export type SourceSummary=SourceScreenRow&{segments:string[];sole_hosts:number;target_errors:number};
 export type DirectoryPeoplePage={mode:'all'|'selected'|null;totals:{all:number;added:number;not_added:number;disabled:number};ous:string[];total:number;items:DirectoryPerson[]};
 export type DirectoryPeopleAdded={added:number;logins:number;problems:string[]};
@@ -425,6 +426,7 @@ export const api={
  webhookDeliveries:(id:string,state:''|'pending'|'delivered'|'dead')=>call<WebhookDeliveryPage>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries'+(state?'?state='+state:''),'WebhookDeliveryPage'),
  retryWebhook:(id:string,event:string,csrf:string)=>call<void>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries/'+encodeURIComponent(event)+'/retry',undefined,{method:'POST',headers:{'X-CSRF-Token':csrf}}),
  sourcesScreen:(f:{q?:string;kind?:string;link?:string;site?:string;sort?:string;order?:string;offset?:number})=>call<SourceScreenPage>('/api/v1/sources/screen?'+new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)])).toString(),'RSMSourceScreenPage'), // 16.12 макет 45
+ targetLabels:()=>call<{items:TargetLabel[]}>('/api/v1/sources/targets/labels','RSMTargetLabelPage'), // 16.12 макет 47
  sourceSummary:(id:string)=>call<SourceSummary>('/api/v1/sources/'+encodeURIComponent(id)+'/summary','RSMSourceSummary'),
  directoryPeople:(f:{q?:string;ou?:string;state?:string;offset?:number})=>call<DirectoryPeoplePage>('/api/v1/directory/people?'+new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)])).toString(),'DirectoryPeoplePage'),
  addDirectoryPeople:(csrf:string,body:{external_ids:string[];team_id?:string;login_role?:LoginRole})=>call<DirectoryPeopleAdded>('/api/v1/directory/people/add','DirectoryPeopleAdded',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),

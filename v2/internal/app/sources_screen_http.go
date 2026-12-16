@@ -222,3 +222,60 @@ func (r *Registry) sourceScreenHandlers(h map[string]rsmRoute) {
 		registryJSON(w, out)
 	})}
 }
+
+// 16.12 (макет 47): подписи к целям сбора — имя хоста (по источнику-цели), имя учётных данных и коллектора.
+// Права — sources:read: имена учёток видны и без доступа к их настройке; секреты не участвуют.
+type TargetLabel struct {
+	TargetID      string  `json:"target_id"`
+	Host          *string `json:"host"`
+	Credential    string  `json:"credential_name"`
+	CollectorName string  `json:"collector_name"`
+}
+
+type TargetLabelPage struct {
+	Items []TargetLabel `json:"items"`
+}
+
+func (r *Registry) TargetLabels(ctx context.Context, id accessport.Identity) (TargetLabelPage, error) {
+	out := TargetLabelPage{Items: []TargetLabel{}}
+	tx, e := r.readTx(ctx, id)
+	if e != nil {
+		return out, e
+	}
+	defer tx.Rollback(ctx)
+	rows, e := tx.Query(ctx, sourceScreenBase+`
+SELECT t.target_id::text,
+ (SELECT i.normalized_value FROM assets.source_records sr JOIN assets.asset_identifiers i ON i.tenant_id=sr.tenant_id AND i.asset_uid=sr.asset_uid AND i.kind='hostname' AND i.valid_to IS NULL
+  WHERE sr.tenant_id=t.tenant_id AND sr.source_id=t.agent_source_id ORDER BY i.normalized_value LIMIT 1),
+ COALESCE((SELECT c.name FROM sources.collect_credentials c WHERE c.tenant_id=t.tenant_id AND c.credential_id=t.credential_id),''),
+ COALESCE((SELECT b.name FROM b WHERE b.source_id=t.collector_id),'коллектор '||left(t.collector_id::text,8))
+FROM sources.remote_targets t WHERE t.tenant_id=$1 ORDER BY t.address`, id.TenantID)
+	if e != nil {
+		return out, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var x TargetLabel
+		if e := rows.Scan(&x.TargetID, &x.Host, &x.Credential, &x.CollectorName); e != nil {
+			return out, e
+		}
+		out.Items = append(out.Items, x)
+	}
+	return out, rows.Err()
+}
+
+func (r *Registry) targetLabelHandlers(h map[string]rsmRoute) {
+	h["GET /api/v1/sources/targets/labels"] = rsmRoute{"sources:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		ctx, cancel, id := cmdbContext(req)
+		defer cancel()
+		out, e := r.TargetLabels(ctx, id)
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		registryJSON(w, out)
+	})}
+}
