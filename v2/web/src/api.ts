@@ -399,6 +399,7 @@ export const api={
  patchCloudAccount:(csrf:string,id:string,body:{revision:string;name?:string;credential_id?:string;scopes?:string[];interval_seconds?:number;active?:boolean})=>call<CloudAccount>('/api/v1/cloud-accounts/'+encodeURIComponent(id),'CloudAccount',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  collectCloudNow:(csrf:string,id:string)=>call<CloudAccount>('/api/v1/cloud-accounts/'+encodeURIComponent(id)+'/collect','CloudAccount',{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),
  checkCloud:(csrf:string,body:CloudAccountInput)=>call<CloudCheck>('/api/v1/cloud-accounts/check','CloudCheck',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
+ deleteRemoteTarget:(id:string,csrf:string,revision:string)=>call<{target_id:string;address:string;auto_excluded:number}>('/api/v1/discovery/targets/'+encodeURIComponent(id)+'?revision='+encodeURIComponent(revision),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}), // 16.12
  collectTargetNow:(id:string,csrf:string)=>call<RemoteTarget>('/api/v1/discovery/targets/'+encodeURIComponent(id)+'/collect','RemoteTarget',{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),
  patchRemoteTarget:(id:string,csrf:string,body:{revision:string;disabled:boolean;reset_host_key?:boolean;reset_tls_cert?:boolean})=>call<RemoteTarget>('/api/v1/discovery/targets/'+encodeURIComponent(id),'RemoteTarget',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  discoveryNetworks:()=>call<DiscoveryNetworkPage>('/api/v1/discovery/networks','DiscoveryNetworkPage'),
@@ -450,6 +451,7 @@ export const api={
  setL2Link:(csrf:string,body:{asset_uid?:string;ip?:string;target_id:string;port:string})=>call<L2Link>('/api/v1/topology/l2-links','L2Link',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  deleteL2Link:(csrf:string,id:string)=>call<void>('/api/v1/topology/l2-links/'+encodeURIComponent(id),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}),
  saveNetworkMap:(csrf:string,revision:string,document:MapDocument)=>call<NetworkMap>('/api/v1/topology/map','NetworkMap',{method:'PUT',body:JSON.stringify({revision,document}),headers:{'X-CSRF-Token':csrf}}),
+ removeSource:(csrf:string,id:string)=>call<{source_id:string;source_kind:string;targets_deleted:number}>('/api/v1/sources/'+encodeURIComponent(id),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}), // 16.12
  revokeSource:(csrf:string,id:string,reason:string)=>call<Source>('/api/v1/sources/'+encodeURIComponent(id)+'/revocations','Source',{method:'POST',body:JSON.stringify({reason_code:reason}),headers:{'X-CSRF-Token':csrf}}), // №131
  sources:(cursor:string|null=null)=>call<SourcePage>('/api/v1/sources?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),'SourcePage')
 };

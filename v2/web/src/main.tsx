@@ -138,9 +138,14 @@ function RevokeSource({s,admin}:{s:Source;admin:{csrf:string;onChanged:()=>void}
  const [reason,setReason]=useState('REPLACED'),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
  async function go(){if(!window.confirm('Вывести источник из работы? Его сертификат будет отозван, данные от него больше не принимаются. Действие необратимо: для возврата — новая установка с кодом.'))return;
   setBusy(true);setErr(null);try{await api.revokeSource(admin.csrf,s.source_id,reason);admin.onChanged()}catch(e){setErr(e)}finally{setBusy(false)}}
- return <div className="revoke-source"><p><b>Отключить</b></p><p className="muted small">Для источника, который заменён или больше не существует: перестаёт считаться «молчащим», данные активов сохраняются.</p>
+ // 16.12: удаление источника из центра
+ async function remove(){if(!window.confirm('Удалить источник из центра? Сертификат будет отозван, источник пропадёт из списка'+(s.source_kind==='collector'?', его цели сбора будут удалены':'')+'. Для возврата — новая установка с кодом.'))return;
+  setBusy(true);setErr(null);try{await api.removeSource(admin.csrf,s.source_id);admin.onChanged()}catch(e){setErr(e)}finally{setBusy(false)}}
+ return <div className="revoke-source">{s.state==='active'?<><p><b>Отключить</b></p><p className="muted small">Для источника, который заменён или больше не существует: перестаёт считаться «молчащим», данные активов сохраняются.</p>
   <select aria-label="Причина вывода источника" value={reason} onChange={e=>setReason(e.target.value)}>{revokeReasons.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select>{' '}
-  <button className="button small" disabled={busy} onClick={()=>void go()}>Отключить</button>{err?<div className="error" role="alert">{errorMessage(err)}</div>:null}</div>;
+  <button className="button small" disabled={busy} onClick={()=>void go()}>Отключить</button></>:null}
+  <p style={{marginTop:s.state==='active'?12:0}}><b>Удалить</b></p><p className="muted small">Источник уходит из списка, сертификат отзывается{s.source_kind==='collector'?', цели сбора коллектора удаляются':''}. Собранные данные хостов и журнал остаются.</p>
+  <button className="button small danger" disabled={busy} onClick={()=>void remove()}>Удалить источник</button>{err?<div className="error" role="alert">{errorMessage(err)}</div>:null}</div>;
 }
 function SourcePanel({s,ov,site,collector,onSelect,onClose,children,admin}:{s?:Source;ov?:SourceOverview;site?:string;collector:(id:string)=>Source|undefined;onSelect:(id:string)=>void;onClose:()=>void;children:React.ReactNode;admin?:{csrf:string;onChanged:()=>void}}){
  if(!s)return <section className="panel"><header><h3>Источник не на этой странице</h3><button className="text-button" onClick={onClose}>Закрыть</button></header></section>;
@@ -158,7 +163,7 @@ function SourcePanel({s,ov,site,collector,onSelect,onClose,children,admin}:{s?:S
   {ov?.last_error?<p className="problem-text">Последняя ошибка{ov.last_error_target?' ('+ov.last_error_target+')':''}: {ov.last_error}</p>:null}
   {silent&&s.state==='active'?<p className="muted">{s.source_kind==='collector'?'Коллектор не выходил на связь больше часа: проверьте службу и сеть до центра.':'Источник молчит больше суток: проверьте службу агента или цель сбора.'}</p>:null}
   {s.source_kind==='collector'||ov?.collected_by?<p className="muted small">Цели сбора и учётки — в разделе «Обнаружение».</p>:null}
-  {admin&&s.state==='active'?<RevokeSource s={s} admin={admin}/>:null}
+  {admin?<RevokeSource s={s} admin={admin}/>:null}
  </div></section>{children}</div>;
 }
 function Pager({stack,next,busy,onChange}:{stack:(string|null)[];next:string|null;busy:boolean;onChange:(s:(string|null)[])=>void}){return <div className="pager"><small>Страница {stack.length} · Поиск и фильтры в пределах страницы</small><div><button className="button small" disabled={busy||stack.length===1} onClick={()=>onChange(stack.slice(0,-1))}>← Назад</button><button className="button small" disabled={busy||!next} onClick={()=>onChange([...stack,next])}>Далее →</button></div></div>}

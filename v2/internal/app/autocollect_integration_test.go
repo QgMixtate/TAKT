@@ -291,4 +291,26 @@ func TestC58AutoCollect(t *testing.T) {
 	if due != 0 {
 		t.Fatalf("removed schedule must stop the default: %d", due)
 	}
+	// 16.12: цель удалена администратором — автосбор не заводит её снова при следующем обследовании
+	del := target("10.58.15.10")
+	if del.id == "" {
+		t.Fatal("no ssh auto target to delete")
+	}
+	tx, _ = f.pool.Begin(ctx)
+	var drev string
+	_ = tx.QueryRow(ctx, "SELECT revision::text FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2", tenant, del.id).Scan(&drev)
+	if _, ex, e := (sources.Store{}).DeleteTarget(ctx, tx, tenant, del.id, drev, "test"); e != nil || ex != 1 {
+		t.Fatalf("delete target: excluded %d %v", ex, e)
+	}
+	_ = tx.Commit(ctx)
+	exec("UPDATE sources.discovery_runs SET state='done' WHERE tenant_id=$1", tenant)
+	scan([]sources.FoundHost{{IP: "10.58.15.10", Ports: []int{22}}})
+	if x := target("10.58.15.10"); x.id != "" {
+		t.Fatalf("deleted target must not come back by auto collect %+v", x)
+	}
+	tx, _ = f.pool.Begin(ctx)
+	if r, e := (sources.Store{}).RetryAutoCollect(ctx, tx, tenant, nil); e != nil || target("10.58.15.10").id != "" {
+		t.Fatalf("retry must skip excluded host %+v %v", r, e)
+	}
+	_ = tx.Rollback(ctx)
 }

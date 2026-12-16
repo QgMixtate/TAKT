@@ -260,6 +260,42 @@ func (r *Registry) targetHandlers() map[string]route51 {
 				return t, e
 			})
 		})},
+		// 16.12: удаление цели сбора из центра (ревизия — в запросе, как у PATCH); журнал — discovery.target_deleted
+		"DELETE /api/v1/discovery/targets/{target_id}": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			revision := req.URL.Query().Get("revision")
+			if revision == "" {
+				access.APIError(w, 400, "INVALID_REQUEST")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:admin", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				t, excluded, e := src51.DeleteTarget(ctx, tx, id.TenantID, req.PathValue("target_id"), revision, id.UserID)
+				if e != nil {
+					return nil, e
+				}
+				if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.target_deleted", "remote_target", t.ID); e != nil {
+					return nil, e
+				}
+				return map[string]any{"target_id": t.ID, "address": t.Address, "auto_excluded": excluded}, nil
+			})
+		})},
+		// 16.12: удаление источника (агент, коллектор, автономный) из центра; журнал — source.removed
+		"DELETE /api/v1/sources/{source_id}": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.RawQuery != "" {
+				access.APIError(w, 400, "INVALID_QUERY")
+				return
+			}
+			r.discoveryDo(w, req, http.StatusOK, "sources:admin", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				src := req.PathValue("source_id")
+				kind, targets, e := src51.RemoveSource(ctx, tx, id.TenantID, src, id.UserID)
+				if e != nil {
+					return nil, e
+				}
+				if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "source.removed", "source", src); e != nil {
+					return nil, e
+				}
+				return map[string]any{"source_id": src, "source_kind": kind, "targets_deleted": targets}, nil
+			})
+		})},
 		"PATCH /api/v1/discovery/targets/{target_id}": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			var body struct {
 				Revision     string `json:"revision"`

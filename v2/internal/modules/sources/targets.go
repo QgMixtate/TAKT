@@ -256,6 +256,63 @@ WHERE tenant_id=$1 AND target_id=$2 AND revision::text=$3`, tenant, id, revision
 	return (Store{}).Target(ctx, tx, tenant, id)
 }
 
+// DeleteTarget — удалить цель сбора (администратор, 16.12). Коллектор перестаёт получать её при следующем опросе;
+// источник цели (если регистрировался) остаётся в истории, собранные данные хоста — в реестре. Узлы этого адреса,
+// найденные обследованием, помечаются «автосбор выключен» — иначе автосбор завёл бы цель снова при следующем обследовании;
+// цель вручную по-прежнему заводится «Собрать подробно». Возвращает удалённую цель (для журнала) и число узлов, где автосбор выключен.
+func (Store) DeleteTarget(ctx context.Context, tx pgx.Tx, tenant, id, revision, actor string) (RemoteTarget, int64, error) {
+	t, e := (Store{}).Target(ctx, tx, tenant, id)
+	if e != nil {
+		return t, 0, e
+	}
+	if t.Revision != revision {
+		return t, 0, domain.Revision
+	}
+	if _, e = tx.Exec(ctx, "DELETE FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2 AND revision::text=$3", tenant, id, revision); e != nil {
+		return t, 0, e
+	}
+	tag, e := tx.Exec(ctx, `UPDATE sources.discovery_hosts SET auto_excluded_at=now(),auto_excluded_by=left($3,128),auto_state=NULL,auto_kind=NULL,auto_at=now()
+WHERE tenant_id=$1 AND ip=$2::inet AND auto_excluded_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM sources.remote_targets r WHERE r.tenant_id=$1 AND r.address=$2::inet)`, tenant, t.Address, actor)
+	if e != nil {
+		return t, 0, e
+	}
+	return t, tag.RowsAffected(), nil
+}
+
+// RemoveSource — удалить источник из центра (администратор, 16.12): сертификат отзывается (как «Вывести из работы»),
+// источник уходит из списка; у коллектора удаляются его цели сбора (иначе они висели бы без исполнителя). Запись
+// источника остаётся — на неё ссылаются наблюдения и происхождение данных хостов. Возвращает вид и число удалённых целей.
+func (Store) RemoveSource(ctx context.Context, tx pgx.Tx, tenant, source, actor string) (string, int64, error) {
+	if !identifier.Valid(source) {
+		return "", 0, domain.NotFound
+	}
+	var kind string
+	e := tx.QueryRow(ctx, `UPDATE sources.sources SET state='revoked',removed_at=now(),removed_by=left($3,128),revision=revision+1
+WHERE tenant_id=$1 AND source_id=$2 AND removed_at IS NULL RETURNING source_kind`, tenant, source, actor).Scan(&kind)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return "", 0, domain.NotFound
+	}
+	if e != nil {
+		return "", 0, e
+	}
+	if _, e = tx.Exec(ctx, "UPDATE sources.machine_identities SET revoked=true WHERE tenant_id=$1 AND source_id=$2", tenant, source); e != nil {
+		return kind, 0, e
+	}
+	if _, e = tx.Exec(ctx, "UPDATE sources.ingest_bindings SET active=false WHERE tenant_id=$1 AND source_id=$2", tenant, source); e != nil {
+		return kind, 0, e
+	}
+	var targets int64
+	if kind == "collector" {
+		tag, e := tx.Exec(ctx, "DELETE FROM sources.remote_targets WHERE tenant_id=$1 AND collector_id=$2", tenant, source)
+		if e != nil {
+			return kind, 0, e
+		}
+		targets = tag.RowsAffected()
+	}
+	return kind, targets, nil
+}
+
 func (Store) collectorTargets(ctx context.Context, tx pgx.Tx, tenant, collector string) ([]MachineTarget, error) {
 	rows, e := tx.Query(ctx, `SELECT t.target_id::text,t.kind,host(t.address),t.port,c.username,t.host_key_sha256,CASE WHEN t.tls_cert_origin='domain_ca' THEN (SELECT w.ca_pem FROM sources.winrm_trust w WHERE w.tenant_id=t.tenant_id) ELSE t.tls_ca_pem END,t.tls_server_name,t.tls_cert_sha256,t.tls_cert_origin,t.winrm_transport,t.collect_requested_at::text,t.interval_seconds,t.agent_source_id::text,t.state,s.site_id::text,
 (SELECT n.scope_id::text FROM scope.network_scopes n WHERE n.tenant_id=s.tenant_id AND n.site_id=s.site_id ORDER BY n.scope_id LIMIT 1),t.tenant_id::text

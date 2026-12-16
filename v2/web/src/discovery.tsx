@@ -226,8 +226,12 @@ export function TargetsTab({csrf,isAdmin,canRun,version,onExpired}:{csrf:string;
  useEffect(load,[version]);
  useEffect(()=>{if(!items.some(t=>t.state==='pending'||(t.state==='active'&&!t.last_collected_at)||collectPending(t)))return;const t=setInterval(load,5000);return ()=>clearInterval(t)},[items]);
  const act=(t:RemoteTarget,body:{disabled:boolean;reset_host_key?:boolean;reset_tls_cert?:boolean})=>void api.patchRemoteTarget(t.target_id,csrf,{revision:t.revision,...body}).then(load).catch(e=>{setError(e);expired(e,onExpired)});
+ // 16.12: удаление цели из центра; автосбор узла выключается, чтобы цель не появилась снова
+ const [note,setNote]=useState('');
+ const remove=(t:RemoteTarget)=>{if(!confirm('Удалить цель сбора '+t.address+' ('+kindName[t.kind]+')? Коллектор перестанет собирать узел; уже собранные данные останутся в реестре. Автосбор для этого адреса выключится — собрать снова можно через «Собрать подробно» в «Обнаружении».'))return;
+  void api.deleteRemoteTarget(t.target_id,csrf,t.revision).then(r=>{setNote('Цель '+r.address+' удалена'+(r.auto_excluded?'; автосбор для адреса выключен':'')+'.');load()}).catch(e=>{setError(e);expired(e,onExpired)})};
  const state=(t:RemoteTarget):[string,string]=>t.state==='disabled'?['отключена','']:t.last_error?['ошибка','state-unavailable']:t.state==='pending'&&!['vsphere','ovirt','proxmox','redfish','kubernetes'].includes(t.kind)?['регистрируется','state-pending']:t.last_collected_at?['работает','state-ok']:['ждёт первого сбора','state-pending'];
- return <div className="stack">{error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
+ return <div className="stack">{error?<div className="error" role="alert">{errorMessage(error)}</div>:null}{note?<div className="note" role="status">{note}</div>:null}
   <div className="table-panel"><div className="table-toolbar"><h2>Цели сбора <span>{items.length}</span></h2></div>
    {loaded&&items.length===0?<div className="empty"><span>◎</span><h3>Целей пока нет</h3><p>Откройте подсеть на вкладке «Подсети» и нажмите «Собирать…» у найденного узла.</p></div>:
    <div className="table-scroll"><table><thead><tr><th>Узел</th><th>Способ</th><th>Состояние</th><th>Последний сбор</th><th>Ключ / сертификат</th>{isAdmin||canRun?<th/>:null}</tr></thead><tbody>{items.map(t=>{const [label,cls]=state(t);return <tr key={t.target_id} className={t.state==='disabled'?'muted':''}>
@@ -238,7 +242,8 @@ export function TargetsTab({csrf,isAdmin,canRun,version,onExpired}:{csrf:string;
     {isAdmin||canRun?<td className="actions">{canRun&&t.state!=='disabled'?(collectPending(t)?<small>сбор запрошен…</small>:<button className="text-link" onClick={()=>void api.collectTargetNow(t.target_id,csrf).then(load).catch(e=>{setError(e);expired(e,onExpired)})}>Собрать сейчас</button>):null}
      {isAdmin&&t.kind==='ssh'&&t.host_key_sha256?<button className="text-link" onClick={()=>{if(confirm('Сбросить запомненный ключ хоста '+t.address+'? Делайте это, только если ключ сменился законно (например, после переустановки ОС).'))act(t,{disabled:t.state==='disabled',reset_host_key:true})}}>Сбросить ключ</button>:null}
      {isAdmin&&['winrm','vsphere','ovirt','proxmox','redfish','kubernetes'].includes(t.kind)&&t.tls_cert_origin==='first_use'?<button className="text-link" onClick={()=>{if(confirm('Сбросить запомненный сертификат '+(t.kind==='winrm'?'WinRM ':'')+t.address+'? Делайте это, только если сертификат сменился законно (перевыпуск, переустановка ОС).'))act(t,{disabled:t.state==='disabled',reset_tls_cert:true})}}>Сбросить сертификат</button>:null}
-     {isAdmin?<button className="text-link" onClick={()=>act(t,{disabled:t.state!=='disabled'})}>{t.state==='disabled'?'Включить':'Отключить'}</button>:null}</td>:null}
+     {isAdmin?<button className="text-link" onClick={()=>act(t,{disabled:t.state!=='disabled'})}>{t.state==='disabled'?'Включить':'Отключить'}</button>:null}
+     {isAdmin?<button className="text-link danger" onClick={()=>remove(t)}>Удалить</button>:null}</td>:null}
    </tr>})}</tbody></table></div>}
   </div>
  </div>;

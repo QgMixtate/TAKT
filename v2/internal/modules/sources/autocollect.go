@@ -141,14 +141,15 @@ func (st Store) AutoCollect(ctx context.Context, tx pgx.Tx, tenant, network stri
 		var disposition string
 		var ports []int32
 		var ptr *string
-		e := tx.QueryRow(ctx, "SELECT disposition,ports,ptr_name FROM sources.discovery_hosts WHERE tenant_id=$1 AND network_id=$2 AND ip=$3::inet AND state='present'", tenant, network, ip).Scan(&disposition, &ports, &ptr)
+		var excluded bool
+		e := tx.QueryRow(ctx, "SELECT disposition,ports,ptr_name,auto_excluded_at IS NOT NULL FROM sources.discovery_hosts WHERE tenant_id=$1 AND network_id=$2 AND ip=$3::inet AND state='present'", tenant, network, ip).Scan(&disposition, &ports, &ptr, &excluded)
 		if errors.Is(e, pgx.ErrNoRows) {
 			continue
 		}
 		if e != nil {
 			return out, e
 		}
-		if disposition == "ignored" {
+		if disposition == "ignored" || excluded { // excluded — цель узла удалена администратором (16.12), автосбор её не заводит
 			continue
 		}
 		state, kind := "", ""
@@ -305,7 +306,7 @@ func (st Store) RetryAutoCollect(ctx context.Context, tx pgx.Tx, tenant string, 
 	var out AutoRetry
 	rows, e := tx.Query(ctx, `SELECT h.network_id::text,host(h.ip) FROM sources.discovery_hosts h
 JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.network_id AND n.active AND n.auto_collect
-WHERE h.tenant_id=$1 AND h.state='present' AND h.disposition<>'ignored'
+WHERE h.tenant_id=$1 AND h.state='present' AND h.disposition<>'ignored' AND h.auto_excluded_at IS NULL
  AND (h.auto_state IN ('no_credential','platform_no_credential','credentials_failed') OR ($2::uuid[] IS NOT NULL AND h.auto_state IS NULL))
  AND ($2::uuid[] IS NULL OR h.asset_uid=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM inventory.record_facts12 f WHERE f.tenant_id=h.tenant_id AND f.asset_uid=ANY($2::uuid[])
    AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip)))))

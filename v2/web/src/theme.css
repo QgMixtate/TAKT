@@ -256,6 +256,7 @@ tbody tr:hover{background:#fff}
 .button.primary-small:hover:not(:disabled){background:var(--text)}
 .button.danger{color:var(--bad);border-color:var(--muted)}
 .button.danger:hover:not(:disabled){background:var(--line)}
+.text-link.danger{color:var(--bad)}
 .map-notice{padding:9px 22px;font-size:11px;background:var(--line);color:var(--warn-text);border-bottom:1px solid var(--line)}
 .map-notice.ok{background:var(--line);color:var(--text-2);border-color:var(--line)}
 .map-legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin:12px 0 14px;color:var(--text-2)}

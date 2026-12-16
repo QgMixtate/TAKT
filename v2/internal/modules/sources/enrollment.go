@@ -465,7 +465,7 @@ func (s *MachineService) List(ctx context.Context, actor access.Identity, after 
 	if _, e = s.Auth.Authorize(ctx, tx, actor.CredentialID, actor.TenantID, "sources:read"); e != nil {
 		return page, e
 	}
-	rows, e := tx.Query(ctx, "SELECT source_id::text FROM sources.sources WHERE tenant_id=$1 AND ($2='' OR source_id>NULLIF($2,'')::uuid) ORDER BY source_id LIMIT $3", actor.TenantID, after, limit+1)
+	rows, e := tx.Query(ctx, "SELECT source_id::text FROM sources.sources WHERE tenant_id=$1 AND removed_at IS NULL AND ($2='' OR source_id>NULLIF($2,'')::uuid) ORDER BY source_id LIMIT $3", actor.TenantID, after, limit+1)
 	if e != nil {
 		return page, e
 	}

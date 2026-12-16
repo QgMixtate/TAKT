@@ -841,6 +841,29 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if code, _ = post("/api/v1/machine/collect-targets/"+rt.ID+"/tlscert", []byte(`{"tls_cert_sha256":"`+firstCert+`"}`)); code != 204 {
 		t.Fatal("redfish certificate pin on first use", code)
 	}
+	// 16.12: удаление цели и источника из центра — только администратор; ревизия обязательна; коллектор с целями
+	// уходит из списка, его цели удаляются, машинный канал отклоняется
+	call("view51", "DELETE", "/api/v1/discovery/targets/"+kt.ID+"?revision="+kt.Revision, "", 403)
+	call("admin", "DELETE", "/api/v1/discovery/targets/"+kt.ID, "", 400)
+	call("admin", "DELETE", "/api/v1/discovery/targets/"+kt.ID+"?revision=999", "", 412)
+	call("admin", "DELETE", "/api/v1/discovery/targets/"+kt.ID+"?revision="+kt.Revision, "", 200)
+	call("admin", "DELETE", "/api/v1/discovery/targets/"+kt.ID+"?revision="+kt.Revision, "", 404)
+	call("op51", "DELETE", "/api/v1/sources/"+collector, "", 403)
+	var removed struct {
+		Kind    string `json:"source_kind"`
+		Targets int    `json:"targets_deleted"`
+	}
+	_ = json.Unmarshal(call("admin", "DELETE", "/api/v1/sources/"+collector, "", 200), &removed)
+	if removed.Kind != "collector" || removed.Targets < 1 {
+		t.Fatalf("removed collector %+v", removed)
+	}
+	call("admin", "DELETE", "/api/v1/sources/"+collector, "", 404)
+	if strings.Contains(string(call("admin", "GET", "/api/v1/sources?limit=200", "", 200)), collector) {
+		t.Fatal("removed source must leave the list")
+	}
+	if code, _ = post("/api/v1/machine/collect-targets", []byte("{}")); code == 200 {
+		t.Fatal("removed collector must lose the machine channel")
+	}
 }
 
 // C51.03 (A): учётки сбора — вводит только администратор, секрет уходит в хранилище секретов и нигде не
