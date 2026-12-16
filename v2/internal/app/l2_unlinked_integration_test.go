@@ -89,6 +89,19 @@ func TestC58Unlinked(t *testing.T) {
 	network := identifier.New()
 	exec("INSERT INTO sources.discovery_networks(tenant_id,network_id,site_id,collector_id,name,cidr,probes) VALUES($1,$2,$3,$4,'Серверы','10.20.0.0/24','{tcp,icmp}')", tenant, network, siteID, source)
 	exec("INSERT INTO sources.discovery_hosts(tenant_id,network_id,ip,ports,icmp,first_seen,last_seen,last_run_id,state) VALUES($1,$2,'10.20.0.90','{}',true,now(),now(),$3,'present')", tenant, network, identifier.New())
+	// ISSUES №180: площадка со сбором, но без коммутаторов SNMP — узлы всё равно «Без связей» (нет LLDP и MAC)
+	if topo, err := f.registry.Topology(ctx, f.identity); err != nil {
+		t.Fatal(err)
+	} else {
+		got := map[string]string{}
+		for _, u := range topo.Unlinked {
+			got[u.Node] = u.Reason
+		}
+		if got["host:"+dark] != "no_l2" || got["host:"+far] != "routed" || got["ip:10.20.0.90"] != "ping_only" {
+			t.Fatalf("unlinked without SNMP: %v", got)
+		}
+		f.registry.InvalidateTopology(tenant)
+	}
 	cred := identifier.New()
 	exec("INSERT INTO sources.collect_credentials(tenant_id,credential_id,name,kind,username) VALUES($1,$2,'snmp-ro','snmp','takt')", tenant, cred)
 	sw, old := identifier.New(), identifier.New()

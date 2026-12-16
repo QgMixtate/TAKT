@@ -53,7 +53,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
  const [load,setLoad]=useState(true),[tip,setTip]=useState<{x:number;y:number;text:ReactNode}|null>(null);
  const box=useRef<HTMLDivElement>(null);
  const model=useMemo(()=>build(topo,hosts,alarms,segments,site),[topo,hosts,alarms,segments,site]);
- const {places,wires,W,H,total}=model;
+ const {places,wires,W,H,total,counters}=model;
  const fq=q.trim().toLowerCase();
  const hit=(p:Place)=>!!fq&&(p.label.toLowerCase().includes(fq)||p.sub.toLowerCase().includes(fq)||(p.hosts??[]).some(h=>h.label.toLowerCase().includes(fq)||(h.detail??'').includes(fq)||(hosts.get(h.asset_uid??'')?.ip??'').startsWith(fq)));
  const tipFor=(w:Wire)=>{const l=w.link;if(!l)return null;const ld=l.load;
@@ -64,7 +64,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
  return <div className="cv" ref={box} onMouseLeave={()=>setTip(null)}>
   <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
-   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+(collector.startsWith('коллектор')?'':'коллектор ')+collector:''}</text>
+   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+(/^(коллектор|collector)\b/i.test(collector.trim())?'':'коллектор ')+collector.trim():''}</text>
    {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
     <rect width={Math.max(110,74+String(unlinked).length*7)} height="24" rx="12" fill="#FBF3DC"/><text x={Math.max(110,74+String(unlinked).length*7)/2} y="16" textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:'#86600A'}}>Без связей · {fmt(unlinked)}</text></g>:null}
    <g transform={`translate(${W-260},14)`} role="radiogroup" aria-label="Вид схемы">
@@ -72,6 +72,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
     {(['Схема','Загрузка'] as const).map((t,i)=>{const on=(i===1)===load;return <g key={t} role="radio" aria-checked={on} style={{cursor:'pointer'}} onClick={()=>setLoad(i===1)}>
      <rect x={2+i*74} y="2" width="72" height="22" rx="5" fill={on?'#EEF5FB':'#fff'}/><text x={38+i*74} y="17" textAnchor="middle" style={{fontSize:11,fontWeight:on?600:400,fill:on?C.blue:'#4A5566'}}>{t}</text></g>})}
    </g>
+   {load&&!counters&&places.length?<text x={W-110} y="56" textAnchor="end" style={{fontSize:10.5,fill:C.muted}}>загрузки нет — счётчики портов коммутаторов (SNMP) ещё не собраны</text>:null}
    {wires.map((w,i)=>{const ld=w.link?.load;const color=load&&ld?loadColor(ld.pct):load&&(w.link?.speed_mbps||w.b.role==='group'&&!w.dashed)?C.ok:C.line;const sw=width(w.link?.speed_mbps);
     const both=!ld||Math.min(ld.ab_pct,ld.ba_pct)*3>=Math.max(ld.ab_pct,ld.ba_pct);const fwd=!ld||ld.ab_pct>=ld.ba_pct;
     const ang=w.vertical?(fwd===w.ab?90:-90):(fwd===w.ab?0:180);
@@ -80,7 +81,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
      <path d={w.path} fill="none" stroke="transparent" strokeWidth="14"/>
      {w.link?.lacp&&!w.vertical&&Math.abs(w.a.y-w.b.y)<1?<path d={`M${Math.min(w.a.x,w.b.x)+25} ${w.a.y-2.5}H${Math.max(w.a.x,w.b.x)-25}M${Math.min(w.a.x,w.b.x)+25} ${w.a.y+2.5}H${Math.max(w.a.x,w.b.x)-25}`} fill="none" stroke={color} strokeWidth="1.6"/>
       :<path d={w.path} fill="none" stroke={color} strokeWidth={w.link?.lacp?sw+.8:sw} strokeDasharray={w.dashed?'6 4':undefined}/>}
-     {load&&w.link&&w.b.role!=='access'?<><Arrow x={w.mid.x} y={w.mid.y} angle={ang} color={color} both={both}/>
+     {load&&w.link?<><Arrow x={w.mid.x} y={w.mid.y} angle={ang} color={color} both={both}/>
       {ld?(w.vertical?<><rect x={w.mid.x+8} y={w.mid.y-8} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x+8+pctW/2} y={w.mid.y+3.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>
        :<><rect x={w.mid.x-pctW/2} y={w.mid.y-24} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x} y={w.mid.y-12.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>):null}</>:null}
     </g>})}
@@ -113,9 +114,16 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
  for(const l of topo.links){for(const [a,b] of [[l.a,l.b],[l.b,l.a]]){const x=adj.get(a)??[];x.push({other:b,link:l});adj.set(a,x)}}
  const siteOfNode=(n:TopologyNode)=>n.site_id??(n.asset_uid?hosts.get(n.asset_uid)?.site_id:undefined);
  // подсети площадки — по большинству хостов; хосты подсети — связи host–subnet (L3)
- const subnets=topo.nodes.filter(n=>n.kind==='subnet').map(s=>{const hs=(adj.get(s.id)??[]).map(e=>byId.get(e.other)!).filter((h,i,all)=>h&&h.kind==='host'&&all.findIndex(x=>x?.id===h.id)===i);
+ let subnets=topo.nodes.filter(n=>n.kind==='subnet').map(s=>{const hs=(adj.get(s.id)??[]).map(e=>byId.get(e.other)!).filter((h,i,all)=>h&&h.kind==='host'&&all.findIndex(x=>x?.id===h.id)===i);
   const votes=new Map<string,number>();for(const h of hs){const k=siteOfNode(h)??'';votes.set(k,(votes.get(k)??0)+1)}
-  const best=[...votes].sort((a,b)=>b[1]-a[1])[0]?.[0]??'';return {s,hosts:hs,site:best}}).filter(x=>!site||x.site===site).filter(x=>x.hosts.length);
+  const best=[...votes].sort((a,b)=>b[1]-a[1])[0]?.[0]??'';return {s,hosts:hs,site:best}}).filter(x=>!site||x.site===site);
+ // ISSUES №180: хост — в одной группе: сегмент обнаружения, затем самая узкая IPv4-подсеть (не /30–/32), затем остальные;
+ // /16 из инвентаризации поверх /24 сегмента, IPv6 и точка-точка не дублируют хосты и не раздувают счётчик
+ const segCidrs=new Set(segments.map(g=>g.cidr));
+ const rank=(cidr:string)=>{const v6=cidr.includes(':');const bits=Number(cidr.split('/')[1]??0);return (segCidrs.has(cidr)?0:v6?3:bits>=30?2:1)*1000-(v6?0:bits)};
+ const owner=new Map<string,string>();for(const x of [...subnets].sort((a,b)=>rank(a.s.label)-rank(b.s.label)))for(const h of x.hosts)if(!owner.has(h.id))owner.set(h.id,x.s.id);
+ for(const x of subnets)x.hosts=x.hosts.filter(h=>owner.get(h.id)===x.s.id);
+ subnets=subnets.filter(x=>x.hosts.length);
  const isSwitch=(n?:TopologyNode)=>!!n&&n.kind==='host'&&n.device==='switch';
  const isRouter=(n?:TopologyNode)=>!!n&&n.kind==='host'&&(n.router||n.device==='router');
  const inSite=(n:TopologyNode)=>!site||siteOfNode(n)===site;
@@ -132,7 +140,8 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
   const best=[...votes].sort((a,b)=>b[1]-a[1])[0]?.[0];if(best)subnetSwitch.set(x.s.id,best)}
  const gws=topo.nodes.filter(n=>n.kind==='gateway'&&(adj.get(n.id)??[]).some(e=>routers.some(r=>r.id===e.other)||subnets.some(s=>s.s.id===e.other)));
  const places:Place[]=[],wires:Wire[]=[];
- const yTop=90,yCore=225,yAcc=400,yGrp=545;
+ // ярусы без пустых этажей (№180): нет ядра — доступ выше, нет доступа — подсети сразу под ядром/шлюзом
+ const yTop=90,yCore=225,yAcc=core.length?400:225,yGrp=access.length?yAcc+145:core.length?yCore+175:yTop+175;
  // ярус 1: Интернет → шлюзы (в ряд)
  let x=90;const top:Place[]=[];
  if(gws.length||routers.length){top.push({id:'internet',role:'internet',x,y:yTop,label:'Интернет',sub:gws.map(g=>g.label).slice(0,2).join(', '),icon:'cloud',scale:1.6});x+=150}
@@ -158,7 +167,8 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
   const seg=segments.find(g=>g.cidr===s.s.label);const kinds=new Map<string,number>();for(const h of s.hosts)kinds.set(h.device??'unknown',(kinds.get(h.device??'unknown')??0)+1);
   const main=[...kinds].sort((a,b)=>b[1]-a[1])[0]?.[0]??'server';
   const icon:Icon=main==='hypervisor'?'grid':main==='workstation'?'desk':main==='switch'||main==='router'?'bolt':'rack';
-  const name=seg?.name??(main==='hypervisor'?'Гипервизоры':main==='workstation'?'Рабочие места':main==='switch'||main==='router'?'Управление':'Серверы');
+  const plain=s.s.label.includes(':')||Number(s.s.label.split('/')[1]??0)>=30; // IPv6 и точка-точка — без «роли» по хостам (№180)
+  const name=seg?.name??(plain?(s.s.label.includes(':')?'IPv6':'Подсеть'):main==='hypervisor'?'Гипервизоры':main==='workstation'?'Рабочие места':main==='switch'||main==='router'?'Управление':'Серверы');
   return {id:s.s.id,role:'group',x:px,y:yGrp,label:name,sub:s.s.label,icon,scale:1.2,dot:worst(s.hosts.map(h=>hostDot(h,hosts,alarms))),count:s.hosts.length,subnet:s.s.label,hosts:s.hosts,node:s.s}};
  for(const a of access){const gs=groupsOf(a.id);const span=Math.max(1,gs.length);const ax=gx+(span-1)*70;
   const ap:Place={id:a.id,role:'access',x:ax,y:yAcc,label:a.label,sub:roleName.access,icon:'switch',scale:1.2,dot:hostDot(a,hosts,alarms),node:a};places.push(ap);
@@ -172,8 +182,9 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
   if(parent){const r=9,x0=parent.x+27,y0=parent.y;wires.push({a:parent,b:g,path:`M${x0} ${y0}L${g.x-r} ${y0}Q${g.x} ${y0} ${g.x} ${y0+r}L${g.x} ${yGrp-28}`,mid:{x:g.x,y:(y0+yGrp)/2},vertical:true,ab:true,dashed:true})}
   gx=g.x+140}
  const W=Math.max(960,...places.map(p=>p.x+120)),H=places.length?Math.max(...places.map(p=>p.y))+90:400;
- const total=subnets.reduce((t,s)=>t+s.hosts.length,0);
- return {places,wires,W,H,total};
+ const total=owner.size;
+ const counters=topo.links.some(l=>!!l.load);
+ return {places,wires,W,H,total,counters};
 }
 
 // путь от Интернета до узла по связям (для панели узла): Интернет › шлюз › ядро › доступ

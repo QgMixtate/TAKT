@@ -141,6 +141,9 @@ func (s *l2State) unlinked() {
 			snmpBad[t.Address] = t
 		}
 	}
+	for site := range s.ctx.Networks { // площадка со сбором (сегменты), но без L2 — схема тоже неполная (№180)
+		sites[site] = true
+	}
 	if len(sites) == 0 {
 		return
 	}

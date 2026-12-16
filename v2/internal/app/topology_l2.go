@@ -50,8 +50,16 @@ func (r *Registry) addL2(ctx context.Context, tx pgx.Tx, tenant string, hosts []
 		}
 	}
 	l2c, e := src51.L2Context(ctx, tx, tenant, assets) // C58.10: ручные связи и причины «без связей»
-	if e != nil || len(devs) == 0 && len(l2c.SNMP) == 0 {
+	if e != nil {
 		return e
+	}
+	if len(devs) == 0 && len(l2c.SNMP) == 0 {
+		// ISSUES №180: на площадке без коммутаторов SNMP схема всё равно неполная — узлы площадок со сбором
+		// (сегменты обнаружения) попадают в «Без связей» с причиной «нет LLDP и MAC в таблицах»
+		if len(l2c.Networks) > 0 {
+			(&l2State{out: out, ctx: l2c, hosts: hosts}).unlinked()
+		}
+		return nil
 	}
 	nodeOf := map[string]string{} // цель → узел схемы
 	known := map[string]int{}     // узел → индекс в out.Nodes
