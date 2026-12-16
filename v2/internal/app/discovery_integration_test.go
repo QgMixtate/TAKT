@@ -798,7 +798,7 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	// итоговый макет 04: состав платформы (гипервизор с ВМ и «не в учёте») и «Взять в учёт» ВМ без адреса в сегментах
 	comp := call("view51", "GET", "/api/v1/platforms/"+ip.Items[0].ID+"/composition", "", 200)
 	valid57("PlatformComposition", comp)
-	if !strings.Contains(string(comp), `"name":"kvm01","asset_uid":null,"maintenance":false,"vms":1,"unmatched":1`) || !strings.Contains(string(comp), `{"ref":"vm-web","name":"web","ip":"","host":"kvm01"}`) || !strings.Contains(string(comp), `"unmatched_total":2`) {
+	if !strings.Contains(string(comp), `"name":"kvm01","asset_uid":null,"maintenance":false,"vms":1,"unmatched":1`) || !strings.Contains(string(comp), `{"ref":"vm-web","name":"web","ip":"","host":"kvm01"}`) || !strings.Contains(string(comp), `"unmatched_total":1`) {
 		t.Fatalf("platform composition %s", comp)
 	}
 	call("view51", "GET", "/api/v1/platforms/"+identifier.New()+"/composition", "", 404)

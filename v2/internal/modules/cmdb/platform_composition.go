@@ -105,8 +105,8 @@ ORDER BY c.name IS NULL,dc.name,c.name,lower(h.name) LIMIT 2000`, tenant, instan
 	rows, e = tx.Query(ctx, `SELECT o.ref,o.name,COALESCE(o.attrs->>'ip',''),COALESCE(hv.name,''),count(*) OVER ()
 FROM cmdb.platform_objects o LEFT JOIN LATERAL (SELECT t.name FROM cmdb.platform_relations r JOIN cmdb.platform_objects t ON t.tenant_id=r.tenant_id AND t.instance_id=r.instance_id AND t.ref=r.to_ref
  WHERE r.tenant_id=o.tenant_id AND r.instance_id=o.instance_id AND r.from_ref=o.ref AND r.rel_type='runs_on' LIMIT 1) hv ON true
-WHERE o.tenant_id=$1 AND o.instance_id=$2 AND o.asset_uid IS NULL AND o.kind IN ('vm','computer','host','chassis') AND o.removed_at IS NULL AND COALESCE(o.attrs->>'template','false')<>'true'
-ORDER BY o.kind<>'vm',lower(o.name) LIMIT 50`, tenant, instance)
+WHERE o.tenant_id=$1 AND o.instance_id=$2 AND o.asset_uid IS NULL AND o.kind='vm' AND o.removed_at IS NULL AND COALESCE(o.attrs->>'template','false')<>'true'
+ORDER BY lower(o.name) LIMIT 50`, tenant, instance)
 	if e != nil {
 		return out, e
 	}
@@ -155,6 +155,9 @@ type HypervisorRole struct {
 	Cluster      string                `json:"cluster"`
 	ClusterHosts int                   `json:"cluster_hosts"`
 	Datacenter   string                `json:"datacenter"`
+	Hardware     string                `json:"hardware"`
+	CPUCores     *int                  `json:"cpu_cores"`
+	MemoryMB     *int                  `json:"memory_mb"`
 	Datastores   []HypervisorDatastore `json:"datastores"`
 }
 
@@ -170,10 +173,13 @@ func (Store) HypervisorRoleOf(ctx context.Context, tx pgx.Tx, tenant, asset stri
 	}
 	var h HypervisorRole
 	var ref string
-	e := tx.QueryRow(ctx, `SELECT o.instance_id::text,p.platform,COALESCE(NULLIF(p.name,''),p.instance_key),p.service_uid::text,s.name,p.last_snapshot_at,o.ref,COALESCE(o.attrs->>'os',o.attrs->>'version','')
+	e := tx.QueryRow(ctx, `SELECT o.instance_id::text,p.platform,COALESCE(NULLIF(p.name,''),p.instance_key),p.service_uid::text,s.name,p.last_snapshot_at,o.ref,COALESCE(o.attrs->>'os',o.attrs->>'version',''),
+ left(btrim(COALESCE(o.attrs->>'vendor','')||' '||COALESCE(o.attrs->>'model','')),520),
+ CASE WHEN jsonb_typeof(o.attrs->'cpu_cores')='number' THEN (o.attrs->>'cpu_cores')::numeric::int END,
+ CASE WHEN jsonb_typeof(o.attrs->'memory_mb')='number' THEN (o.attrs->>'memory_mb')::numeric::int END
 FROM cmdb.platform_objects o JOIN cmdb.platform_instances p ON p.tenant_id=o.tenant_id AND p.instance_id=o.instance_id
 LEFT JOIN cmdb.services s ON s.tenant_id=p.tenant_id AND s.service_uid=p.service_uid AND s.retired_at IS NULL
-WHERE o.tenant_id=$1 AND o.asset_uid=$2 AND o.kind='host' AND o.removed_at IS NULL ORDER BY p.last_snapshot_at DESC NULLS LAST LIMIT 1`, tenant, asset).Scan(&h.InstanceID, &h.Platform, &h.InstanceName, &h.ServiceUID, &h.SystemName, &h.SnapshotAt, &ref, &h.Version)
+WHERE o.tenant_id=$1 AND o.asset_uid=$2 AND o.kind='host' AND o.removed_at IS NULL ORDER BY p.last_snapshot_at DESC NULLS LAST LIMIT 1`, tenant, asset).Scan(&h.InstanceID, &h.Platform, &h.InstanceName, &h.ServiceUID, &h.SystemName, &h.SnapshotAt, &ref, &h.Version, &h.Hardware, &h.CPUCores, &h.MemoryMB)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil, nil
 	}

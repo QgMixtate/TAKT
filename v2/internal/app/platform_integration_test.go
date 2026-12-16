@@ -174,6 +174,31 @@ func TestC57PlatformSnapshotMatchRepeatAndRemoval(t *testing.T) {
 	if got := save(kvm(&targetID, "vsphere")); got.Matched != 0 {
 		t.Fatalf("vsphere host is not the target node: %+v", got)
 	}
+	// №173: отдельный ESXi (один хост в снимке цели vsphere) — актив по адресу цели: узел обнаружения, взятый в учёт
+	network := identifier.New()
+	if _, e := f.pool.Exec(f.ctx, "INSERT INTO sources.discovery_networks(tenant_id,network_id,site_id,collector_id,name,cidr,probes) VALUES($1,$2,$3,$4,'eth0','10.0.0.0/24',ARRAY['tcp'])", tenant, network, siteID, collectorID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := f.pool.Exec(f.ctx, "INSERT INTO sources.discovery_hosts(tenant_id,network_id,ip,ports,first_seen,last_seen,last_run_id,state,disposition,asset_uid) VALUES($1,$2,'10.0.0.2','{443}',now(),now(),$3,'present','taken',$4)", tenant, network, identifier.New(), asset); e != nil {
+		t.Fatal(e)
+	}
+	if got := save(kvm(&targetID, "vsphere")); got.Matched != 1 {
+		t.Fatalf("standalone esxi host must match the asset at the target address: %+v", got)
+	}
+	txu, _ := f.pool.Begin(f.ctx)
+	insts, e := f.registry.CMDB.PlatformInstances(f.ctx, txu, tenant)
+	txu.Rollback(f.ctx)
+	for _, it := range insts {
+		if it.Instance == "ssh:10.0.0.2:22:vsphere" && it.Unmatched != 1 {
+			t.Fatalf("unmatched must count vms only: %+v %v", it, e)
+		}
+	}
+	txr, _ := f.pool.Begin(f.ctx)
+	role, e := f.registry.CMDB.HypervisorRoleOf(f.ctx, txr, tenant, asset)
+	txr.Rollback(f.ctx)
+	if e != nil || role == nil || role.CPUCores != nil {
+		t.Fatalf("hypervisor role: %+v %v", role, e)
+	}
 	// неполный снимок не считает пропуски; ВМ вернулась — снова на месте
 	if got := save(snap(false, true)); got.Removed != 0 || got.Matched != 1 {
 		t.Fatalf("partial snapshot %+v", got)

@@ -37,6 +37,7 @@ export function PlatformPanel({system,csrf,canWrite,onOpenSystem,onOpenAsset,onE
  const [comp,cerr]=useLoad(()=>virt?api.platformComposition(p.instance_id):Promise.resolve(null),[p.instance_id,ver],onExpired);
  const [hosts]=useLoad(()=>virt||ad?Promise.resolve(null):api.platformObjects(p.instance_id,{kind:'host',q}),[p.instance_id,q],onExpired);
  const [unmatched,uerr]=useLoad(()=>virt?Promise.resolve(null):api.platformObjects(p.instance_id,{unmatched:true,q}),[p.instance_id,q],onExpired);
+ const [stores]=useLoad(()=>virt?api.platformObjects(p.instance_id,{kind:'datastore',q}):Promise.resolve(null),[p.instance_id,q,ver],onExpired); // №173: хранилища платформы
  const [removed]=useLoad(()=>api.platformObjects(p.instance_id,{removed:true,q}),[p.instance_id,q,ver],onExpired);
  const [deps]=useLoad(()=>api.rsmComposition(system.service_uid,'','',false).catch(()=>null),[system.service_uid],onExpired);
  const isOpen=(k:string,d:boolean)=>open[k]??d;
@@ -82,6 +83,9 @@ export function PlatformPanel({system,csrf,canWrite,onOpenSystem,onOpenAsset,onE
    <Section title={'Удалены из платформы · '+fmt(removed?.total??p.removed)} note={removedList[0]?removedList[0].name+(removedList[0].removed_at?' · '+new Date(removedList[0].removed_at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}):''):undefined} open={isOpen('r',false)} onToggle={()=>toggle('r',false)}>
     {removedList.map(o=><button key={o.ref} className="tree-row host" disabled={!o.asset_uid} onClick={()=>o.asset_uid?onOpenAsset(o.asset_uid):undefined}><span className="hdot h-grey"/><span className="tree-name">{o.name}</span><span className="tree-note">{o.removed_at?new Date(o.removed_at).toLocaleDateString('ru-RU'):''}</span></button>)}
    </Section>
+   {virt?<Section title={'Хранилища · '+fmt(stores?.total??0)} note={(()=>{const l=stores?.items??[],c=l.reduce((n,o)=>n+(Number(o.attrs.capacity_gb)||0),0),f=l.reduce((n,o)=>n+(Number(o.attrs.free_gb)||0),0);return c?fmt(Math.round(c))+' ГБ · занято '+Math.round((c-f)*100/c)+'\u00a0%':'—'})()} open={isOpen('ds',false)} onToggle={()=>toggle('ds',false)}>
+    {(stores?.items??[]).map(o=>{const c=Number(o.attrs.capacity_gb)||0,f=Number(o.attrs.free_gb)||0;return <div key={o.ref} className="tree-row host"><span className={'hdot '+(c&&f/c<0.1?'h-red':c&&f/c<0.2?'h-yellow':'h-green')}/><span className="tree-name">{o.name}</span><span className="tree-note">{c?fmt(Math.round(f))+' из '+fmt(Math.round(c))+' ГБ свободно':'нет сведений'}</span></div>})}
+   </Section>:null}
    {virt?<Section title="ВМ по системам" note={(comp?.by_system??[]).map(x=>x.name+' '+fmt(x.vms)).join(' · ')||'—'} open={isOpen('s',false)} onToggle={()=>toggle('s',false)}>
     {(comp?.by_system??[]).map(x=><button key={x.service_uid} className="tree-row host" onClick={()=>onOpenSystem(x.service_uid)}><span className="tree-name">{x.name}</span><span className="tree-note">{fmt(x.vms)} ВМ</span></button>)}
    </Section>:null}

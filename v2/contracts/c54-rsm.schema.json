@@ -4480,6 +4480,24 @@
         "datacenter": {
          "type": "string"
         },
+        "hardware": {
+         "type": "string",
+         "maxLength": 520
+        },
+        "cpu_cores": {
+         "type": [
+          "integer",
+          "null"
+         ],
+         "minimum": 0
+        },
+        "memory_mb": {
+         "type": [
+          "integer",
+          "null"
+         ],
+         "minimum": 0
+        },
         "datastores": {
          "type": "array",
          "maxItems": 50,
@@ -4518,6 +4536,9 @@
         "cluster",
         "cluster_hosts",
         "datacenter",
+        "hardware",
+        "cpu_cores",
+        "memory_mb",
         "datastores"
        ],
        "additionalProperties": false

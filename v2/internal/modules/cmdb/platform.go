@@ -210,6 +210,12 @@ RETURNING instance_id::text`, s.Tenant, identifier.New(), s.Platform, s.Instance
 		}
 		rows = append(rows, r)
 	}
+	hosts := 0
+	for _, r := range rows {
+		if r.Kind == "host" {
+			hosts++
+		}
+	}
 	payload, e := json.Marshal(rows)
 	if e != nil {
 		return out, e
@@ -230,12 +236,26 @@ SELECT $1,$2,x.ref,x.kind,x.name,NULLIF(x.bios->>0,''),NULLIF(x.serial,''),NULLI
   -- №151: хост KVM/Hyper-V — сам узел цели сбора (ref "host"): актив источника-агента этой цели
   (SELECT r.asset_uid FROM sources.remote_targets t JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_source_id AND r.resolution_state='resolved'
    JOIN assets.assets a ON a.tenant_id=r.tenant_id AND a.asset_uid=r.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE t.tenant_id=$1 AND t.target_id=$5::uuid AND x.ref='host' AND x.kind='host' AND $6 IN ('kvm','hyperv') ORDER BY r.source_record_key LIMIT 1)),
+   WHERE t.tenant_id=$1 AND t.target_id=$5::uuid AND x.ref='host' AND x.kind='host' AND $6 IN ('kvm','hyperv') ORDER BY r.source_record_key LIMIT 1),
+  -- №173: хост гипервизора (ESXi и т. п.) — единственный актив с MAC его физических портов
+  (SELECT CASE WHEN count(DISTINCT i.asset_uid)=1 THEN (array_agg(i.asset_uid))[1] END FROM assets.asset_identifiers i
+   JOIN assets.assets a ON a.tenant_id=i.tenant_id AND a.asset_uid=i.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
+   WHERE i.tenant_id=$1 AND x.kind='host' AND i.kind='mac' AND i.valid_to IS NULL AND i.normalized_value IN (SELECT jsonb_array_elements_text(x.macs))),
+  -- №173: отдельный хост (в снимке один хост) — актив по адресу цели сбора: запись обнаружения или ipv4 реестра
+  (SELECT COALESCE(
+    (SELECT h.asset_uid FROM sources.remote_targets t JOIN sources.discovery_hosts h ON h.tenant_id=t.tenant_id AND h.ip=t.address
+     JOIN assets.assets a ON a.tenant_id=h.tenant_id AND a.asset_uid=h.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
+     WHERE t.tenant_id=$1 AND t.target_id=$5::uuid ORDER BY h.last_seen DESC NULLS LAST LIMIT 1),
+    (SELECT CASE WHEN count(DISTINCT i.asset_uid)=1 THEN (array_agg(i.asset_uid))[1] END FROM sources.remote_targets t JOIN assets.asset_identifiers i ON i.tenant_id=t.tenant_id
+     AND i.kind='ipv4' AND i.valid_to IS NULL AND i.normalized_value=host(t.address)
+     JOIN assets.assets a ON a.tenant_id=i.tenant_id AND a.asset_uid=i.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
+     WHERE t.tenant_id=$1 AND t.target_id=$5::uuid))
+   WHERE x.kind='host' AND $7::int=1)),
  $3,$3
 FROM jsonb_to_recordset($4::jsonb) AS x(ref text,kind text,name text,bios jsonb,serial text,hostname text,macs jsonb,attrs jsonb)
 ON CONFLICT (tenant_id,instance_id,ref) DO UPDATE SET kind=excluded.kind,name=excluded.name,bios_uuid=excluded.bios_uuid,serial=excluded.serial,hostname=excluded.hostname,
  macs=excluded.macs,attrs=excluded.attrs,asset_uid=excluded.asset_uid,last_seen=GREATEST(cmdb.platform_objects.last_seen,excluded.last_seen),missing_snapshots=0,removed_at=NULL`,
-		s.Tenant, out.InstanceID, s.CollectedAt, string(payload), s.Target, s.Platform); e != nil {
+		s.Tenant, out.InstanceID, s.CollectedAt, string(payload), s.Target, s.Platform, hosts); e != nil {
 		return out, e
 	}
 	rels, e := json.Marshal(s.Relations)
@@ -290,7 +310,8 @@ func (Store) PlatformInstances(ctx context.Context, tx pgx.Tx, tenant string) ([
 	rows, e := tx.Query(ctx, `SELECT p.instance_id::text,p.platform,p.instance_key,p.name,p.last_snapshot_at,p.last_complete_at,p.errors,
  COALESCE((SELECT jsonb_object_agg(k.kind,k.n) FROM (SELECT o.kind,count(*) n FROM cmdb.platform_objects o WHERE o.tenant_id=p.tenant_id AND o.instance_id=p.instance_id AND o.removed_at IS NULL GROUP BY o.kind) k),'{}'::jsonb),
  (SELECT count(*) FROM cmdb.platform_objects o WHERE o.tenant_id=p.tenant_id AND o.instance_id=p.instance_id AND o.removed_at IS NULL AND o.asset_uid IS NOT NULL),
- (SELECT count(*) FROM cmdb.platform_objects o WHERE o.tenant_id=p.tenant_id AND o.instance_id=p.instance_id AND o.removed_at IS NULL AND o.asset_uid IS NULL AND o.kind IN ('host','vm','computer','chassis')),
+ (SELECT count(*) FROM cmdb.platform_objects o WHERE o.tenant_id=p.tenant_id AND o.instance_id=p.instance_id AND o.removed_at IS NULL AND o.asset_uid IS NULL AND o.kind IN ('host','vm','computer','chassis')
+  AND NOT (p.platform IN ('vsphere','ovirt','proxmox','kvm','hyperv') AND o.kind IN ('host','chassis')) AND COALESCE(o.attrs->>'template','false')<>'true'),
  (SELECT count(*) FROM cmdb.platform_objects o WHERE o.tenant_id=p.tenant_id AND o.instance_id=p.instance_id AND o.removed_at IS NOT NULL)
 FROM cmdb.platform_instances p WHERE p.tenant_id=$1 ORDER BY p.platform,p.name,p.instance_key`, tenant)
 	if e != nil {
