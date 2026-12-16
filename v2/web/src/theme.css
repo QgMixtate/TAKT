@@ -1500,3 +1500,20 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .sec-chip{display:inline-block;padding:1px 8px;border-radius:5px;background:#EEF2F7;color:var(--text);font-size:12px}
 .mk .empty-tab{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:48px 24px}.mk .empty-tab .ic{width:44px;height:44px;border-radius:50%;background:#EEF2F7;display:grid;place-items:center;font-size:20px;color:var(--muted)}.mk .empty-tab b{font-size:15px}.mk .empty-tab p{margin:0;color:var(--muted);max-width:520px;font-size:13.5px}.mk .empty-tab .acts{display:flex;gap:8px;margin-top:6px}
 .mk .group-row button.link.plain{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+/* C58 (макеты 52–53): «Автономный аудит» — шаги 1–4, подготовка пакета, результат загрузки */
+.mk.pa .pa-steps{display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.mk.pa .pa-steps button{display:flex;gap:10px;align-items:flex-start;text-align:left;border:0;border-right:1px solid var(--line-2);border-bottom:2px solid transparent;background:#fff;padding:12px 14px;font:inherit;color:var(--text);min-width:0}
+.mk.pa .pa-steps button:last-child{border-right:0}.mk.pa .pa-steps button.on{border-bottom-color:var(--magenta)}
+.mk.pa .pa-steps .num{flex:none;width:22px;height:22px;border-radius:3px;display:grid;place-items:center;background:#EEF1F5;color:var(--text-2);font-weight:600;font-size:12px}
+.mk.pa .pa-steps button.on .num{background:var(--magenta);color:#fff}.mk.pa .pa-steps button.done .num{background:#E2F5EC;color:var(--ok)}
+.mk.pa .pa-steps b{display:block;font-size:13.5px}.mk.pa .pa-steps small{display:block;color:var(--text-2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk.pa .pa-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px 16px;padding:12px 14px;align-items:end}
+.mk.pa .pa-prep{resize:none;white-space:nowrap;overflow:hidden;background:var(--panel);font-size:12.5px}
+.mk.pa .pa-tgl{display:flex;gap:8px;align-items:center}.mk.pa .pa-act{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.mk.pa .pa-act small{margin-right:auto}.mk.pa .pa-col{display:flex;flex-direction:column;gap:10px}
+.mk.pa .pa-two{display:grid;grid-template-columns:1fr 1.4fr;gap:12px;align-items:start}
+.mk.pa .pa-file{display:flex;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:6px;padding:8px 12px;flex-wrap:wrap}
+.mk.pa .pa-kv{width:100%}.mk.pa .pa-kv td:last-child{text-align:right}
+.mk.pa details.cmds summary{cursor:pointer;color:var(--blue);font-size:12.5px}.mk.pa pre.cmd{white-space:pre-wrap;word-break:break-all;background:var(--panel);padding:8px 10px;border-radius:6px;font-size:12px}
+@media (max-width:1100px){.mk.pa .pa-steps,.mk.pa .pa-grid,.mk.pa .pa-two{grid-template-columns:1fr 1fr}.mk.pa .pa-grid>*{grid-column:auto!important}}
+@media (max-width:700px){.mk.pa .pa-steps,.mk.pa .pa-grid,.mk.pa .pa-two{grid-template-columns:1fr}}

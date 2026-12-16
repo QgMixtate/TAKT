@@ -154,9 +154,9 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  // C23 из Web: вывод настоящего portable init → регистрация ключа → загрузка пакета этого хоста → «принято»
  await page.getByRole('button',{name:'Автономный аудит',exact:true}).click();
  await expect(page.locator('.portable-page pre').first()).toContainText('--scope');
- await page.getByLabel('Вывод init').fill(config.portable_init);await page.getByRole('button',{name:'Зарегистрировать источник'}).click();await expect(page.getByText('Источник зарегистрирован')).toBeVisible();
+ await page.getByRole('button',{name:'Готово, перейти к сбору'}).click();await page.getByLabel('Вывод init').fill(config.portable_init);await page.getByRole('button',{name:'Зарегистрировать источник'}).click();await expect(page.getByText('Источник зарегистрирован')).toBeVisible();
  await page.getByLabel('Файл пакета').setInputFiles(config.portable_package);await page.getByRole('button',{name:'Загрузить и импортировать'}).click();
- await expect(page.locator('.portable-page')).toContainText('принято',{timeout:60000});checks.push('C23 portable from the Web: init output pasted, key registered, real host package uploaded and applied');
+ await expect(page.locator('.portable-page')).toContainText('принято',{timeout:60000});await expect(page.getByRole('tab',{name:/Результат/})).toHaveAttribute('aria-selected','true');await expect(page.locator('.pa-kv')).toContainText('Обновлено в реестре');await expect(page.locator('.mk.pa .card table').last()).toContainText('принято');await page.screenshot({path:'../.local/c58-portable-52-53.png',fullPage:true});checks.push('C23 portable from the Web: init output pasted, key registered, real host package uploaded and applied; mockups 52–53 steps and result');
  // W2 склад: справочники → приход серийного экземпляра → выдача команде → акт для печати
  await page.getByRole('button',{name:/Склад/}).click();await page.getByRole('tab',{name:'Справочники'}).click();
  await page.getByLabel('Площадка').selectOption({index:1});await page.getByLabel('Название места').fill('Склад smoke');await page.getByRole('button',{name:'Добавить'}).first().click();

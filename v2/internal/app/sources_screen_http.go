@@ -105,7 +105,9 @@ func (r *Registry) SourcesScreen(ctx context.Context, id accessport.Identity, q 
 		dir = " DESC NULLS LAST"
 	}
 	rows, e := tx.Query(ctx, sourceScreenBase+`, f AS (SELECT b.*,
- CASE WHEN source_kind='collector' THEN COALESCE((SELECT max(t.last_collected_at) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id),last_successful_inventory_at) ELSE last_successful_inventory_at END AS last_collect,
+ CASE WHEN source_kind='collector' THEN COALESCE((SELECT max(t.last_collected_at) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id),last_successful_inventory_at)
+  WHEN source_kind='portable' THEN COALESCE(last_successful_inventory_at,(SELECT max(o.collected_at) FROM inventory.observations o WHERE o.tenant_id=b.tenant_id AND o.source_id=b.source_id))
+  ELSE last_successful_inventory_at END AS last_collect,
  count(*) OVER () AS total
 FROM b WHERE ($2='' OR source_kind=$2) AND ($3='' OR link=$3) AND ($4='' OR site_id::text=$4)
  AND ($5='' OR strpos(lower(name),$5)>0 OR strpos(lower(site_name),$5)>0 OR strpos(source_id::text,$5)>0)
@@ -148,7 +150,9 @@ func (r *Registry) SourceSummary(ctx context.Context, id accessport.Identity, so
 	defer tx.Rollback(ctx)
 	e = tx.QueryRow(ctx, sourceScreenBase+`
 SELECT b.source_id::text,b.source_kind,b.name,b.site_id::text,b.site_name,b.state,b.link,b.last_contact_at,
- CASE WHEN b.source_kind='collector' THEN COALESCE((SELECT max(t.last_collected_at) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id),b.last_successful_inventory_at) ELSE b.last_successful_inventory_at END,
+ CASE WHEN b.source_kind='collector' THEN COALESCE((SELECT max(t.last_collected_at) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id),b.last_successful_inventory_at)
+  WHEN b.source_kind='portable' THEN COALESCE(b.last_successful_inventory_at,(SELECT max(o.collected_at) FROM inventory.observations o WHERE o.tenant_id=b.tenant_id AND o.source_id=b.source_id))
+  ELSE b.last_successful_inventory_at END,
  (SELECT count(*) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id)::int,
  (SELECT count(*) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id AND t.last_error IS NOT NULL AND t.state<>'disabled')::int,
  COALESCE((SELECT array_agg(n.name ORDER BY n.name) FROM sources.discovery_networks n WHERE n.tenant_id=b.tenant_id AND n.collector_id=b.source_id AND n.active),'{}')
