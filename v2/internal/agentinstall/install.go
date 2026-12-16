@@ -53,6 +53,7 @@ type claim struct {
 	Secret      Secret    `json:"secret"`
 	Fingerprint string    `json:"center_fingerprint"`
 	Packages    []Package `json:"packages"`
+	checkOnly   bool      // «Проверить доступ» (макет 49): только вход, платформа и права администратора
 }
 
 // Report — итог: шаг и код проблемы (без текста от узла).
@@ -94,7 +95,9 @@ type Manager struct {
 	DialWinRM func(ctx context.Context, host string, port int, user, certSHA string, s Secret) (PowerShell, error)
 	FetchCert func(host string, port int) (string, error)
 	Wait      time.Duration // ожидание запуска службы (по умолчанию 2 мин)
-	Poll      time.Duration
+	// Progress — начало шага (connect, upload, install, verify) для хода установки в Web (макет 50); может быть nil
+	Progress func(step string)
+	Poll     time.Duration
 }
 
 // Tick — взять одно задание и выполнить (центр без C58.05 — 404, тихо).
@@ -159,6 +162,13 @@ type Direct struct {
 	Fingerprint string
 	Secret      Secret
 	Packages    []Package // пакеты этого компонента
+	CheckOnly   bool      // только проверить доступ: вход, платформа, права sudo/администратора; ничего не ставится
+}
+
+func (m *Manager) progress(step string) {
+	if m.Progress != nil {
+		m.Progress(step)
+	}
 }
 
 // RunDirect — установка центром; итог для журнала.
@@ -177,7 +187,7 @@ func (m *Manager) RunDirect(ctx context.Context, d Direct) Report {
 		r.Problem = "invalid_job"
 		return r
 	}
-	return m.install(ctx, j, claim{Job: &j, Secret: d.Secret, Fingerprint: d.Fingerprint, Packages: d.Packages}, sp, d.RegisterURL, r)
+	return m.install(ctx, j, claim{Job: &j, Secret: d.Secret, Fingerprint: d.Fingerprint, Packages: d.Packages, checkOnly: d.CheckOnly}, sp, d.RegisterURL, r)
 }
 
 func (m *Manager) install(ctx context.Context, j Job, c claim, sp spec, registerURL string, r Report) Report {
@@ -201,6 +211,9 @@ func (m *Manager) install(ctx context.Context, j Job, c claim, sp spec, register
 		return r
 	}
 	r.OK, r.Step = true, "verified"
+	if c.checkOnly {
+		r.Step = "checked"
+	}
 	return r
 }
 
@@ -254,6 +267,7 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 func clean(s string) bool { return s != "" && !strings.ContainsAny(s, "\x00\r\n'\"`$\\;&|<>") }
 
 func (m *Manager) linux(ctx context.Context, j Job, c claim, sp spec, collectorURL string, r *Report) error {
+	m.progress("connect")
 	addr := net.JoinHostPort(j.IP, strconv.Itoa(j.Port))
 	key := ""
 	if j.HostKey != nil {
@@ -285,6 +299,14 @@ func (m *Manager) linux(ctx context.Context, j Job, c claim, sp spec, collectorU
 	if e != nil || format != "deb" && format != "rpm" {
 		return fail{"check", "no_package_manager"}
 	}
+	if c.checkOnly {
+		cmd, stdin := asRoot(j.Username, c.Secret, "true")
+		if _, e = sh.Run(ctx, cmd, stdin); e != nil {
+			return fail{"check", "not_admin"}
+		}
+		return nil
+	}
+	m.progress("upload")
 	_, body, e := m.fetchPackage(ctx, nil2(c.Packages), "linux", format)
 	if e != nil {
 		return e
@@ -309,12 +331,14 @@ func (m *Manager) linux(ctx context.Context, j Job, c claim, sp spec, collectorU
 		install += "rpm -U --replacepkgs " + shellQuote(pkgPath)
 	}
 	install += "; rm -f " + shellQuote(pkgPath)
+	m.progress("install")
 	cmd, stdin := asRoot(j.Username, c.Secret, install)
 	if _, e = sh.Run(ctx, cmd, stdin); e != nil {
 		_, _ = sh.Run(ctx, "rm -f "+shellQuote(pkgPath)+" "+shellQuote(envPath), nil)
 		return fail{"install", "install_failed"}
 	}
 	r.Step = "installed"
+	m.progress("verify")
 	return m.waitFor(ctx, func() bool {
 		out, e := sh.Run(ctx, "systemctl is-active "+sp.name, nil)
 		return e == nil && strings.TrimSpace(out) == "active"
@@ -369,6 +393,7 @@ func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + 
 const chunk = 48 << 10
 
 func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collectorURL string, r *Report) error {
+	m.progress("connect")
 	if j.Port != 5986 {
 		return fail{"connect", "winrm_https_required"}
 	}
@@ -396,6 +421,14 @@ func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collecto
 	if strings.TrimSpace(out) != "True" {
 		return fail{"check", "unsupported_platform"}
 	}
+	if c.checkOnly {
+		out, e = ps.RunPowerShell(ctx, "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)", 1024)
+		if e != nil || strings.TrimSpace(out) != "True" {
+			return fail{"check", "not_admin"}
+		}
+		return nil
+	}
+	m.progress("upload")
 	pkg, body, e := m.fetchPackage(ctx, nil2(c.Packages), "windows", "msi")
 	if e != nil {
 		return e
@@ -422,12 +455,14 @@ func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collecto
 		_, _ = ps.RunPowerShell(ctx, path+"Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue", 1024)
 		return fail{"upload", "upload_corrupted"}
 	}
+	m.progress("install")
 	args := "@('/i',$p,'/qn'," + psQuote(sp.urlKey+"="+collectorURL) + "," + psQuote("CENTER_FINGERPRINT="+c.Fingerprint) + "," + psQuote("REG_CODE="+j.Code) + ")"
 	out, e = ps.RunPowerShell(ctx, path+"$r=(Start-Process -FilePath msiexec.exe -ArgumentList "+args+" -Wait -PassThru).ExitCode;Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue;$r", 1024)
 	if code := strings.TrimSpace(out); e != nil || code != "0" && code != "3010" {
 		return fail{"install", "install_failed"}
 	}
 	r.Step = "installed"
+	m.progress("verify")
 	return m.waitFor(ctx, func() bool {
 		out, e := ps.RunPowerShell(ctx, "(Get-Service -Name "+sp.winService+" -ErrorAction SilentlyContinue).Status", 1024)
 		return e == nil && strings.TrimSpace(out) == "Running"

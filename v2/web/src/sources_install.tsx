@@ -1,0 +1,171 @@
+import {useEffect,useMemo,useState} from 'react';
+import {Th,n} from './mk';
+import {api,ApiError,errorMessage,type InstallerList,type PortableScope,type RegistrationCode,type RemoteCheck,type RemoteInstall,type Source} from './api';
+import {Drawer} from './discovery';
+import {DownloadsPanel,InstallPanel,problemName} from './install';
+
+// 16.12 (макеты 49–50, приняты пользователем): «Источники → Установка». Карточки «Установить удалённо» (последняя
+// установка, идёт сейчас) и «Файлы установки», таблица «Коды регистрации». Панель «Установить удалённо»: агент или
+// коллектор, WinRM / SSH, адреса и диапазоны, администратор, пароль (не сохраняется), площадка; «Установить · N» и
+// «Проверить доступ». Ход пакета (макет 50): шаги подключение → копирование → установка службы → регистрация →
+// первый сбор, фильтры по состоянию, «Повторить для ошибок» (панель с адресами ошибок; пароль — заново), «Остановить».
+const plural=(x:number,one:string,few:string,many:string)=>{const m=x%10,h=x%100;return m===1&&h!==11?one:m>=2&&m<=4&&(h<12||h>14)?few:many};
+const p2=(v:number)=>String(v).padStart(2,'0');
+const hm=(v:string)=>{const d=new Date(v);return p2(d.getHours())+':'+p2(d.getMinutes())};
+const when=(v:string)=>{const d=new Date(v),now=new Date();return (d.toDateString()===now.toDateString()?'сегодня':p2(d.getDate())+'.'+p2(d.getMonth()+1))+' '+hm(v)};
+const ipNum=(s:string)=>{const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);if(!m)return -1;const p=m.slice(1).map(Number);return p.some(x=>x>255)?-1:((p[0]*256+p[1])*256+p[2])*256+p[3]};
+const ipStr=(v:number)=>[v>>>24,(v>>>16)&255,(v>>>8)&255,v&255].join('.');
+
+// expand — адреса и диапазоны как на сервере (10.10.4.60-10.10.4.69 или 10.10.4.60-69); null — ошибка или больше 64.
+export function expand(text:string):string[]|null{
+ const out:string[]=[];
+ for(const f of text.split(/[\s,;]+/).filter(Boolean)){
+  const [a,b]=f.split('-',2),from=ipNum(a);if(from<0)return null;
+  let to=from;if(b!==undefined){to=ipNum(b.includes('.')?b:a.slice(0,a.lastIndexOf('.')+1)+b);if(to<from)return null}
+  for(let x=from;x<=to;x++){const s=ipStr(x);if(!out.includes(s))out.push(s);if(out.length>64)return null}
+ }
+ return out.length?out:null;
+}
+
+type Batch={id:string;items:RemoteInstall[];at:string;component:RemoteInstall['component'];kind:RemoteInstall['kind'];site:string;done:number;failed:number;running:number};
+const batches=(items:RemoteInstall[]):Batch[]=>{const m=new Map<string,RemoteInstall[]>();for(const x of items){const k=x.batch_id||x.install_id;m.set(k,[...(m.get(k)??[]),x])}
+ return [...m.entries()].map(([id,xs])=>({id,items:xs,at:xs.reduce((a,x)=>x.requested_at<a?x.requested_at:a,xs[0].requested_at),component:xs[0].component,kind:xs[0].kind,site:xs[0].site_name,done:xs.filter(x=>x.state==='done').length,failed:xs.filter(x=>x.state==='failed').length,running:xs.filter(x=>x.state==='running').length}))
+  .sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0)};
+
+type Seg='done'|'cur'|'bad'|'';
+const stepIdx:Record<string,number>={prepare:0,connect:0,check:0,download:1,upload:1,install:2,installed:3,verify:3,verified:4};
+// progress — пять отрезков «Хода» и текст состояния строки (макет 50)
+function progress(x:RemoteInstall):{segs:Seg[];text:string;cls:''|'ok'|'bad'|'muted';group:'done'|'running'|'failed'|'queued'}{
+ const segs=(k:number,last:Seg):Seg[]=>[0,1,2,3,4].map(i=>i<k?'done':i===k?last:'');
+ if(x.state==='done')return x.first_collect_at?{segs:segs(5,''),text:'установлен · первый сбор '+hm(x.first_collect_at),cls:'ok',group:'done'}:{segs:segs(4,'cur'),text:'установлен · ждём первый сбор',cls:'ok',group:'done'};
+ if(x.state==='failed'){const p=x.problem??'failed';
+  const text=p==='host_unreachable'?'нет доступа по '+(x.kind==='winrm'?'WinRM':'SSH')+' ('+x.port+')':p==='not_admin'||p==='install_failed'&&x.kind==='ssh'?'недостаточно прав':p==='auth_failed'?'учётка отклонена':problemName[p]??p;
+  return {segs:p==='stopped'||p==='center_interrupted'&&x.step==='queued'?segs(-1,''):segs(stepIdx[x.step??'']??0,'bad'),text,cls:p==='stopped'?'muted':'bad',group:'failed'}}
+ if(!x.step||x.step==='queued')return {segs:segs(-1,''),text:'в очереди',cls:'muted',group:'queued'};
+ const k=stepIdx[x.step]??0;
+ return {segs:segs(k,'cur'),text:['подключение','копирование файла','установка службы','регистрация по коду','первый сбор'][k],cls:'',group:'running'};
+}
+const segColor:Record<Seg,string>={done:'var(--ok)',cur:'var(--blue)',bad:'var(--bad)','':'#E9EDF2'};
+const Bars=({s}:{s:Seg[]})=><span style={{display:'inline-flex',gap:6}} aria-hidden="true">{s.map((c,i)=><i key={i} style={{width:26,height:5,borderRadius:3,background:segColor[c]}}/>)}</span>;
+
+const fileRows:[string,(f:InstallerList['files'][number])=>boolean][]=[['Агент Windows',f=>f.component==='agent'&&f.os==='windows'],['Агент Linux',f=>f.component==='agent'&&f.os==='linux'],['Коллектор',f=>f.component==='collector'],['Автономный аудит',f=>f.component==='portable']];
+
+export function InstallPage({tabs,csrf,sources,onExpired}:{tabs:React.ReactNode;csrf:string;sources:Source[];onExpired:()=>void}){
+ const [items,setItems]=useState<RemoteInstall[]|null>(null),[codes,setCodes]=useState<RegistrationCode[]>([]),[files,setFiles]=useState<InstallerList|null>(null),[sites,setSites]=useState<PortableScope[]>([]);
+ const [error,setError]=useState<unknown>(null),[tick,setTick]=useState(0),[panel,setPanel]=useState<{addresses:string;component?:RemoteInstall['component'];kind?:RemoteInstall['kind'];site?:string}|null>(null),[open,setOpen]=useState(''),[drawer,setDrawer]=useState<''|'files'|'codes'>(''),[note,setNote]=useState('');
+ const fail=(e:unknown)=>{setError(e);if(e instanceof ApiError&&e.status===401)onExpired()};
+ useEffect(()=>{api.remoteInstalls().then(p=>{setItems(p.items);setError(null)}).catch(fail)},[tick]);
+ useEffect(()=>{api.registrationCodes().then(p=>setCodes(p.items)).catch(fail);api.installers().then(setFiles).catch(()=>undefined);api.portableScopes().then(p=>setSites([...new Map(p.items.map(s=>[s.site_id,s])).values()])).catch(()=>undefined)},[tick===0,drawer]);
+ const list=useMemo(()=>batches(items??[]),[items]);
+ const running=list.some(b=>b.running>0);
+ useEffect(()=>{if(!running)return;const t=setTimeout(()=>setTick(x=>x+1),3000);return()=>clearTimeout(t)},[running,items]);
+ const siteName=(id:string)=>sites.find(s=>s.site_id===id)?.site_name??'—';
+ const last=list[0],live=list.filter(b=>b.running>0);
+ const cur=list.find(b=>b.id===open);
+ return <div className="mk plat">
+  {tabs}
+  <div className="body"><div className="content">
+   {error?<div className="err" role="alert">{errorMessage(error)}</div>:null}
+   {note?<div className="notice" role="status">{note}</div>:null}
+   {cur?<BatchView b={cur} csrf={csrf} onError={fail} onBack={()=>setOpen('')} onRetry={xs=>setPanel({addresses:xs.join('\n'),component:cur.component,kind:cur.kind,site:cur.items[0].site_id})} onStopped={m=>{setNote(m);setTick(x=>x+1)}}/>:<>
+   <div style={{display:'grid',gridTemplateColumns:'minmax(0,1.35fr) minmax(0,1fr)',gap:14}}>
+    <div className="card" aria-label="Удалённая установка">
+     <h3>Установить удалённо<span className="r" style={{display:'flex',alignItems:'center',gap:10}}>агент или коллектор по SSH / WinRM<button className="btn" style={{color:'var(--blue)',borderColor:'var(--blue)'}} onClick={()=>setPanel({addresses:''})}>Установить удалённо…</button></span></h3>
+     <div className="lst">
+      <div className={last?'click':''} role={last?'button':undefined} tabIndex={last?0:undefined} onClick={()=>last&&setOpen(last.id)} style={last?{cursor:'pointer'}:undefined}>Последняя установка<b>{last?when(last.at)+' · '+n(last.items.length)+' '+plural(last.items.length,'хост','хоста','хостов')+' · '+n(last.done)+' успешно':'ещё не было'}</b></div>
+      <div className={live.length?'click':''} role={live.length?'button':undefined} tabIndex={live.length?0:undefined} onClick={()=>live[0]&&setOpen(live[0].id)} style={live.length?{cursor:'pointer'}:undefined}>Идёт сейчас<b>{live.length?n(live.length)+' '+plural(live.length,'задание','задания','заданий'):'нет'}</b></div>
+     </div>
+    </div>
+    <div className="card" aria-label="Сводка файлов установки">
+     <h3>Файлы установки<span className="r">{files?.release_version?'выпуск '+files.release_version:files&&!files.available?'нет в выпуске':''}</span></h3>
+     <div className="lst">{fileRows.map(([label,f])=>{const k=files?.files.filter(f).length??0;return <div key={label} role="button" tabIndex={0} style={{cursor:'pointer'}} onClick={()=>setDrawer('files')}>{label}<b>{k?n(k)+' '+plural(k,'файл','файла','файлов'):'—'}</b></div>})}</div>
+    </div>
+   </div>
+   <div className="card" aria-label="Сводка кодов регистрации">
+    <h3>Коды регистрации<span className="r"><button className="btn" onClick={()=>setDrawer('codes')}>Новый код…</button></span></h3>
+    <table><thead><tr><Th label="Код"/><Th label="Вид"/><Th label="Площадка"/><Th label="Установок"/></tr></thead><tbody>
+     {codes.filter(c=>c.state==='active'||c.used>0).slice(0,50).map(c=><tr key={c.code_id} className={c.state==='active'?'':'muted'}><td>{c.comment||'код '+c.code_id.slice(0,8)}{c.state!=='active'?<span className="muted"> · {c.state==='exhausted'?'исчерпан':c.state==='expired'?'истёк':'отозван'}</span>:null}</td><td>{c.source_kind==='agent'?'агент':'коллектор'}</td><td>{siteName(c.site_id)}</td><td>{n(c.used)} из {n(c.max_uses)}</td></tr>)}
+     {!codes.length?<tr className="empty-row"><td colSpan={4}>Кодов пока нет: «Новый код…» или «Установить удалённо…» (код создаётся сам)</td></tr>:null}
+    </tbody></table>
+   </div></>}
+  </div></div>
+  {panel?<RemoteSide key={panel.addresses+panel.site} init={panel} csrf={csrf} sources={sources} sites={sites} items={items??[]} onClose={()=>setPanel(null)} onError={fail} onStarted={(id,count)=>{setPanel(null);setNote('Установка запущена: '+n(count)+' '+plural(count,'адрес','адреса','адресов')+'. Пароль в центре не сохранён.');setOpen(id);setTick(x=>x+1)}}/>:null}
+  {drawer==='files'?<Drawer eyebrow="Установка" title="Файлы установки" onClose={()=>setDrawer('')}><DownloadsPanel onExpired={onExpired}/></Drawer>:null}
+  {drawer==='codes'?<Drawer eyebrow="Установка" title="Коды регистрации" onClose={()=>setDrawer('')}><InstallPanel embedded csrf={csrf} sources={sources} onExpired={onExpired}/></Drawer>:null}
+ </div>;
+}
+
+type Filter='all'|'done'|'running'|'failed'|'queued';
+function BatchView({b,csrf,onError,onBack,onRetry,onStopped}:{b:Batch;csrf:string;onError:(e:unknown)=>void;onBack:()=>void;onRetry:(addresses:string[])=>void;onStopped:(m:string)=>void}){
+ const [f,setF]=useState<Filter>('all'),[sort,setSort]=useState('state'),[desc,setDesc]=useState(true),[busy,setBusy]=useState(false);
+ const rows=b.items.map(x=>({x,p:progress(x)}));
+ const count=(g:Filter)=>g==='all'?rows.length:rows.filter(r=>r.p.group===g).length;
+ const rank={failed:3,running:2,queued:1,done:0};
+ const ipKey=(a:string)=>a.split('.').map(v=>v.padStart(3,'0')).join('.');
+ const shown=rows.filter(r=>f==='all'||r.p.group===f).sort((a,c)=>{const k=(r:typeof a)=>sort==='addr'?ipKey(r.x.address):sort==='host'?(r.x.host??'~'):rank[r.p.group]+':'+ipKey(r.x.address);const x=k(a),y=k(c);const v=x<y?-1:x>y?1:0;return sort==='state'?(desc?-v:v)*(rank[a.p.group]===rank[c.p.group]?-1:1):desc?-v:v});
+ const onSort=(k:string)=>{if(k===sort)setDesc(!desc);else{setSort(k);setDesc(k==='state')}};
+ const pill=(g:Filter,label:string,color?:string)=><button key={g} className={'kpi'+(f===g?' on':'')} style={{borderRadius:999}} onClick={()=>setF(f===g&&g!=='all'?'all':g)}>{label} <b style={{color:color&&count(g)?color:undefined}}>{n(count(g))}</b></button>;
+ const failed=rows.filter(r=>r.p.group==='failed'&&r.x.problem!=='stopped').map(r=>r.x.address);
+ const queued=count('queued');
+ return <>
+  <div className="card" aria-label="Пакет установки"><h3 style={{borderBottom:0}}>
+   <button className="a" aria-label="К установке" onClick={onBack} style={{color:'var(--muted)'}}>←</button>
+   Установка {b.component==='agent'?'агента':'коллектора'} · {b.kind==='winrm'?'WinRM':'SSH'} · {b.site||'—'}
+   <span style={{fontWeight:400,color:'var(--muted)',fontSize:12.5}}>начата {when(b.at)} · {n(b.items.length)} {plural(b.items.length,'хост','хоста','хостов')}</span>
+   <span className="r">Шаги: подключение → копирование → установка службы → регистрация → первый сбор</span></h3></div>
+  <div className="kpis" role="toolbar" aria-label="Состояние установок" style={{padding:0,background:'none',border:0}}>{pill('all','Все')}{pill('done','Установлено')}{pill('running','Идёт')}{pill('failed','Ошибка','var(--bad)')}{pill('queued','В очереди')}</div>
+  <div className="card" style={{overflow:'hidden'}}><table aria-label="Ход установки"><thead><tr><Th k="addr" label="Адрес" {...{sort,desc,onSort}}/><Th k="host" label="Хост" {...{sort,desc,onSort}}/><Th label="Ход"/><Th k="state" label="Состояние" {...{sort,desc,onSort}}/></tr></thead><tbody>
+   {shown.map(({x,p})=><tr key={x.install_id}><td className="mono">{x.address}</td><td>{x.host??'—'}</td><td><Bars s={p.segs}/></td>
+    <td title={x.problem?problemName[x.problem]??x.problem:undefined} style={{color:p.cls==='bad'?'var(--bad)':p.cls==='muted'?'var(--muted)':undefined}}>{p.cls==='ok'||p.cls==='bad'?<i className="dot" style={{background:p.cls==='ok'?'var(--ok)':'var(--bad)'}}/>:<i className="dot" style={{background:'transparent'}}/>}{p.text}</td></tr>)}
+   {!shown.length?<tr className="empty-row"><td colSpan={4}>Нет установок с таким состоянием</td></tr>:null}
+  </tbody></table></div>
+  <div style={{display:'flex',gap:8}}>
+   <button className="btn" disabled={!failed.length} onClick={()=>onRetry(failed)}>Повторить для ошибок</button>
+   <button className="btn" disabled={busy||!queued} onClick={()=>{setBusy(true);api.stopRemoteBatch(csrf,b.id).then(r=>onStopped('Остановлено: '+n(r.stopped)+' в очереди; начатые установки завершатся')).catch(onError).finally(()=>setBusy(false))}}>Остановить</button>
+  </div>
+ </>;
+}
+
+function RemoteSide({init,csrf,sources,sites,items,onClose,onError,onStarted}:{init:{addresses:string;component?:RemoteInstall['component'];kind?:RemoteInstall['kind'];site?:string};csrf:string;sources:Source[];sites:PortableScope[];items:RemoteInstall[];onClose:()=>void;onError:(e:unknown)=>void;onStarted:(batch:string,count:number)=>void}){
+ const [component,setComponent]=useState<RemoteInstall['component']>(init.component??'agent'),[kind,setKind]=useState<RemoteInstall['kind']>(init.kind??'winrm'),[addresses,setAddresses]=useState(init.addresses);
+ const [user,setUser]=useState(''),[password,setPassword]=useState(''),[useKey,setUseKey]=useState(false),[key,setKey]=useState(''),[site,setSite]=useState(init.site??sites[0]?.site_id??''),[collector,setCollector]=useState(''),[url,setUrl]=useState('');
+ const [busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null),[checks,setChecks]=useState<RemoteCheck[]|null>(null);
+ useEffect(()=>{if(!site&&sites[0])setSite(sites[0].site_id)},[sites.length]);
+ const collectors=sources.filter(s=>s.source_kind==='collector'&&s.state==='active'&&s.site_id===site);
+ useEffect(()=>{setCollector(collectors[0]?.source_id??'')},[site,sources.length]);
+ // адрес регистрации: агент — коллектор площадки (последний использованный), коллектор — этот центр
+ useEffect(()=>{setUrl(component==='collector'?location.origin:items.find(x=>x.component==='agent'&&x.site_id===site)?.register_url??'https://collector:8443')},[component,site]);
+ useEffect(()=>{if(kind==='winrm')setUseKey(false)},[kind]);
+ const list=expand(addresses),count=list?.length??0;
+ const body=()=>({component,site_id:site,collector_source_id:component==='agent'?collector:undefined,addresses:list??[],method:kind,port:kind==='winrm'?5986:22,username:user.trim(),...(useKey?{private_key:key}:{password}),register_url:url.trim()});
+ const ok=!!list&&!!user.trim()&&(useKey?!!key.trim():!!password)&&!!site&&(component==='collector'||!!collector)&&/^https:\/\//.test(url.trim());
+ const go=async(f:()=>Promise<void>)=>{setBusy(true);setErr(null);try{await f()}catch(e){setErr(e);onError(e)}finally{setBusy(false)}};
+ const seg=<T extends string>(aria:string,v:T,opts:[T,string][],set:(v:T)=>void)=><div className="seg" role="group" aria-label={aria}>{opts.map(([k,l])=><button key={k} type="button" className={v===k?'on':''} aria-pressed={v===k} onClick={()=>set(k)}>{l}</button>)}</div>;
+ const field=(label:React.ReactNode,el:React.ReactNode)=><label style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>{label}{el}</label>;
+ const badCheck=checks?.filter(c=>!c.ok).length??0;
+ return <div className="side-r slide" role="complementary" aria-label="Установить удалённо" style={{width:440}}>
+  <div className="dh"><h2>Установить удалённо</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="sub">агент или коллектор · по WinRM / SSH</div>
+  <form className="card" style={{padding:'12px 14px',display:'flex',flexDirection:'column',gap:12,overflow:'visible'}} autoComplete="off" onSubmit={e=>e.preventDefault()}>
+   <div style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>Установить{seg('Установить',component,[['agent','Агент'],['collector','Коллектор']],setComponent)}</div>
+   <div style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>Способ{seg('Способ',kind,[['winrm','WinRM'],['ssh','SSH']],setKind)}</div>
+   {field('Адреса · '+(list?n(count):addresses.trim()?'ошибка':'0'),<textarea className="inp mono" rows={4} aria-label="Адреса" value={addresses} onChange={e=>{setAddresses(e.target.value);setChecks(null)}} placeholder={'10.10.4.57\n10.10.4.60-10.10.4.69'} style={{borderColor:addresses.trim()&&!list?'var(--bad)':undefined}}/>)}
+   {field('Администратор ('+(kind==='ssh'?'SSH — с sudo':'WinRM — локальный администратор')+')',<input className="inp" aria-label="Администратор" value={user} onChange={e=>setUser(e.target.value)} autoComplete="off" placeholder={kind==='ssh'?'root или пользователь с sudo':'DOMAIN\\admin'}/>)}
+   {useKey?field(<span style={{display:'flex',justifyContent:'space-between'}}>Закрытый ключ SSH · не сохраняется<button type="button" className="a" onClick={()=>setUseKey(false)}>пароль</button></span>,<textarea className="inp mono" rows={4} aria-label="Закрытый ключ SSH" value={key} onChange={e=>setKey(e.target.value)}/>)
+    :field(<span style={{display:'flex',justifyContent:'space-between'}}>Пароль · не сохраняется{kind==='ssh'?<button type="button" className="a" onClick={()=>setUseKey(true)}>ключ SSH</button>:null}</span>,<input className="inp" type="password" aria-label="Пароль" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password"/>)}
+   {field('Площадка',<select className="inp" aria-label="Площадка" value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select>)}
+   {component==='agent'?<>
+    {collectors.length>1?field('Коллектор',<select className="inp" aria-label="Коллектор" value={collector} onChange={e=>setCollector(e.target.value)}>{collectors.map(c=><option key={c.source_id} value={c.source_id}>{c.source_id.slice(0,8)}</option>)}</select>):null}
+    {field('Адрес коллектора'+(collectors.length?'':' · на площадке нет активного коллектора'),<input className="inp mono" aria-label="Адрес коллектора" value={url} onChange={e=>setUrl(e.target.value)}/>)}
+   </>:null}
+  </form>
+  {err?<div className="err" role="alert">{err instanceof ApiError&&err.status===409?'На один из адресов установка уже идёт или в выпуске нет пакетов этого компонента.':errorMessage(err)}</div>:null}
+  <div style={{display:'flex',gap:8}}>
+   <button className="btn p" disabled={busy||!ok} onClick={()=>void go(async()=>{const r=await api.startRemoteBatch(csrf,body());setPassword('');setKey('');onStarted(r.batch_id,r.count)})}>Установить · {n(count)}</button>
+   <button className="btn" disabled={busy||!list||!user.trim()||(useKey?!key.trim():!password)} onClick={()=>void go(async()=>{setChecks(null);const r=await api.checkRemoteInstall(csrf,body());setChecks(r.items)})}>{busy&&!checks?'Проверка…':'Проверить доступ'}</button>
+  </div>
+  {checks?<div className="card" aria-label="Проверка доступа"><h3>Проверка доступа<span className="r">{badCheck?n(badCheck)+' без доступа':'доступ есть на всех'}</span></h3><div className="lst">
+   {checks.map(c=><div key={c.address}><span className="mono">{c.address}</span><b style={{color:c.ok?'var(--ok)':'var(--bad)'}}>{c.ok?'доступ есть':c.problem==='host_unreachable'?'нет доступа по '+(kind==='winrm'?'WinRM (5986)':'SSH (22)'):c.problem==='not_admin'?'недостаточно прав':problemName[c.problem]??c.problem}</b></div>)}
+  </div></div>:null}
+ </div>;
+}

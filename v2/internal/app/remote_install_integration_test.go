@@ -83,7 +83,7 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 
 	var mu sync.Mutex
 	stdins := []string{}
-	hold := make(chan struct{})
+	hold, hold2 := make(chan struct{}), make(chan struct{})
 	f.registry.RemoteInstaller = &agentinstall.Manager{
 		DialSSH: func(_ context.Context, addr, user, _ string, s agentinstall.Secret) (agentinstall.Shell, error) {
 			if user == "bad" {
@@ -91,6 +91,9 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 			}
 			if strings.HasPrefix(addr, "10.170.108.29:") {
 				<-hold
+			}
+			if strings.HasPrefix(addr, "10.170.108.4") {
+				<-hold2
 			}
 			return remoteShell{&mu, &stdins}, nil
 		},
@@ -223,6 +226,91 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 	admin("POST", "/api/v1/sources/remote-installs", strings.Replace(strings.Replace(body("collector", "10.170.108.24", "root", ""), `"password":"`+pw+`"`, `"private_key":"k"`, 1), `"method":"ssh"`, `"method":"winrm"`, 1), 422)
 	admin("POST", "/api/v1/sources/remote-installs", strings.Replace(body("collector", "10.170.108.24", "root", ""), `"password":"`+pw+`",`, ``, 1), 422)
 	admin("POST", "/api/v1/sources/remote-installs", body("portable", "10.170.108.24", "root", ""), 409) // пакетов компонента нет
+
+	// макет 49: «Проверить доступ» — вход, платформа, права; без установки и записей журнала установок
+	batchBody := func(addrs, user, extra string) string {
+		return `{"component":"collector","site_id":"` + siteID + `","addresses":[` + addrs + `],"method":"ssh","port":22,"username":"` + user + `","password":"` + pw + `","register_url":"https://center.example"` + extra + `}`
+	}
+	op("POST", "/api/v1/sources/remote-installs/check", batchBody(`"10.170.108.30-31"`, "root", ""), 403)
+	var checks struct {
+		Items []app.RemoteCheck `json:"items"`
+	}
+	before := len(list())
+	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/check", batchBody(`"10.170.108.30-31"`, "root", ""), 200), &checks)
+	if len(checks.Items) != 2 || !checks.Items[0].OK || checks.Items[1].Address != "10.170.108.31" || checks.Items[1].Step != "checked" || len(list()) != before {
+		t.Fatalf("check %+v", checks)
+	}
+	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/check", batchBody(`"10.170.108.30"`, "bad", ""), 200), &checks)
+	if len(checks.Items) != 1 || checks.Items[0].OK || checks.Items[0].Problem != "auth_failed" {
+		t.Fatalf("check bad %+v", checks)
+	}
+
+	// макет 50: пакет — адреса и диапазоны, общий batch_id, по 4 одновременно; «Остановить» закрывает очередь
+	admin("POST", "/api/v1/sources/remote-installs/batch", batchBody(`"10.170.108.40-45"`, "root", `,"address":"10.170.108.46"`), 422)
+	admin("POST", "/api/v1/sources/remote-installs/batch", batchBody(`"10.170.108.1-65"`, "root", ""), 422)
+	admin("POST", "/api/v1/sources/remote-installs/batch", batchBody(`"10.170.108.x"`, "root", ""), 422)
+	op("POST", "/api/v1/sources/remote-installs/batch", batchBody(`"10.170.108.40-45"`, "root", ""), 403)
+	var b struct {
+		Batch string `json:"batch_id"`
+		Count int    `json:"count"`
+	}
+	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/batch", batchBody(`"10.170.108.40-42","10.170.108.43\n10.170.108.44, 10.170.108.45"`, "root", ""), 202), &b)
+	if b.Count != 6 || !identifier.Valid(b.Batch) {
+		t.Fatalf("batch %+v", b)
+	}
+	inBatch := func() (connect, queued int, xs []sources.RemoteInstall) {
+		for _, x := range list() {
+			if x.Batch == b.Batch {
+				xs = append(xs, x)
+				if x.Step != nil && *x.Step == "connect" && x.StartedAt != nil {
+					connect++
+				}
+				if x.Step != nil && *x.Step == "queued" && x.StartedAt == nil {
+					queued++
+				}
+			}
+		}
+		return
+	}
+	for i := 0; ; i++ {
+		if c, q, _ := inBatch(); c == 4 && q == 2 {
+			break
+		} else if i > 300 {
+			t.Fatal("batch progress", c, q)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	op("POST", "/api/v1/sources/remote-installs/batches/"+b.Batch+"/stop", "{}", 403)
+	admin("POST", "/api/v1/sources/remote-installs/batches/"+identifier.New()+"/stop", "{}", 404)
+	var stopped struct {
+		Stopped int `json:"stopped"`
+	}
+	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/batches/"+b.Batch+"/stop", "{}", 200), &stopped)
+	if stopped.Stopped != 2 {
+		t.Fatal("stopped", stopped)
+	}
+	close(hold2)
+	for i := 0; ; i++ {
+		_, _, xs := inBatch()
+		done, halted := 0, 0
+		for _, x := range xs {
+			if x.State == "done" && x.Step != nil && *x.Step == "verified" {
+				done++
+			}
+			if x.State == "failed" && x.Problem != nil && *x.Problem == "stopped" {
+				halted++
+			}
+		}
+		if done == 4 && halted == 2 {
+			break
+		} else if i > 300 {
+			t.Fatalf("batch result %d %d %+v", done, halted, xs)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM sources.registration_codes c JOIN sources.remote_installs i USING(tenant_id,code_id) WHERE i.batch_id=$1 AND i.problem='stopped' AND c.revoked_at IS NOT NULL", b.Batch).Scan(&uses); e != nil || uses != 2 {
+		t.Fatal("stopped codes", uses, e)
+	}
 
 	// учётки нет ни в БД, ни в аудите; действия — в аудите
 	var leaked int

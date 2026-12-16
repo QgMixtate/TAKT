@@ -2463,6 +2463,42 @@
        "type": "null"
       }
      ]
+    },
+    "batch_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "started_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "host": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "first_collect_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -2482,7 +2518,11 @@
     "source_id",
     "requested_by",
     "requested_at",
-    "finished_at"
+    "finished_at",
+    "batch_id",
+    "started_at",
+    "host",
+    "first_collect_at"
    ],
    "additionalProperties": false
   },
@@ -2500,7 +2540,87 @@
     "items"
    ],
    "additionalProperties": false,
-   "description": "GET /api/v1/sources/remote-installs (sources:read): последние 100 удалённых установок (решение 16.12). POST /api/v1/sources/remote-installs (sources:admin, 202): component, site_id, collector_source_id (агент), address, method ssh|winrm, port, username, password|private_key[,passphrase], register_url — ставит центр, учётка не хранится"
+   "description": "GET /api/v1/sources/remote-installs (sources:read): последние 300 удалённых установок (решение 16.12). POST /api/v1/sources/remote-installs (sources:admin, 202): component, site_id, collector_source_id (агент), address, method ssh|winrm, port, username, password|private_key[,passphrase], register_url — ставит центр, учётка не хранится. Макеты 49–50: POST /api/v1/sources/remote-installs/batch (sources:admin, 202 RemoteInstallBatch) — те же поля, но addresses: адреса и диапазоны (a-b или a-последний октет, до 64), установки пакета с общим batch_id ставятся по 4 одновременно, step: queued → connect → upload → install → verify; POST /api/v1/sources/remote-installs/check (sources:admin, RemoteCheckPage) — «Проверить доступ»: вход, платформа, права администратора, без установки; POST /api/v1/sources/remote-installs/batches/{batch_id}/stop (sources:admin, RemoteBatchStopped) — установки пакета в очереди закрываются (problem stopped)."
+  },
+  "RemoteInstallBatch": {
+   "type": "object",
+   "properties": {
+    "batch_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 64
+    },
+    "state": {
+     "const": "running"
+    }
+   },
+   "required": [
+    "batch_id",
+    "count",
+    "state"
+   ],
+   "additionalProperties": false
+  },
+  "RemoteCheck": {
+   "type": "object",
+   "properties": {
+    "address": {
+     "type": "string"
+    },
+    "ok": {
+     "type": "boolean"
+    },
+    "step": {
+     "type": "string"
+    },
+    "problem": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "address",
+    "ok",
+    "step",
+    "problem"
+   ],
+   "additionalProperties": false
+  },
+  "RemoteCheckPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/RemoteCheck"
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "RemoteBatchStopped": {
+   "type": "object",
+   "properties": {
+    "batch_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "stopped": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "batch_id",
+    "stopped"
+   ],
+   "additionalProperties": false
   }
  }
 }

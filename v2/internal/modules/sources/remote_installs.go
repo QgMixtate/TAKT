@@ -30,6 +30,7 @@ type RemoteInstallInput struct {
 	Port            int
 	Username        string
 	RegisterURL     string // агент — адрес collector, collector — адрес центра
+	Batch           string // макет 50: пакет установок одного запуска (пусто — пакет из одной установки)
 }
 
 // RemoteInstallJob — задание для исполнителя в центре (открытый код — только в памяти).
@@ -64,10 +65,11 @@ func validInstallUser(s string) bool {
 	return true
 }
 
-// closeStaleRemoteInstalls — установка дольше 30 мин (центр перезапущен во время установки) закрывается failed.
+// closeStaleRemoteInstalls — установка дольше 30 мин от начала (центр перезапущен во время установки) или в очереди
+// дольше 3 ч (центр перезапущен, учётка из памяти пропала) закрывается failed.
 func closeStaleRemoteInstalls(ctx context.Context, tx pgx.Tx, tenant string) error {
 	_, e := tx.Exec(ctx, `UPDATE sources.remote_installs SET state='failed',problem='center_interrupted',finished_at=now()
-WHERE tenant_id=$1 AND state='running' AND requested_at < now()-interval '30 minutes'`, tenant)
+WHERE tenant_id=$1 AND state='running' AND (step='queued' AND requested_at < now()-interval '3 hours' OR step<>'queued' AND COALESCE(started_at,requested_at) < now()-interval '30 minutes')`, tenant)
 	if e == nil {
 		_, e = tx.Exec(ctx, `UPDATE sources.registration_codes c SET revoked_at=now() FROM sources.remote_installs i
 WHERE i.tenant_id=$1 AND c.tenant_id=i.tenant_id AND c.code_id=i.code_id AND i.problem='center_interrupted' AND c.revoked_at IS NULL AND c.used=0`, tenant)
@@ -115,32 +117,81 @@ WHERE c.tenant_id=$1 AND c.source_id=$2 AND s.site_id=$3 AND s.state='active'`, 
 	}
 	j := RemoteInstallJob{ID: identifier.New(), Component: in.Component, Address: ip.String(), Kind: in.Kind, Port: in.Port, Username: in.Username, RegisterURL: in.RegisterURL, Code: newRegistrationCode()}
 	// ключ хоста / сертификат WinRM — закреплённые у цели сбора или прошлой установки на этот адрес (иначе — при первом подключении)
-	if e = tx.QueryRow(ctx, `SELECT
- COALESCE((SELECT t.host_key_sha256 FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.address=$2::inet AND t.kind='ssh' AND t.host_key_sha256 IS NOT NULL LIMIT 1),
-  (SELECT p.host_key_sha256 FROM sources.remote_installs p WHERE p.tenant_id=$1 AND p.address=$2::inet AND p.host_key_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1),
-  (SELECT p.host_key_sha256 FROM sources.agent_installs p WHERE p.tenant_id=$1 AND p.ip=$2::inet AND p.host_key_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1)),
- COALESCE((SELECT t.tls_cert_sha256 FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.address=$2::inet AND t.kind='winrm' AND t.tls_cert_sha256 IS NOT NULL LIMIT 1),
-  (SELECT p.tls_cert_sha256 FROM sources.remote_installs p WHERE p.tenant_id=$1 AND p.address=$2::inet AND p.tls_cert_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1),
-  (SELECT p.tls_cert_sha256 FROM sources.agent_installs p WHERE p.tenant_id=$1 AND p.ip=$2::inet AND p.tls_cert_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1))`,
-		tenant, j.Address).Scan(&j.HostKey, &j.CertSHA256); e != nil {
+	if j.HostKey, j.CertSHA256, e = PinnedRemoteKeys(ctx, tx, tenant, j.Address); e != nil {
 		return RemoteInstallJob{}, e
 	}
 	codeID := identifier.New()
+	if in.Batch == "" {
+		in.Batch = j.ID
+	} else if !identifier.Valid(in.Batch) {
+		return RemoteInstallJob{}, domain.Invalid
+	}
 	if _, e = tx.Exec(ctx, `INSERT INTO sources.registration_codes(tenant_id,code_id,code_hash,source_kind,site_id,collector_id,max_uses,expires_at,comment,created_by)
-VALUES($1,$2,$3,$4,$5,$6,1,clock_timestamp()+interval '1 hour',$7,$8)`, tenant, codeID, codeHash(j.Code), in.Component, in.Site, collector, "удалённая установка на "+j.Address, "user:"+actor); e != nil {
+VALUES($1,$2,$3,$4,$5,$6,1,clock_timestamp()+interval '3 hours',$7,$8)`, tenant, codeID, codeHash(j.Code), in.Component, in.Site, collector, "удалённая установка на "+j.Address, "user:"+actor); e != nil {
 		return RemoteInstallJob{}, e
 	}
 	var source *string
 	if in.Component == "agent" {
 		source = &in.CollectorSource
 	}
-	_, e = tx.Exec(ctx, `INSERT INTO sources.remote_installs(tenant_id,install_id,component,site_id,collector_source_id,address,kind,port,username,register_url,step,code_id,requested_by)
-VALUES($1,$2,$3,$4,$5,$6::inet,$7,$8,$9,$10,'queued',$11,$12)`, tenant, j.ID, in.Component, in.Site, source, j.Address, in.Kind, in.Port, in.Username, in.RegisterURL, codeID, actor)
+	_, e = tx.Exec(ctx, `INSERT INTO sources.remote_installs(tenant_id,install_id,component,site_id,collector_source_id,address,kind,port,username,register_url,step,code_id,requested_by,batch_id)
+VALUES($1,$2,$3,$4,$5,$6::inet,$7,$8,$9,$10,'queued',$11,$12,$13)`, tenant, j.ID, in.Component, in.Site, source, j.Address, in.Kind, in.Port, in.Username, in.RegisterURL, codeID, actor, in.Batch)
 	var pg *pgconn.PgError
 	if errors.As(e, &pg) && pg.Code == "23505" {
 		return RemoteInstallJob{}, domain.Conflict // на этот адрес установка уже идёт
 	}
 	return j, e
+}
+
+// PinnedRemoteKeys — ключ хоста / сертификат WinRM, закреплённые у цели сбора или прошлой установки на адрес
+// (nil — будут запомнены при первом подключении).
+func PinnedRemoteKeys(ctx context.Context, tx pgx.Tx, tenant, address string) (hostKey, cert *string, e error) {
+	e = tx.QueryRow(ctx, `SELECT
+ COALESCE((SELECT t.host_key_sha256 FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.address=$2::inet AND t.kind='ssh' AND t.host_key_sha256 IS NOT NULL LIMIT 1),
+  (SELECT p.host_key_sha256 FROM sources.remote_installs p WHERE p.tenant_id=$1 AND p.address=$2::inet AND p.host_key_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1),
+  (SELECT p.host_key_sha256 FROM sources.agent_installs p WHERE p.tenant_id=$1 AND p.ip=$2::inet AND p.host_key_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1)),
+ COALESCE((SELECT t.tls_cert_sha256 FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.address=$2::inet AND t.kind='winrm' AND t.tls_cert_sha256 IS NOT NULL LIMIT 1),
+  (SELECT p.tls_cert_sha256 FROM sources.remote_installs p WHERE p.tenant_id=$1 AND p.address=$2::inet AND p.tls_cert_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1),
+  (SELECT p.tls_cert_sha256 FROM sources.agent_installs p WHERE p.tenant_id=$1 AND p.ip=$2::inet AND p.tls_cert_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1))`,
+		tenant, address).Scan(&hostKey, &cert)
+	return hostKey, cert, e
+}
+
+// ClaimRemoteInstall — центр берёт установку из очереди; false — её уже остановили или закрыли.
+func (Store) ClaimRemoteInstall(ctx context.Context, tx pgx.Tx, tenant, id string) (bool, error) {
+	tag, e := tx.Exec(ctx, `UPDATE sources.remote_installs SET step='connect',started_at=now() WHERE tenant_id=$1 AND install_id=$2 AND state='running' AND step='queued'`, tenant, id)
+	return e == nil && tag.RowsAffected() == 1, e
+}
+
+// ProgressRemoteInstall — текущий шаг идущей установки (connect, upload, install, verify).
+func (Store) ProgressRemoteInstall(ctx context.Context, tx pgx.Tx, tenant, id, step string) error {
+	if !installWord.MatchString(step) {
+		return domain.Invalid
+	}
+	_, e := tx.Exec(ctx, `UPDATE sources.remote_installs SET step=$3 WHERE tenant_id=$1 AND install_id=$2 AND state='running' AND step<>'queued'`, tenant, id, step)
+	return e
+}
+
+// StopRemoteBatch — «Остановить» (макет 50): установки пакета, ещё стоящие в очереди, закрываются (problem stopped),
+// их коды отзываются; уже начатые доводятся до конца. Возвращает число остановленных.
+func (Store) StopRemoteBatch(ctx context.Context, tx pgx.Tx, tenant, batch string) (int, error) {
+	if !identifier.Valid(batch) {
+		return 0, domain.NotFound
+	}
+	var exists bool
+	if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sources.remote_installs WHERE tenant_id=$1 AND batch_id=$2)`, tenant, batch).Scan(&exists); e != nil || !exists {
+		if e == nil {
+			e = domain.NotFound
+		}
+		return 0, e
+	}
+	tag, e := tx.Exec(ctx, `UPDATE sources.remote_installs SET state='failed',problem='stopped',finished_at=now() WHERE tenant_id=$1 AND batch_id=$2 AND state='running' AND step='queued'`, tenant, batch)
+	if e != nil {
+		return 0, e
+	}
+	_, e = tx.Exec(ctx, `UPDATE sources.registration_codes c SET revoked_at=now() FROM sources.remote_installs i
+WHERE i.tenant_id=$1 AND i.batch_id=$2 AND c.tenant_id=i.tenant_id AND c.code_id=i.code_id AND i.problem='stopped' AND c.revoked_at IS NULL`, tenant, batch)
+	return int(tag.RowsAffected()), e
 }
 
 // FinishRemoteInstall — итог исполнителя; при неудаче код отзывается.
@@ -183,17 +234,24 @@ type RemoteInstall struct {
 	RequestedBy     string     `json:"requested_by"`
 	RequestedAt     time.Time  `json:"requested_at"`
 	FinishedAt      *time.Time `json:"finished_at"`
+	Batch           string     `json:"batch_id"`
+	StartedAt       *time.Time `json:"started_at"`
+	Host            *string    `json:"host"`             // имя хоста из регистрации по коду
+	FirstCollectAt  *time.Time `json:"first_collect_at"` // первый успешный сбор зарегистрированного источника
 }
 
-// RemoteInstalls — последние 100 удалённых установок (новые сверху); source_id — источник, зарегистрированный кодом.
+// RemoteInstalls — последние 300 удалённых установок (новые сверху); source_id — источник, зарегистрированный кодом.
 func (Store) RemoteInstalls(ctx context.Context, tx pgx.Tx, tenant string) ([]RemoteInstall, error) {
 	if e := closeStaleRemoteInstalls(ctx, tx, tenant); e != nil {
 		return nil, e
 	}
 	rows, e := tx.Query(ctx, `SELECT i.install_id::text,i.component,i.site_id::text,COALESCE(st.name,''),i.collector_source_id::text,host(i.address),i.kind,i.port,i.username,i.register_url,
- i.state,i.step,i.problem,(SELECT u.source_id::text FROM sources.registration_uses u WHERE u.tenant_id=i.tenant_id AND u.code_id=i.code_id LIMIT 1),i.requested_by,i.requested_at,i.finished_at
+ i.state,i.step,i.problem,u.source_id::text,i.requested_by,i.requested_at,i.finished_at,
+ COALESCE(i.batch_id,i.install_id)::text,i.started_at,NULLIF(u.hostname,''),src.last_successful_inventory_at
 FROM sources.remote_installs i LEFT JOIN scope.sites st ON st.tenant_id=i.tenant_id AND st.site_id=i.site_id
-WHERE i.tenant_id=$1 ORDER BY i.requested_at DESC,i.install_id LIMIT 100`, tenant)
+LEFT JOIN LATERAL (SELECT x.source_id,x.hostname FROM sources.registration_uses x WHERE x.tenant_id=i.tenant_id AND x.code_id=i.code_id LIMIT 1) u ON true
+LEFT JOIN sources.sources src ON src.tenant_id=i.tenant_id AND src.source_id=u.source_id
+WHERE i.tenant_id=$1 ORDER BY i.requested_at DESC,i.address,i.install_id LIMIT 300`, tenant)
 	if e != nil {
 		return nil, e
 	}
@@ -202,7 +260,7 @@ WHERE i.tenant_id=$1 ORDER BY i.requested_at DESC,i.install_id LIMIT 100`, tenan
 	for rows.Next() {
 		var x RemoteInstall
 		if e = rows.Scan(&x.ID, &x.Component, &x.Site, &x.SiteName, &x.CollectorSource, &x.Address, &x.Kind, &x.Port, &x.Username, &x.RegisterURL,
-			&x.State, &x.Step, &x.Problem, &x.Source, &x.RequestedBy, &x.RequestedAt, &x.FinishedAt); e != nil {
+			&x.State, &x.Step, &x.Problem, &x.Source, &x.RequestedBy, &x.RequestedAt, &x.FinishedAt, &x.Batch, &x.StartedAt, &x.Host, &x.FirstCollectAt); e != nil {
 			return nil, e
 		}
 		out = append(out, x)
