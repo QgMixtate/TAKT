@@ -2356,6 +2356,151 @@
     "where"
    ],
    "additionalProperties": false
+  },
+  "RemoteInstall": {
+   "type": "object",
+   "properties": {
+    "install_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "component": {
+     "enum": [
+      "agent",
+      "collector"
+     ]
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string"
+    },
+    "collector_source_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "address": {
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "ssh",
+      "winrm"
+     ]
+    },
+    "port": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 65535
+    },
+    "username": {
+     "type": "string"
+    },
+    "register_url": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "running",
+      "done",
+      "failed"
+     ]
+    },
+    "step": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "problem": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "source_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "requested_by": {
+     "type": "string"
+    },
+    "requested_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "finished_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "install_id",
+    "component",
+    "site_id",
+    "site_name",
+    "collector_source_id",
+    "address",
+    "kind",
+    "port",
+    "username",
+    "register_url",
+    "state",
+    "step",
+    "problem",
+    "source_id",
+    "requested_by",
+    "requested_at",
+    "finished_at"
+   ],
+   "additionalProperties": false
+  },
+  "RemoteInstallPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/RemoteInstall"
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false,
+   "description": "GET /api/v1/sources/remote-installs (sources:read): последние 100 удалённых установок (решение 16.12). POST /api/v1/sources/remote-installs (sources:admin, 202): component, site_id, collector_source_id (агент), address, method ssh|winrm, port, username, password|private_key[,passphrase], register_url — ставит центр, учётка не хранится"
   }
  }
 }

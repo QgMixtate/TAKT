@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/QgMixtate/surveyscan/v2/contracts"
+	"github.com/QgMixtate/surveyscan/v2/internal/agentinstall"
 	"github.com/QgMixtate/surveyscan/v2/internal/installers"
 	accessmod "github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	access "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
@@ -36,8 +37,9 @@ type EventSink interface {
 type Registry struct {
 	inventoryProtocol *wire.InventoryDecoder
 	Machine           *MachineAPI
-	Installers        *installers.Catalog // C52.04: файлы установки выпуска (nil — выпуск не установлен или не прочитан)
-	InstallersError   string              // причина, по которой файлы установки недоступны (код для Web)
+	Installers        *installers.Catalog   // C52.04: файлы установки выпуска (nil — выпуск не установлен или не прочитан)
+	RemoteInstaller   *agentinstall.Manager // 16.12: подключения удалённой установки (nil — SSH/WinRM; в тестах — подмена)
+	InstallersError   string                // причина, по которой файлы установки недоступны (код для Web)
 	Pool              *pgxpool.Pool
 	Auth              access.Authorizer
 	Accounts          *accessmod.Service // №159: учётки входа сотрудников (администратор в «Оргструктуре»); nil — недоступно

@@ -100,6 +100,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 		for route, d := range registry[0].installHandlers() { // C58.05
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
+		for route, d := range registry[0].remoteInstallHandlers() { // 16.12: установка агента/collector центром
+			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
+		}
 		for route, d := range registry[0].warehouseHandlers() {
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}

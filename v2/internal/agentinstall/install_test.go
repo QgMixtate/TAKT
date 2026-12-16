@@ -239,3 +239,60 @@ func TestTickReports(t *testing.T) {
 		t.Fatalf("report %s", reported)
 	}
 }
+
+// Решение 16.12: центр ставит collector сам — CENTER_URL в register.env, каталог и служба collector; Windows —
+// MSI collector с CENTER_URL и проверка службы SurveyscanCollector. Неизвестный компонент — invalid_job.
+func TestDirectCollectorInstall(t *testing.T) {
+	deb, msi := []byte("collector-deb"), []byte("collector-msi")
+	sh := &fakeShell{stdins: map[string][]byte{}}
+	sh.answer = func(cmd string) (string, error) {
+		switch {
+		case cmd == "uname -m":
+			return "x86_64\n", nil
+		case strings.HasPrefix(cmd, "if command -v dpkg"):
+			return "deb\n", nil
+		case cmd == "systemctl is-active surveyscan-collector":
+			return "active\n", nil
+		}
+		return "", nil
+	}
+	pd, pm := pkg("linux", "deb", deb), pkg("windows", "msi", msi)
+	ps := &fakePS{}
+	ps.answer = func(s string) (string, error) {
+		switch {
+		case strings.Contains(s, "Is64BitOperatingSystem"):
+			return "True", nil
+		case strings.Contains(s, "Get-FileHash"):
+			return pm.SHA256, nil
+		case strings.Contains(s, "msiexec"):
+			return "0", nil
+		case strings.Contains(s, "Get-Service -Name SurveyscanCollector"):
+			return "Running", nil
+		}
+		return "", nil
+	}
+	m := manager(map[string][]byte{pd.Name: deb, pm.Name: msi}, sh, ps)
+	d := Direct{Job: Job{ID: "11111111-1111-4111-8111-111111111111", IP: "10.0.0.9", Kind: "ssh", Port: 22, Username: "root", Code: code},
+		Component: "collector", RegisterURL: "https://center.example", Fingerprint: strings.Repeat("f", 64), Secret: Secret{Password: "x"}, Packages: []Package{pd, pm}}
+	if r := m.RunDirect(context.Background(), d); !r.OK || r.Step != "verified" {
+		t.Fatalf("linux %+v", r)
+	}
+	env := string(sh.stdins["umask 077 && cat > '/tmp/surveyscan-collector-"+d.Job.ID+".env'"])
+	if !strings.Contains(env, "CENTER_URL=https://center.example\n") || !strings.Contains(env, "REG_CODE="+code) {
+		t.Fatalf("env %q %v", env, sh.cmds)
+	}
+	if all := strings.Join(sh.cmds, "\n"); !strings.Contains(all, "/etc/surveyscan-collector/register.env") || strings.Contains(all, "surveyscan-agent") {
+		t.Fatal(all)
+	}
+	d.Job.Kind, d.Job.Port = "winrm", 5986
+	if r := m.RunDirect(context.Background(), d); !r.OK {
+		t.Fatalf("windows %+v", r)
+	}
+	if all := strings.Join(ps.scripts, "\n"); !strings.Contains(all, "'CENTER_URL=https://center.example'") || !strings.Contains(all, "surveyscan-collector-") {
+		t.Fatal(all)
+	}
+	d.Component = "portable"
+	if r := m.RunDirect(context.Background(), d); r.OK || r.Problem != "invalid_job" {
+		t.Fatalf("unknown component %+v", r)
+	}
+}

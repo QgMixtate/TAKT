@@ -139,11 +139,54 @@ func (m *Manager) Run(ctx context.Context, c claim) Report {
 		r.Problem = "collector_address_unknown"
 		return r
 	}
+	return m.install(ctx, j, c, agentSpec, collectorURL, r)
+}
+
+// spec — что ставится: пакет, каталог настроек, ключ адреса регистрации, служба Linux и Windows.
+type spec struct{ name, urlKey, winService string }
+
+var (
+	agentSpec     = spec{"surveyscan-agent", "COLLECTOR_URL", "SurveyscanAgent"}
+	collectorSpec = spec{"surveyscan-collector", "CENTER_URL", "SurveyscanCollector"}
+)
+
+// Direct — установка, которую выполняет центр («Источники → Установить удалённо», решение 16.12): агент (регистрация
+// через collector площадки) или collector (регистрация в центре); учётка — введённая один раз, только в памяти.
+type Direct struct {
+	Job         Job
+	Component   string // agent | collector
+	RegisterURL string // агент — адрес collector, collector — адрес центра
+	Fingerprint string
+	Secret      Secret
+	Packages    []Package // пакеты этого компонента
+}
+
+// RunDirect — установка центром; итог для журнала.
+func (m *Manager) RunDirect(ctx context.Context, d Direct) Report {
+	j := d.Job
+	r := Report{Step: "prepare"}
+	ip, e := netip.ParseAddr(j.IP)
+	sp := agentSpec
+	if d.Component == "collector" {
+		sp = collectorSpec
+	} else if d.Component != "agent" {
+		r.Problem = "invalid_job"
+		return r
+	}
+	if e != nil || !ip.Is4() || j.Code == "" || d.Fingerprint == "" || j.Port < 1 || j.Port > 65535 {
+		r.Problem = "invalid_job"
+		return r
+	}
+	return m.install(ctx, j, claim{Job: &j, Secret: d.Secret, Fingerprint: d.Fingerprint, Packages: d.Packages}, sp, d.RegisterURL, r)
+}
+
+func (m *Manager) install(ctx context.Context, j Job, c claim, sp spec, registerURL string, r Report) Report {
+	var e error
 	switch j.Kind {
 	case "ssh":
-		e = m.linux(ctx, j, c, collectorURL, &r)
+		e = m.linux(ctx, j, c, sp, registerURL, &r)
 	case "winrm":
-		e = m.windows(ctx, j, c, collectorURL, &r)
+		e = m.windows(ctx, j, c, sp, registerURL, &r)
 	default:
 		r.Problem = "invalid_job"
 		return r
@@ -210,7 +253,7 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 
 func clean(s string) bool { return s != "" && !strings.ContainsAny(s, "\x00\r\n'\"`$\\;&|<>") }
 
-func (m *Manager) linux(ctx context.Context, j Job, c claim, collectorURL string, r *Report) error {
+func (m *Manager) linux(ctx context.Context, j Job, c claim, sp spec, collectorURL string, r *Report) error {
 	addr := net.JoinHostPort(j.IP, strconv.Itoa(j.Port))
 	key := ""
 	if j.HostKey != nil {
@@ -249,9 +292,9 @@ func (m *Manager) linux(ctx context.Context, j Job, c claim, collectorURL string
 	if !clean(collectorURL) || !clean(c.Fingerprint) || !clean(j.Code) || !clean(j.ID) {
 		return fail{"prepare", "invalid_job"}
 	}
-	base := "/tmp/surveyscan-agent-" + j.ID
+	base := "/tmp/" + sp.name + "-" + j.ID
 	pkgPath, envPath := base+"."+format, base+".env"
-	env := "COLLECTOR_URL=" + collectorURL + "\nCENTER_FINGERPRINT=" + c.Fingerprint + "\nREG_CODE=" + j.Code + "\n"
+	env := sp.urlKey + "=" + collectorURL + "\nCENTER_FINGERPRINT=" + c.Fingerprint + "\nREG_CODE=" + j.Code + "\n"
 	if _, e = sh.Run(ctx, "umask 077 && cat > "+shellQuote(pkgPath), body); e != nil {
 		return fail{"upload", "upload_failed"}
 	}
@@ -259,7 +302,7 @@ func (m *Manager) linux(ctx context.Context, j Job, c claim, collectorURL string
 		_, _ = sh.Run(ctx, "rm -f "+shellQuote(pkgPath), nil)
 		return fail{"upload", "upload_failed"}
 	}
-	install := "set -e; install -d -m 0700 /etc/surveyscan-agent; install -m 0600 " + shellQuote(envPath) + " /etc/surveyscan-agent/register.env; rm -f " + shellQuote(envPath) + "; "
+	install := "set -e; install -d -m 0700 /etc/" + sp.name + "; install -m 0600 " + shellQuote(envPath) + " /etc/" + sp.name + "/register.env; rm -f " + shellQuote(envPath) + "; "
 	if format == "deb" {
 		install += "DEBIAN_FRONTEND=noninteractive dpkg -i " + shellQuote(pkgPath)
 	} else {
@@ -273,7 +316,7 @@ func (m *Manager) linux(ctx context.Context, j Job, c claim, collectorURL string
 	}
 	r.Step = "installed"
 	return m.waitFor(ctx, func() bool {
-		out, e := sh.Run(ctx, "systemctl is-active surveyscan-agent", nil)
+		out, e := sh.Run(ctx, "systemctl is-active "+sp.name, nil)
 		return e == nil && strings.TrimSpace(out) == "active"
 	})
 }
@@ -325,7 +368,7 @@ func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + 
 
 const chunk = 48 << 10
 
-func (m *Manager) windows(ctx context.Context, j Job, c claim, collectorURL string, r *Report) error {
+func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collectorURL string, r *Report) error {
 	if j.Port != 5986 {
 		return fail{"connect", "winrm_https_required"}
 	}
@@ -360,7 +403,7 @@ func (m *Manager) windows(ctx context.Context, j Job, c claim, collectorURL stri
 	if !clean(collectorURL) || !clean(c.Fingerprint) || !clean(j.Code) || !clean(j.ID) {
 		return fail{"prepare", "invalid_job"}
 	}
-	path := "$p=Join-Path $env:TEMP " + psQuote("surveyscan-agent-"+j.ID+".msi") + ";"
+	path := "$p=Join-Path $env:TEMP " + psQuote(sp.name+"-"+j.ID+".msi") + ";"
 	for off := 0; off < len(body); off += chunk {
 		end := min(off+chunk, len(body))
 		b64 := base64.StdEncoding.EncodeToString(body[off:end])
@@ -379,14 +422,14 @@ func (m *Manager) windows(ctx context.Context, j Job, c claim, collectorURL stri
 		_, _ = ps.RunPowerShell(ctx, path+"Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue", 1024)
 		return fail{"upload", "upload_corrupted"}
 	}
-	args := "@('/i',$p,'/qn'," + psQuote("COLLECTOR_URL="+collectorURL) + "," + psQuote("CENTER_FINGERPRINT="+c.Fingerprint) + "," + psQuote("REG_CODE="+j.Code) + ")"
+	args := "@('/i',$p,'/qn'," + psQuote(sp.urlKey+"="+collectorURL) + "," + psQuote("CENTER_FINGERPRINT="+c.Fingerprint) + "," + psQuote("REG_CODE="+j.Code) + ")"
 	out, e = ps.RunPowerShell(ctx, path+"$r=(Start-Process -FilePath msiexec.exe -ArgumentList "+args+" -Wait -PassThru).ExitCode;Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue;$r", 1024)
 	if code := strings.TrimSpace(out); e != nil || code != "0" && code != "3010" {
 		return fail{"install", "install_failed"}
 	}
 	r.Step = "installed"
 	return m.waitFor(ctx, func() bool {
-		out, e := ps.RunPowerShell(ctx, "(Get-Service -Name SurveyscanAgent -ErrorAction SilentlyContinue).Status", 1024)
+		out, e := ps.RunPowerShell(ctx, "(Get-Service -Name "+sp.winService+" -ErrorAction SilentlyContinue).Status", 1024)
 		return e == nil && strings.TrimSpace(out) == "Running"
 	})
 }

@@ -1,0 +1,238 @@
+//go:build integration
+
+package app_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/QgMixtate/surveyscan/v2/internal/agentinstall"
+	"github.com/QgMixtate/surveyscan/v2/internal/app"
+	"github.com/QgMixtate/surveyscan/v2/internal/installers"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/health"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/sshlinux"
+)
+
+type remoteShell struct {
+	mu     *sync.Mutex
+	stdins *[]string
+}
+
+func (s remoteShell) Run(_ context.Context, cmd string, stdin []byte) (string, error) {
+	s.mu.Lock()
+	*s.stdins = append(*s.stdins, string(stdin))
+	s.mu.Unlock()
+	switch {
+	case cmd == "uname -m":
+		return "x86_64\n", nil
+	case strings.HasPrefix(cmd, "if command -v dpkg"):
+		return "deb\n", nil
+	case strings.HasPrefix(cmd, "systemctl is-active "):
+		return "active\n", nil
+	}
+	return "", nil
+}
+func (remoteShell) Close() {}
+
+// Решение 16.12: «Источники → Установить удалённо» — центр сам ставит collector (новая площадка без collector) или
+// агент (через collector площадки) по SSH/WinRM; учётка только в запросе (в БД и аудите её нет), одноразовый код
+// нужного вида; одна установка на адрес; неверная учётка — failed/auth_failed и код отозван; права и проверки ввода.
+func TestRemoteInstallAgentAndCollector(t *testing.T) {
+	f := registrySetup(t)
+	machine, _ := machineService(t, f)
+	f.registry.Machine = &app.MachineAPI{Sources: machine, Fingerprint: strings.Repeat("ab", 32)}
+	ctx := f.ctx
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "installers"), 0o755)
+	idx, _ := json.Marshal(map[string]any{"format": "surveyscan-installers-v1", "files": []map[string]string{
+		{"name": "surveyscan-collector_1.0.0_amd64.deb", "component": "collector", "os": "linux", "arch": "amd64", "format": "deb"},
+		{"name": "surveyscan-agent_1.0.0_amd64.deb", "component": "agent", "os": "linux", "arch": "amd64", "format": "deb"}}})
+	files := map[string][]byte{"surveyscan-collector_1.0.0_amd64.deb": []byte("collector-deb"), "surveyscan-agent_1.0.0_amd64.deb": []byte("agent-deb"), "index.json": idx}
+	entries := map[string]any{}
+	for n, b := range files {
+		os.WriteFile(filepath.Join(dir, "installers", n), b, 0o644)
+		s := sha256.Sum256(b)
+		entries["installers/"+n] = map[string]any{"sha256": hex.EncodeToString(s[:]), "bytes": len(b), "mode": 420}
+	}
+	raw, _ := json.Marshal(map[string]any{"format": "surveyscan-release-v1", "version": "1.0.0", "files": entries})
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	os.WriteFile(filepath.Join(dir, "release-manifest.json"), raw, 0o644)
+	os.WriteFile(filepath.Join(dir, "release-manifest.sig"), ed25519.Sign(priv, raw), 0o644)
+	der, _ := x509.MarshalPKIXPublicKey(pub)
+	catalog, err := installers.Load(dir, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.registry.Installers = catalog
+
+	var mu sync.Mutex
+	stdins := []string{}
+	hold := make(chan struct{})
+	f.registry.RemoteInstaller = &agentinstall.Manager{
+		DialSSH: func(_ context.Context, addr, user, _ string, s agentinstall.Secret) (agentinstall.Shell, error) {
+			if user == "bad" {
+				return nil, sshlinux.ErrAuth
+			}
+			if strings.HasPrefix(addr, "10.170.108.29:") {
+				<-hold
+			}
+			return remoteShell{&mu, &stdins}, nil
+		},
+		FetchKey: func(context.Context, string) (string, error) { return "SHA256:" + strings.Repeat("Q", 43), nil },
+		Wait:     time.Second, Poll: 10 * time.Millisecond}
+
+	src, gen, collectorID := identifier.New(), identifier.New(), identifier.New()
+	if _, e := f.pool.Exec(ctx, "INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'collector',$3,'active',$4)", tenant, src, siteID, gen); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := f.pool.Exec(ctx, "INSERT INTO sources.collectors(tenant_id,collector_id,source_id) VALUES($1,$2,$3)", tenant, collectorID, src); e != nil {
+		t.Fatal(e)
+	}
+	for _, u := range []struct{ name, role string }{{"opri", "operator"}, {"viewri", "viewer"}} {
+		if err := f.users.Provision(ctx, false, tenant, "", u.name, password, u.role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	auth, _ := access.NewHTTP(f.users, "https://ui.example", false)
+	handler, _ := app.NewHTTP(auth, health.Handler(func(context.Context) error { return nil }), f.registry)
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	as := func(user string) func(method, path, body string, want int) []byte {
+		br := newBrowser(t, server)
+		session := br.login(t, user)
+		return func(method, path, body string, want int) []byte {
+			t.Helper()
+			code, raw, _ := br.request(t, method, path, body, session.CSRFToken, "https://ui.example", nil)
+			if code != want {
+				t.Fatalf("%s %s %s: want %d, got %d %s", method, path, user, want, code, raw)
+			}
+			return raw
+		}
+	}
+	admin, op, view := as("admin"), as("opri"), as("viewri")
+	const pw = "Remote-Secret-Pw-17"
+	body := func(component, address, user, extra string) string {
+		return `{"component":"` + component + `","site_id":"` + siteID + `","address":"` + address + `","method":"ssh","username":"` + user + `","password":"` + pw + `","register_url":"https://center.example/"` + extra + `}`
+	}
+	list := func() map[string]sources.RemoteInstall {
+		var l struct {
+			Items []sources.RemoteInstall `json:"items"`
+		}
+		_ = json.Unmarshal(view("GET", "/api/v1/sources/remote-installs", "", 200), &l)
+		out := map[string]sources.RemoteInstall{}
+		for _, x := range l.Items {
+			out[x.ID] = x
+		}
+		return out
+	}
+	wait := func(id string) sources.RemoteInstall {
+		t.Helper()
+		for i := 0; i < 300; i++ {
+			if x := list()[id]; x.State != "running" && x.State != "" {
+				return x
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("install did not finish", id)
+		return sources.RemoteInstall{}
+	}
+	started := func(raw []byte) string {
+		var r struct {
+			ID    string `json:"install_id"`
+			State string `json:"state"`
+		}
+		if json.Unmarshal(raw, &r) != nil || r.State != "running" || !identifier.Valid(r.ID) {
+			t.Fatalf("start %s", raw)
+		}
+		return r.ID
+	}
+
+	op("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.20", "admin", ""), 403)
+	// collector на новую площадку: код вида collector, 1 установка; CENTER_URL — адрес центра
+	id := started(admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.20", "admin", ""), 202))
+	x := wait(id)
+	if x.State != "done" || x.Step == nil || *x.Step != "verified" || x.Component != "collector" || x.RegisterURL != "https://center.example" || x.Username != "admin" || x.SiteName == "" {
+		t.Fatalf("collector %+v", x)
+	}
+	var kind string
+	var uses int
+	var coll *string
+	if e := f.pool.QueryRow(ctx, "SELECT c.source_kind,c.max_uses,c.collector_id::text FROM sources.registration_codes c JOIN sources.remote_installs i USING(tenant_id,code_id) WHERE i.install_id=$1", id).Scan(&kind, &uses, &coll); e != nil || kind != "collector" || uses != 1 || coll != nil {
+		t.Fatal("collector code", kind, uses, coll, e)
+	}
+	mu.Lock()
+	envs := strings.Join(stdins, "\n")
+	mu.Unlock()
+	if !strings.Contains(envs, "CENTER_URL=https://center.example\n") || !strings.Contains(envs, pw+"\n") {
+		t.Fatal("collector env / sudo password not passed")
+	}
+
+	// агент — только через активный collector площадки
+	admin("POST", "/api/v1/sources/remote-installs", body("agent", "10.170.108.21", "root", ""), 422)
+	admin("POST", "/api/v1/sources/remote-installs", body("agent", "10.170.108.21", "root", `,"collector_source_id":"`+identifier.New()+`"`), 422)
+	id2 := started(admin("POST", "/api/v1/sources/remote-installs", body("agent", "10.170.108.21", "root", `,"collector_source_id":"`+src+`"`), 202))
+	if x = wait(id2); x.State != "done" || x.Component != "agent" || x.CollectorSource == nil || *x.CollectorSource != src {
+		t.Fatalf("agent %+v", x)
+	}
+	if e := f.pool.QueryRow(ctx, "SELECT c.source_kind,c.max_uses,c.collector_id::text FROM sources.registration_codes c JOIN sources.remote_installs i USING(tenant_id,code_id) WHERE i.install_id=$1", id2).Scan(&kind, &uses, &coll); e != nil || kind != "agent" || coll == nil || *coll != collectorID {
+		t.Fatal("agent code", kind, coll, e)
+	}
+
+	// неверная учётка: failed на подключении, код отозван
+	id3 := started(admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.22", "bad", ""), 202))
+	if x = wait(id3); x.State != "failed" || *x.Step != "connect" || x.Problem == nil || *x.Problem != "auth_failed" {
+		t.Fatalf("auth %+v", x)
+	}
+	var revoked bool
+	if e := f.pool.QueryRow(ctx, "SELECT c.revoked_at IS NOT NULL FROM sources.registration_codes c JOIN sources.remote_installs i USING(tenant_id,code_id) WHERE i.install_id=$1", id3).Scan(&revoked); e != nil || !revoked {
+		t.Fatal("code not revoked", e)
+	}
+
+	// одна установка на адрес, пока идёт
+	id4 := started(admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.29", "root", ""), 202))
+	admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.29", "root", ""), 409)
+	close(hold)
+	if x = wait(id4); x.State != "done" {
+		t.Fatalf("held %+v", x)
+	}
+
+	// ввод: адрес, https центра, WinRM только с паролем и 5986, без учётки
+	admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108", "root", ""), 422)
+	admin("POST", "/api/v1/sources/remote-installs", strings.Replace(body("collector", "10.170.108.23", "root", ""), "https://center.example/", "http://center.example", 1), 422)
+	admin("POST", "/api/v1/sources/remote-installs", strings.Replace(body("collector", "10.170.108.23", "root", ""), `"method":"ssh"`, `"method":"winrm","port":5985`, 1), 422)
+	id5 := started(admin("POST", "/api/v1/sources/remote-installs", strings.Replace(body("collector", "10.170.108.23", "root", ""), `"password":"`+pw+`"`, `"private_key":"k"`, 1), 202))
+	if x = wait(id5); x.State != "done" {
+		t.Fatalf("ssh key %+v", x)
+	}
+	admin("POST", "/api/v1/sources/remote-installs", strings.Replace(strings.Replace(body("collector", "10.170.108.24", "root", ""), `"password":"`+pw+`"`, `"private_key":"k"`, 1), `"method":"ssh"`, `"method":"winrm"`, 1), 422)
+	admin("POST", "/api/v1/sources/remote-installs", strings.Replace(body("collector", "10.170.108.24", "root", ""), `"password":"`+pw+`",`, ``, 1), 422)
+	admin("POST", "/api/v1/sources/remote-installs", body("portable", "10.170.108.24", "root", ""), 409) // пакетов компонента нет
+
+	// учётки нет ни в БД, ни в аудите; действия — в аудите
+	var leaked int
+	if e := f.pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM sources.remote_installs r WHERE row_to_json(r)::text LIKE '%'||$1||'%')+(SELECT count(*) FROM audit.audit_events a WHERE row_to_json(a)::text LIKE '%'||$1||'%')", pw).Scan(&leaked); e != nil || leaked != 0 {
+		t.Fatal("secret stored", leaked, e)
+	}
+	var actions int
+	if e := f.pool.QueryRow(ctx, "SELECT count(DISTINCT action) FROM audit.audit_events WHERE action IN ('source.remote_install_requested','source.remote_installed','source.remote_install_failed')").Scan(&actions); e != nil || actions != 3 {
+		t.Fatal("audit", actions, e)
+	}
+	f.registry.Installers = nil
+	admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.25", "root", ""), 409)
+}

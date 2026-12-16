@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {api,ApiError,errorMessage,type InstallerFile,type InstallerList,type PortableScope,type RegistrationCode,type Source} from './api';
+import {api,ApiError,errorMessage,type InstallerFile,type InstallerList,type PortableScope,type RegistrationCode,type RemoteInstall,type Source} from './api';
 
 // C52.01: установка на площадке — код регистрации (показывается один раз) и отпечаток центра; готовые команды для
 // collector (Linux/Windows) и агента (Linux/Windows, MSI для GPO). Файлы установки — из подписанного выпуска центра (C52.04).
@@ -30,6 +30,7 @@ export function InstallPanel({csrf,sources,onExpired,embedded}:{csrf:string;sour
   {open?<div className="portable-body">
    {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
    <DownloadsPanel onExpired={onExpired}/>
+   <RemoteInstallPanel csrf={csrf} sources={sources} sites={sites} onExpired={onExpired}/>
    <p className="panel-note">Отпечаток центра (проверяется при установке): <span className="mono">{fp||'—'}</span></p>
    <div className="wh-form" aria-label="Новый код регистрации">
     <label>Вид установки<select aria-label="Вид установки" value={kind} onChange={e=>setKind(e.target.value as 'collector'|'agent')}><option value="collector">коллектор площадки</option><option value="agent">агент на ПК/сервер</option></select></label>
@@ -93,5 +94,57 @@ export function DownloadsPanel({onExpired}:{onExpired:()=>void}){
    <td className="mono" title={f.sha256}>{f.sha256.slice(0,12)}…{f.sha256.slice(-6)}</td>
    <td><button className="button small" onClick={()=>void download(f)}>Скачать</button>{state[f.name]?<div className={state[f.name].includes('совпал')?'state-ok':'muted'} role="status">{state[f.name]}</div>:null}</td></tr>)}</tbody></table></div>:null}
   {list?.available?<p className="muted">Файлы раздаёт центр из подписанного выпуска (не из интернета); перед отдачей SHA-256 сверяется с manifest выпуска. Windows-файлы без подписи Authenticode: при ручном запуске SmartScreen может предупредить — сверьте SHA-256.</p>:null}
+ </div>;
+}
+
+// Решение 16.12: «Установить удалённо» — центр сам ставит агент или коллектор по SSH (Linux) или WinRM HTTPS 5986
+// (Windows). Учётка sudo/admin вводится один раз, уходит только в этот запрос и в центре не сохраняется; код регистрации
+// — одноразовый. Центр должен видеть узел по сети (порт 22 или 5986).
+const stepName:Record<string,string>={queued:'в очереди',prepare:'подготовка',connect:'подключение',check:'проверка узла',download:'пакет',upload:'копирование',install:'установка',installed:'установлен, ждём службу',verify:'запуск службы',verified:'служба работает'};
+const problemName:Record<string,string>={auth_failed:'учётка отклонена — проверьте логин и пароль/ключ',host_unreachable:'узел недоступен с центра (адрес, порт, брандмауэр)',host_key_changed:'ключ SSH узла сменился',winrm_https_required:'нужен WinRM HTTPS на порту 5986',unsupported_platform:'нужна 64-битная ОС',no_package_manager:'на узле нет dpkg или rpm',package_unavailable:'пакет выпуска недоступен или повреждён',package_not_in_release:'в выпуске нет пакета для этой ОС',upload_failed:'не удалось скопировать пакет',upload_corrupted:'пакет повредился при копировании',install_failed:'установка не удалась (sudo без пароля? права администратора?)',service_not_started:'служба не запустилась за 2 мин — журнал узла',timeout:'превышено время установки',invalid_job:'неверные данные установки',center_interrupted:'центр перезапускался во время установки',failed:'ошибка установки'};
+const riState:Record<RemoteInstall['state'],[string,string]>={running:['идёт','state-pending'],done:['установлен','state-ok'],failed:['ошибка','state-unavailable']};
+
+export function RemoteInstallPanel({csrf,sources,sites,onExpired}:{csrf:string;sources:Source[];sites:PortableScope[];onExpired:()=>void}){
+ const [items,setItems]=useState<RemoteInstall[]>([]),[error,setError]=useState<unknown>(null),[busy,setBusy]=useState(false),[n,setN]=useState(0),[note,setNote]=useState('');
+ const [component,setComponent]=useState<'collector'|'agent'>('collector'),[site,setSite]=useState(''),[collector,setCollector]=useState(''),[address,setAddress]=useState(''),[method,setMethod]=useState<'ssh'|'winrm'>('ssh'),[port,setPort]=useState(22);
+ const [username,setUsername]=useState(''),[auth,setAuth]=useState<'password'|'key'>('password'),[password,setPassword]=useState(''),[key,setKey]=useState(''),[passphrase,setPassphrase]=useState(''),[centerURL,setCenterURL]=useState(location.origin),[collectorURL,setCollectorURL]=useState('https://collector:8443');
+ const fail=(e:unknown)=>{setError(e);if(e instanceof ApiError&&e.status===401)onExpired()};
+ const running=items.some(x=>x.state==='running');
+ useEffect(()=>{api.remoteInstalls().then(p=>setItems(p.items)).catch(fail)},[n]);
+ useEffect(()=>{if(!running)return;const t=setTimeout(()=>setN(x=>x+1),3000);return()=>clearTimeout(t)},[running,items]);
+ useEffect(()=>{if(!site&&sites[0])setSite(sites[0].site_id)},[sites.length]);
+ const collectors=sources.filter(s=>s.source_kind==='collector'&&s.state==='active'&&s.site_id===site);
+ useEffect(()=>{setCollector(collectors[0]?.source_id??'')},[site,sources.length]);
+ useEffect(()=>{setPort(method==='ssh'?22:5986);if(method==='winrm')setAuth('password')},[method]);
+ const ok=!!site&&/^\d{1,3}(\.\d{1,3}){3}$/.test(address.trim())&&!!username.trim()&&(auth==='password'?!!password:!!key.trim())&&(component==='collector'||!!collector);
+ async function start(){setBusy(true);setError(null);setNote('');
+  try{const r=await api.startRemoteInstall(csrf,{component,site_id:site,collector_source_id:component==='agent'?collector:undefined,address:address.trim(),method,port,username:username.trim(),
+   ...(auth==='password'?{password}:{private_key:key,passphrase:passphrase||undefined}),register_url:component==='collector'?centerURL.trim():collectorURL.trim()});
+   setNote('Установка '+address.trim()+' запущена ('+r.install_id.slice(0,8)+'). Учётка в центре не сохранена.');setPassword('');setKey('');setPassphrase('');setN(x=>x+1)}
+  catch(e){fail(e)}finally{setBusy(false)}}
+ return <div className="remote-install" aria-label="Установить удалённо">
+  <h3>Установить удалённо</h3>
+  <p className="panel-note">Центр сам подключится к узлу (Linux — SSH, Windows — WinRM HTTPS 5986), скопирует пакет из выпуска и зарегистрирует его одноразовым кодом. Учётка с правами sudo/администратора нужна один раз и не сохраняется. Центр должен видеть узел по сети.</p>
+  {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
+  <div className="wh-form">
+   <label>Что ставить<select aria-label="Что ставить" value={component} onChange={e=>setComponent(e.target.value as 'collector'|'agent')}><option value="collector">коллектор площадки</option><option value="agent">агент на ПК/сервер</option></select></label>
+   <label>Площадка<select aria-label="Площадка удалённой установки" value={site} onChange={e=>setSite(e.target.value)}>{[...new Map(sites.map(s=>[s.site_id,s])).values()].map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select></label>
+   {component==='agent'?<><label>Через коллектор<select aria-label="Коллектор для агента" value={collector} onChange={e=>setCollector(e.target.value)}>{collectors.length?collectors.map(c=><option key={c.source_id} value={c.source_id}>{c.source_id.slice(0,8)}</option>):<option value="">нет активного коллектора</option>}</select></label>
+    <label>Адрес коллектора<input aria-label="Адрес коллектора для агента" className="mono" value={collectorURL} onChange={e=>setCollectorURL(e.target.value)}/></label></>
+    :<label>Адрес центра<input aria-label="Адрес центра для коллектора" className="mono" value={centerURL} onChange={e=>setCenterURL(e.target.value)}/></label>}
+   <label>Адрес узла (IPv4)<input aria-label="Адрес узла" className="mono" value={address} onChange={e=>setAddress(e.target.value)} placeholder="10.0.0.15"/></label>
+   <label>Способ<select aria-label="Способ подключения" value={method} onChange={e=>setMethod(e.target.value as 'ssh'|'winrm')}><option value="ssh">Linux — SSH</option><option value="winrm">Windows — WinRM HTTPS</option></select></label>
+   <label>Порт<input aria-label="Порт подключения" type="number" min={1} max={65535} value={port} disabled={method==='winrm'} onChange={e=>setPort(Number(e.target.value))}/></label>
+   <label>Пользователь<input aria-label="Пользователь для установки" value={username} autoComplete="off" onChange={e=>setUsername(e.target.value)} placeholder={method==='ssh'?'root или с sudo':'DOMAIN\\admin'}/></label>
+   {method==='ssh'?<label>Вход<select aria-label="Вид входа" value={auth} onChange={e=>setAuth(e.target.value as 'password'|'key')}><option value="password">пароль</option><option value="key">ключ SSH</option></select></label>:null}
+   {auth==='password'?<label>Пароль<input aria-label="Пароль для установки" type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+    :<><label className="wide">Закрытый ключ<textarea aria-label="Закрытый ключ SSH" className="mono" rows={3} value={key} onChange={e=>setKey(e.target.value)}/></label><label>Пароль ключа<input aria-label="Пароль ключа" type="password" autoComplete="new-password" value={passphrase} onChange={e=>setPassphrase(e.target.value)}/></label></>}
+   <div className="wh-submit"><button className="button primary-sm" disabled={busy||!ok} onClick={()=>void start()}>Установить</button></div>
+  </div>
+  {note?<div className="map-notice ok" role="status">{note}</div>:null}
+  {items.length?<div className="table-scroll"><table aria-label="Удалённые установки"><thead><tr><th>Запущена</th><th>Что</th><th>Узел</th><th>Площадка</th><th>Пользователь</th><th>Состояние</th><th>Шаг / причина</th></tr></thead><tbody>{items.map(x=><tr key={x.install_id}>
+   <td className="time">{time(x.requested_at)}</td><td>{x.component==='collector'?'коллектор':'агент'}</td><td className="mono">{x.address} <span className="muted">{x.kind==='ssh'?'SSH':'WinRM'}</span></td><td>{x.site_name||x.site_id.slice(0,8)}</td><td>{x.username}</td>
+   <td><span className={'badge '+riState[x.state][1]}><i/>{riState[x.state][0]}</span></td>
+   <td>{x.problem?(problemName[x.problem]??x.problem):(stepName[x.step??'']??x.step??'—')}{x.source_id?<span className="muted"> · источник {x.source_id.slice(0,8)}</span>:null}</td></tr>)}</tbody></table></div>:null}
  </div>;
 }

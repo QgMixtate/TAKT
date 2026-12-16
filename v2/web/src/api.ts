@@ -451,6 +451,8 @@ export const api={
  setL2Link:(csrf:string,body:{asset_uid?:string;ip?:string;target_id:string;port:string})=>call<L2Link>('/api/v1/topology/l2-links','L2Link',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  deleteL2Link:(csrf:string,id:string)=>call<void>('/api/v1/topology/l2-links/'+encodeURIComponent(id),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}),
  saveNetworkMap:(csrf:string,revision:string,document:MapDocument)=>call<NetworkMap>('/api/v1/topology/map','NetworkMap',{method:'PUT',body:JSON.stringify({revision,document}),headers:{'X-CSRF-Token':csrf}}),
+ remoteInstalls:()=>call<{items:RemoteInstall[]}>('/api/v1/sources/remote-installs','RemoteInstallPage'), // 16.12: ставит центр
+ startRemoteInstall:(csrf:string,b:RemoteInstallInput)=>call<{install_id:string;state:'running'}>('/api/v1/sources/remote-installs',undefined,{method:'POST',body:JSON.stringify(b),headers:{'X-CSRF-Token':csrf}}),
  removeSource:(csrf:string,id:string)=>call<{source_id:string;source_kind:string;targets_deleted:number}>('/api/v1/sources/'+encodeURIComponent(id),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}), // 16.12
  revokeSource:(csrf:string,id:string,reason:string)=>call<Source>('/api/v1/sources/'+encodeURIComponent(id)+'/revocations','Source',{method:'POST',body:JSON.stringify({reason_code:reason}),headers:{'X-CSRF-Token':csrf}}), // №131
  sources:(cursor:string|null=null)=>call<SourcePage>('/api/v1/sources?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),'SourcePage')
@@ -491,6 +493,8 @@ export type CertAddress={ip:string;port:number;ptr_name:string|null;asset_uid:st
 export type Certificate=CertAddress&{sha256:string;subject:string;names:string[];issuer:string;self_signed:boolean;not_before:string;not_after:string;key:string;sig_hash:string;first_seen:string;collector_name:string;addresses:number};
 export type CertCounters={all:number;expired:number;expiring:number;self_signed:number;no_system:number};
 export type CertQuery={view?:string;q?:string;until?:string;site?:string;issuer?:string;port?:number;sort?:string;order?:'asc'|'desc';offset?:number;limit?:number};
+export type RemoteInstall={install_id:string;component:'agent'|'collector';site_id:string;site_name:string;collector_source_id:string|null;address:string;kind:'ssh'|'winrm';port:number;username:string;register_url:string;state:'running'|'done'|'failed';step:string|null;problem:string|null;source_id:string|null;requested_by:string;requested_at:string;finished_at:string|null};
+export type RemoteInstallInput={component:'agent'|'collector';site_id:string;collector_source_id?:string;address:string;method:'ssh'|'winrm';port?:number;username:string;password?:string;private_key?:string;passphrase?:string;register_url:string};
 export type Install={install_id:string;collector_id:string;network_id:string;network_name:string;site_id:string;site_name:string;ip:string;kind:'ssh'|'winrm';port:number;credential_id:string;credential_name:string;state:'queued'|'running'|'done'|'failed'|'cancelled';step:string|null;problem:string|null;agent_source_id:string|null;requested_by:string;requested_at:string;finished_at:string|null};
 const qs=(o:Record<string,string|number|undefined|null>)=>{const q=new URLSearchParams();for(const [k,v] of Object.entries(o))if(v!==undefined&&v!==null&&v!=='')q.set(k,String(v));const s=q.toString();return s?'?'+s:''};
 const send=(csrf:string,method:string,body:unknown):RequestInit=>({method,body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}});

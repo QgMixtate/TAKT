@@ -420,6 +420,7 @@ td>small,td small{display:block;font-size:9px;color:var(--muted)}
 .request-block{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:8px 0;display:grid;gap:6px}
 .request-block p{margin:0}
 .install-panel{margin-top:18px}
+.remote-install{margin:14px 0 18px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.remote-install h3{margin:0 0 6px;font-size:16px}.remote-install textarea{width:100%;font-size:12px}
 input::placeholder,textarea::placeholder{color:var(--muted);font-style:italic}
 .inline-form{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .inline-form input{padding:2px 6px}
