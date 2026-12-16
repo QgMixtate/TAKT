@@ -305,19 +305,20 @@ ORDER BY CASE h.color WHEN 'red' THEN 0 ELSE 1 END,b.asset_uid LIMIT 5000`, tena
 }
 
 // rsmChanges — изменения за days дней: история cmdb (система, среды, компоненты, привязки и правила компонентов) и
-// история активов системы (без проекций описи); новые сверху, до 50; total — всего за период.
+// история активов системы (без проекций описи) — только хостов с действующей привязкой и только за время привязки
+// (№184: события хоста вне системы не показываются); новые сверху, до 50; total — всего за период.
 func (r *Registry) rsmChanges(ctx context.Context, tx pgx.Tx, tenant, system string, envIDs, compIDs []string, days int) ([]RSMChange, int, error) {
 	out := []RSMChange{}
 	ids := append(append([]string{system}, envIDs...), compIDs...)
 	const q = `WITH binds AS (SELECT binding_id,asset_uid FROM cmdb.bindings WHERE tenant_id=$1 AND component_id=ANY($3::uuid[])),
 rules AS (SELECT rule_id FROM cmdb.binding_rules WHERE tenant_id=$1 AND component_id=ANY($3::uuid[])),
-hosts AS (SELECT DISTINCT asset_uid FROM binds),
+hosts AS (SELECT asset_uid,valid_from,valid_to FROM cmdb.bindings WHERE tenant_id=$1 AND component_id=ANY($3::uuid[]) AND status='active'),
 x AS (
  SELECT c.occurred_at,'cmdb' AS source,c.object_type,c.action,c.detail,COALESCE((SELECT b.asset_uid FROM binds b WHERE b.binding_id=c.object_id),(CASE WHEN c.detail ? 'asset_uid' THEN (c.detail->>'asset_uid')::uuid END)) AS asset_uid
  FROM cmdb.changes c WHERE c.tenant_id=$1 AND c.occurred_at>now()-make_interval(days=>$4) AND (c.object_id=ANY($2::uuid[]) OR c.object_id IN (SELECT binding_id FROM binds) OR c.object_id IN (SELECT rule_id FROM rules))
  UNION ALL
  SELECT a.occurred_at,'asset',a.reason_code,'',a.provenance,a.asset_uid FROM assets.asset_changes a
- WHERE a.tenant_id=$1 AND a.asset_uid IN (SELECT asset_uid FROM hosts) AND a.occurred_at>now()-make_interval(days=>$4) AND a.reason_code NOT IN ('INVENTORY_PROJECTED','TEST_PROJECTION'))
+ WHERE a.tenant_id=$1 AND EXISTS(SELECT 1 FROM hosts h WHERE h.asset_uid=a.asset_uid AND a.occurred_at>=h.valid_from AND (h.valid_to IS NULL OR a.occurred_at<h.valid_to)) AND a.occurred_at>now()-make_interval(days=>$4) AND a.reason_code NOT IN ('INVENTORY_PROJECTED','TEST_PROJECTION'))
 SELECT occurred_at,source,object_type,action,detail,asset_uid::text,count(*) OVER () FROM x ORDER BY occurred_at DESC LIMIT 50`
 	rows, e := tx.Query(ctx, q, tenant, ids, compIDs, days)
 	if e != nil {

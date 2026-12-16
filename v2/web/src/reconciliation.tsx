@@ -89,7 +89,7 @@ export function ReconciliationView({csrf,onOpenAsset,onExpired}:{csrf:string;onO
     </div>:null}</div>
   </div>:pick?<div className="toolbar"><button className="btn s" onClick={()=>onOpenAsset(pick)}>Открыть карточку</button></div>:null}
  </div>:null;
- return <div className="mk">
+ return <div className="mk rec">
   <div className="hdr"><h1>Сверка <span className="muted" style={{fontFamily:'Inter,sans-serif',fontSize:14,fontWeight:400}}>{counts.open??'…'} открытых</span></h1>
    <div className="tabs" role="tablist" aria-label="Состояние расхождений">{views.map(([k,l])=><button key={k} role="tab" aria-selected={state===k} className={state===k?'on':''} onClick={()=>{setState(k);setRtype('');setSel(null)}}>{l}{k!=='resolved'&&counts[k]!=null?' · '+counts[k]:''}</button>)}</div></div>
   {state==='open'?<div className="kpis" role="toolbar" aria-label="Сводка расхождений">

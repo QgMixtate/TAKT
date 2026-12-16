@@ -111,7 +111,6 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
  const rest=rowsAll.length-rowsShown.length,restGreen=rowsAll.slice(rowsShown.length).every(r=>r.color==='green');
  const reasons=[...new Set(d.attention.map(a=>a.code))],attComps=[...new Set(d.attention.map(a=>a.component_name))],attEnvs=[...new Set(d.attention.map(a=>a.environment_name))];
  const att=d.attention.filter(a=>(!reasonF||a.code===reasonF)&&(!compF||a.component_name===compF)&&(!aEnvF||a.environment_name===aEnvF));
- const shortName=(name:string,first:string)=>{if(!first)return name;let i=0;while(i<name.length&&i<first.length&&name[i]===first[i])i++;const cut=name.lastIndexOf('-',i);return cut>2&&cut<name.length-1?name.slice(cut):name};
  const more=[['deps','Зависимости'],['software','ПО и версии'],['people','Ответственные']] as [SysTab,string][];
  const tabList:[SysTab,string][]=[['overview','Обзор'],['composition','Состав · '+fmt(hosts)],['changes','Изменения'],['tickets','Обращения · '+fmt(d.tickets_total)],...more.filter(([k])=>k===tab)];
  return <div className="card-page syscard">
@@ -144,7 +143,7 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
      <Drop variant="chip-sm" aria="Причина" label={reasonF?(reasonPhrase[reasonF]??reasonF):'Причина'} value={reasonF} options={[['','любая'],...reasons.map(c=>[c,reasonPhrase[c]??c] as [string,string])]} onChange={setReasonF}/>
      <Drop variant="chip-sm" aria="Компонент" label={compF||'Компонент'} value={compF} options={[['','любой'],...attComps.map(c=>[c,c] as [string,string])]} onChange={setCompF}/>
      <Drop variant="chip-sm" aria="Среда внимания" label={aEnvF?aEnvF.toLowerCase():'Среда'} value={aEnvF} options={[['','любая'],...attEnvs.map(c=>[c,c.toLowerCase()] as [string,string])]} onChange={setAEnvF}/></h3>
-    {att.length===0?<p className="muted pad13">{st?'Проблем нет.':'Состояние появится после пересчёта.'}</p>:<ul className="att-list">{att.map((a,i)=>{const first=a.hosts[0]?.name??'';return <li key={i}>{dot(a.color)}<span>{a.hosts.map((h,j)=><span key={h.asset_uid}>{j?', ':''}<button className="a" onClick={()=>onOpenAsset(h.asset_uid)}>{j?shortName(h.name||h.asset_uid.slice(0,8),first):h.name||h.asset_uid.slice(0,8)}</button></span>)}{a.total>a.hosts.length?' и ещё '+(a.total-a.hosts.length):''} — {reasonPhrase[a.code]??a.code}{a.detail?': '+a.detail:''}<span className="muted"> · {a.component_name} · {a.environment_name.toLowerCase()}</span></span></li>})}</ul>}
+    {att.length===0?<p className="muted pad13">{st?'Проблем нет.':'Состояние появится после пересчёта.'}</p>:<ul className="att-list">{att.map((a,i)=>{return <li key={i}>{dot(a.color)}<span>{a.hosts.map((h,j)=><span key={h.asset_uid}>{j?', ':''}<button className="a" onClick={()=>onOpenAsset(h.asset_uid)}>{h.name||h.asset_uid.slice(0,8)}</button></span>)}{a.total>a.hosts.length?' и ещё '+(a.total-a.hosts.length):''} — {reasonPhrase[a.code]??a.code}{a.detail?': '+a.detail:''}<span className="muted"> · {a.component_name} · {a.environment_name.toLowerCase()}</span></span></li>})}</ul>}
    </section>
   </div>
   <aside className="syscard-side">{depsPanel}
