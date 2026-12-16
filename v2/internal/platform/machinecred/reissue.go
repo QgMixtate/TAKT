@@ -29,7 +29,8 @@ import (
 // (цели сбора и агенты остаются привязаны). Результат переносится обратно и устанавливается коллектором. В файлах
 // нет секретов: закрытый ключ TLS остаётся в каталоге учётных данных коллектора.
 
-// ReissuePrefix — домен подписи запроса перевыпуска (не совпадает с продлением и данными).
+// ReissuePrefix — домен подписи запроса перевыпуска (не совпадает с продлением и данными). №168: тот же формат и домен
+// у агента (agent-rs `reissue-request`), вид источника — в origin.source_kind подписанного запроса.
 const ReissuePrefix = "SURVEYSCAN-COLLECTOR-REISSUE-V1\n"
 
 // ReissueMaxAge — запрос действует сутки с момента подготовки.
@@ -155,7 +156,7 @@ func ParseReissue(raw []byte) (ReissuePayload, ReissueRequest, []byte, error) {
 	}
 	digest := sha256.Sum256(canonical)
 	if hex.EncodeToString(digest[:]) != req.Digest || p.Version.Major != 1 || !identifier.Valid(p.ID) || !identifier.Valid(p.Tenant) || !identifier.Valid(p.Origin.SourceID) ||
-		!identifier.Valid(p.Origin.GenerationID) || !identifier.Valid(req.KeyID) || p.Origin.SourceKind != "collector" {
+		!identifier.Valid(p.Origin.GenerationID) || !identifier.Valid(req.KeyID) || (p.Origin.SourceKind != "collector" && p.Origin.SourceKind != "agent") {
 		return p, req, nil, errors.New("invalid reissue request")
 	}
 	return p, req, canonical, nil

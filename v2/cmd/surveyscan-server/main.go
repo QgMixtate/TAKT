@@ -38,7 +38,7 @@ func run(args []string) error {
 	if command == "bootstrap-issuer" {
 		return bootstrapIssuer(args[1:])
 	}
-	isConsole := command == "bootstrap-admin" || command == "create-user" || command == "set-user-state" || command == "reset-password" || command == "portable-register" || command == "portable-import" || command == "site-list" || command == "site-create" || command == "site-rename" || command == "collector-reissue"
+	isConsole := command == "bootstrap-admin" || command == "create-user" || command == "set-user-state" || command == "reset-password" || command == "portable-register" || command == "portable-import" || command == "site-list" || command == "site-create" || command == "site-rename" || command == "collector-reissue" || command == "agent-reissue"
 	if len(args) > 1 && !isConsole {
 		return fmt.Errorf("unexpected arguments")
 	}
@@ -77,7 +77,7 @@ func run(args []string) error {
 		return nil
 	}
 	if command != "serve" && command != "migrate" && command != "schema-check" && !isConsole {
-		return fmt.Errorf("supported commands: serve, migrate, schema-catalog, schema-check, version, bootstrap-admin, create-user, set-user-state, reset-password, portable-register, portable-import, site-list, site-create, site-rename, collector-reissue")
+		return fmt.Errorf("supported commands: serve, migrate, schema-catalog, schema-check, version, bootstrap-admin, create-user, set-user-state, reset-password, portable-register, portable-import, site-list, site-create, site-rename, collector-reissue, agent-reissue")
 	}
 	db, err := config.Database()
 	if err != nil {
@@ -145,8 +145,8 @@ func run(args []string) error {
 		if e != nil {
 			return fmt.Errorf("apply migrations before console administration")
 		}
-		if command == "collector-reissue" {
-			return collectorReissue(ctx, pool, args[1:])
+		if command == "collector-reissue" || command == "agent-reissue" {
+			return collectorReissue(ctx, pool, command, args[1:])
 		}
 		if err = console(ctx, pool, command, args[1:]); err != nil {
 			return fmt.Errorf("console operation failed")
@@ -338,15 +338,15 @@ func loadInstallers(registry *app.Registry) error {
 	return nil
 }
 
-// collectorReissue — перевыпуск сертификата коллектора с истёкшим сертификатом без смены source_id (OPERATIONS §35):
+// collectorReissue — перевыпуск сертификата коллектора или агента (№168) с истёкшим сертификатом без смены source_id (OPERATIONS §35):
 // только локальная консоль хоста центра (доступ к БД и конфигурации машин), запрос подписан ключом коллектора.
-func collectorReissue(ctx context.Context, pool *pgxpool.Pool, args []string) error {
-	flags := flag.NewFlagSet("collector-reissue", flag.ContinueOnError)
+func collectorReissue(ctx context.Context, pool *pgxpool.Pool, command string, args []string) error {
+	flags := flag.NewFlagSet("reissue", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	request := flags.String("request", "", "")
 	out := flags.String("out", "", "")
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *request == "" || *out == "" {
-		return fmt.Errorf("collector-reissue --request FILE --out FILE (запрос — surveyscan-collector reissue-request)")
+		return fmt.Errorf("collector-reissue|agent-reissue --request FILE --out FILE (запрос — surveyscan-collector или surveyscan-agent reissue-request)")
 	}
 	path := os.Getenv("SURVEYSCAN_V2_MACHINE_CONFIG")
 	if path == "" {
@@ -367,12 +367,12 @@ func collectorReissue(ctx context.Context, pool *pgxpool.Pool, args []string) er
 	if registry.Machine == nil || registry.Machine.Sources == nil {
 		return fmt.Errorf("machine transport not configured")
 	}
-	result, e := registry.Machine.Sources.ReissueCollector(ctx, raw, "console:collector-reissue")
+	result, e := registry.Machine.Sources.ReissueMachine(ctx, raw, "console:"+command)
 	switch {
 	case errors.Is(e, domain.Conflict):
-		return fmt.Errorf("reissue request expired or already used with other content: prepare a new one on the collector host")
+		return fmt.Errorf("reissue request expired or already used with other content: prepare a new one on the collector or agent host")
 	case errors.Is(e, domain.Unauthorized), errors.Is(e, domain.NotFound):
-		return fmt.Errorf("reissue refused: collector source not active, generation changed or signature does not match the registered key")
+		return fmt.Errorf("reissue refused: source not active, generation changed or signature does not match the registered key")
 	case e != nil:
 		return fmt.Errorf("reissue failed: %w", e)
 	}
@@ -380,6 +380,6 @@ func collectorReissue(ctx context.Context, pool *pgxpool.Pool, args []string) er
 	if e = os.WriteFile(*out, body, 0o644); e != nil {
 		return e
 	}
-	fmt.Printf("collector_certificate_reissued source=%s until=%s\n", result.SourceID, result.Expires.Format(time.RFC3339))
+	fmt.Printf("certificate_reissued source=%s until=%s\n", result.SourceID, result.Expires.Format(time.RFC3339))
 	return nil
 }

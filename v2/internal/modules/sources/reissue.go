@@ -15,12 +15,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ReissueCollector — перевыпуск сертификата коллектора из локальной консоли центра (без mTLS): подпись запроса
+// ReissueMachine — перевыпуск сертификата коллектора или агента (№168) из локальной консоли центра (без mTLS): подпись запроса
 // долговременным ключом подписи источника (зарегистрированным в центре), источник активен, generation текущая,
 // запрос свежий (≤ 24 ч). Новый сертификат — с теми же source_id, generation и collector_id: цели сбора, агенты и
 // сегменты остаются на коллекторе. Повтор того же запроса возвращает тот же результат. Аудит —
 // source.certificate_reissued от имени консоли.
-func (s *MachineService) ReissueCollector(ctx context.Context, raw []byte, actor string) (contracts.EnrollmentResult, error) {
+func (s *MachineService) ReissueMachine(ctx context.Context, raw []byte, actor string) (contracts.EnrollmentResult, error) {
 	var out contracts.EnrollmentResult
 	p, req, canonical, e := machinecred.ParseReissue(raw)
 	if e != nil {
@@ -47,7 +47,7 @@ func (s *MachineService) ReissueCollector(ctx context.Context, raw []byte, actor
 	if e != nil {
 		return out, e
 	}
-	if state != "active" || kind != "collector" || generation != p.Origin.GenerationID {
+	if state != "active" || kind != p.Origin.SourceKind || generation != p.Origin.GenerationID {
 		return out, domain.Unauthorized
 	}
 	var public []byte
@@ -76,11 +76,17 @@ func (s *MachineService) ReissueCollector(ctx context.Context, raw []byte, actor
 	if !errors.Is(e, pgx.ErrNoRows) {
 		return out, e
 	}
-	claims := pki.Claims{Tenant: p.Tenant, Source: p.Origin.SourceID, Generation: p.Origin.GenerationID, Kind: "collector", KeyID: req.KeyID, SigningPublic: public, CenterKeyID: s.CenterKeyID}
+	claims := pki.Claims{Tenant: p.Tenant, Source: p.Origin.SourceID, Generation: p.Origin.GenerationID, Kind: kind, KeyID: req.KeyID, SigningPublic: public, CenterKeyID: s.CenterKeyID}
 	if claims.CenterPublic, e = base64.RawURLEncoding.Strict().DecodeString(s.CenterPublicKey); e != nil {
 		return out, domain.Invalid
 	}
-	if e = tx.QueryRow(ctx, "SELECT collector_id::text FROM sources.collectors WHERE tenant_id=$1 AND source_id=$2", claims.Tenant, claims.Source).Scan(&claims.Collector); e != nil {
+	if kind == "agent" {
+		// №168: агент остаётся привязан к своему коллектору
+		e = tx.QueryRow(ctx, "SELECT collector_id::text FROM sources.agents WHERE tenant_id=$1 AND source_id=$2", claims.Tenant, claims.Source).Scan(&claims.Collector)
+	} else {
+		e = tx.QueryRow(ctx, "SELECT collector_id::text FROM sources.collectors WHERE tenant_id=$1 AND source_id=$2", claims.Tenant, claims.Source).Scan(&claims.Collector)
+	}
+	if e != nil {
 		return out, e
 	}
 	issued, e := s.Issuer.Issue(ctx, csr, claims)

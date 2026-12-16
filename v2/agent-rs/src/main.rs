@@ -98,6 +98,27 @@ fn main() -> ExitCode {
             }),
             None => Err("metrics --config ПУТЬ".into()),
         },
+        // №168: перевыпуск истёкшего сертификата через консоль центра (OPERATIONS §35, «agent-reissue»)
+        Some("reissue-request") => match (arg(&args, "--config"), arg(&args, "--out")) {
+            (Some(config), Some(out)) => ssagent::enroll::read_config(std::path::Path::new(&config)).and_then(|cfg| {
+                let _lock = ssagent::run::lock_state(std::path::Path::new(&cfg.state_directory))?;
+                let req = ssagent::reissue::request(&cfg, args.iter().any(|a| a == "--force"))?;
+                std::fs::write(&out, serde_json::to_vec(&req).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                println!("agent_reissue_request_written");
+                Ok(())
+            }),
+            _ => Err("reissue-request --config ПУТЬ --out ФАЙЛ [--force]".into()),
+        },
+        Some("reissue-apply") => match (arg(&args, "--config"), arg(&args, "--result")) {
+            (Some(config), Some(result)) => ssagent::enroll::read_config(std::path::Path::new(&config)).and_then(|cfg| {
+                let _lock = ssagent::run::lock_state(std::path::Path::new(&cfg.state_directory))?;
+                let raw = std::fs::read(&result).map_err(|_| "reissue result unavailable")?;
+                let until = ssagent::reissue::apply(&cfg, &raw)?;
+                println!("agent_certificate_reissued until={until}");
+                Ok(())
+            }),
+            _ => Err("reissue-apply --config ПУТЬ --result ФАЙЛ".into()),
+        },
         Some("renew") => match arg(&args, "--config") {
             Some(config) => ssagent::enroll::read_config(std::path::Path::new(&config)).and_then(|cfg| {
                 let _lock = ssagent::run::lock_state(std::path::Path::new(&cfg.state_directory))?;

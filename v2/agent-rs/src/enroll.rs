@@ -58,7 +58,7 @@ pub fn read_ca(c: &Config) -> Result<Vec<u8>, String> {
     Ok(pem::parse(raw).map_err(|_| "agent trusted CA invalid")?.contents().to_vec())
 }
 
-fn chain_der(pem_chain: &str) -> Result<Vec<CertificateDer<'static>>, String> {
+pub(crate) fn chain_der(pem_chain: &str) -> Result<Vec<CertificateDer<'static>>, String> {
     let all = pem::parse_many(pem_chain).map_err(|_| "invalid chain")?;
     if all.is_empty() || all.iter().any(|p| p.tag() != "CERTIFICATE") {
         return Err("invalid chain".into());

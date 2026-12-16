@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """C52.02: Rust-агент на настоящих центре и collector (обвязка C07): установка по коду из Web (отпечаток центра,
-регистрация через collector, enroll), heartbeat, профили, сбор 1.2, метрики, продление сертификата. Отказы: неверный отпечаток, исчерпанный код. Отчёт .local/c52-rust-agent-smoke.json."""
+регистрация через collector, enroll), heartbeat, профили, сбор 1.2, метрики, продление и перевыпуск (№168) сертификата. Отказы: неверный отпечаток, исчерпанный код. Отчёт .local/c52-rust-agent-smoke.json."""
 import hashlib,json,os,ssl,subprocess,time
 from pathlib import Path
 from machine_smoke import main as machine_harness
@@ -56,6 +56,17 @@ def scenario(**s):
  assert (base/'rust'/'state'/'tls-identity.json').exists() and not (base/'rust'/'state'/'renewal.pending.json').exists()
  p=subprocess.run([rust,'heartbeat','--config',str(base/'rust'/'agent.json')],capture_output=True,text=True,timeout=60);assert p.returncode==0 and 'heartbeat_accepted' in p.stdout,p.stderr
  checks.append('rust agent certificate renewal: fresh cert_renew challenge, new TLS key and CSR, signed request, result verified to the CA with unchanged claims; heartbeat works on the rotated identity')
+ # №168: перевыпуск сертификата агента через консоль центра (без mTLS): без --force при действующем сертификате — отказ
+ cfgp=str(base/'rust'/'agent.json');req,res=base/'agent-reissue-request.json',base/'agent-reissue-result.json'
+ p=subprocess.run([rust,'reissue-request','--config',cfgp,'--out',str(req)],capture_output=True,text=True,timeout=60);assert p.returncode!=0 and not req.exists(),(p.stdout,p.stderr)
+ p=subprocess.run([rust,'reissue-request','--config',cfgp,'--out',str(req),'--force'],capture_output=True,text=True,timeout=60);assert p.returncode==0 and req.exists() and 'PRIVATE' not in req.read_text(),(p.stdout,p.stderr)
+ p=subprocess.run([str(ROOT/'.dist/surveyscan-server'),'agent-reissue','--request',str(req),'--out',str(res)],cwd=ROOT,env=s['server_environment'],capture_output=True,text=True,timeout=30);assert p.returncode==0,('center reissue',p.stderr[-300:])
+ before=json.loads((base/'rust'/'state'/'tls-identity.json').read_text())['result']['certificate_chain_pem']
+ p=subprocess.run([rust,'reissue-apply','--config',cfgp,'--result',str(res)],capture_output=True,text=True,timeout=60);assert p.returncode==0 and 'agent_certificate_reissued' in p.stdout,(p.stdout,p.stderr)
+ assert json.loads((base/'rust'/'state'/'tls-identity.json').read_text())['result']['certificate_chain_pem']!=before and not (base/'rust'/'state'/'reissue.pending.json').exists()
+ assert sql("SELECT count(*) FROM audit.audit_events WHERE action='source.certificate_reissued' AND actor_ref='console:agent-reissue'")=='1'
+ p=subprocess.run([rust,'heartbeat','--config',cfgp],capture_output=True,text=True,timeout=60);assert p.returncode==0 and 'heartbeat_accepted' in p.stdout,p.stderr
+ checks.append('rust agent offline reissue (№168): request signed by the agent key, centre console issues a certificate for the same source/generation/collector (audit), agent applies it; heartbeat works')
  report={'package':'C52.02','status':'passed','checks':checks,'count':len(checks),'target':'rust agent register + real compiled collector/center + PostgreSQL'}
  (STATE/'c52-rust-agent-smoke.json').write_text(json.dumps(report,ensure_ascii=False,indent=1)+'\n');print(json.dumps(report,ensure_ascii=False))
 

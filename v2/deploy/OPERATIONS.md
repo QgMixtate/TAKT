@@ -730,7 +730,7 @@ surveyscanctl install cancel --context-file CTX --id INSTALL_ID
   `PATCH /api/v1/discovery/networks/{id}` `{"auto_collect":false}`), у сегмента без автосбора — «без автосбора».
 - Контракты: c51 `DiscoveryNetwork.auto_collect`, c58-networks `Segment.auto_collect`, `Device.auto_state|auto_kind`.
 
-## 35. Коллектор с истёкшим сертификатом; постоянный стенд без остановки (ISSUES №165–167) [CI: integration `TestCollectorReissueKeepsSource`, collector_renewal_smoke; на стенде — не проверено]
+## 35. Коллектор с истёкшим сертификатом; постоянный стенд без остановки (ISSUES №165–167) [CI: integration `TestCollectorReissueKeepsSource`, collector_renewal_smoke, rust_agent_smoke (агент, №168); на стенде — не проверено]
 Сертификат коллектора живёт 24 ч и продлевается сам по mTLS, пока коллектор работает. Если коллектор (или центр)
 простоял дольше срока, продление по сети невозможно — нужен **перевыпуск без смены source_id** (цели сбора, сегменты
 и агенты остаются на коллекторе). Секретов в переносимых файлах нет: закрытый ключ TLS остаётся в каталоге учётных
@@ -748,6 +748,12 @@ surveyscanctl install cancel --context-file CTX --id INSTALL_ID
    (`console:collector-reissue`). Повтор того же запроса возвращает тот же результат.
 3. Перенести результат обратно: `surveyscan-collector reissue-apply --config <collector.json> --result /tmp/reissue-result.json`
    (печатает `collector_certificate_reissued until=…`), запустить службу коллектора; файлы запроса и результата удалить.
+- **Агент** (№168, Linux и Windows; тот же порядок, источник и коллектор агента сохраняются): служба агента
+  остановлена → `surveyscan-agent reissue-request --config <agent.json> --out req.json` (при сертификате, который
+  действует дольше часа, — отказ «use renew (or --force)») → на хосте центра
+  `surveyscan-server agent-reissue --request req.json --out res.json` (аудит `console:agent-reissue`) →
+  `surveyscan-agent reissue-apply --config <agent.json> --result res.json` (печатает `agent_certificate_reissued until=…`)
+  → запустить службу, файлы удалить. Центр печатает `certificate_reissued source=… until=…` для обоих видов.
 - Постоянный стенд (`vm_center.py --persistent`) делает шаги 1–3 сам перед запуском коллектора, если срок истёк
   (в журнале — «СЕРТИФИКАТ COLLECTOR ИСТЁК — перевыпуск через консоль центра»).
 - `vm_center.py --persistent` больше **не завершается** через 7 суток: срока по умолчанию нет; явный `--timeout` —
@@ -952,4 +958,4 @@ surveyscanctl install cancel --context-file CTX --id INSTALL_ID
   «Не в учёте · N ВМ» считает только ВМ (хост показан в кластере). Карточка ESXi без агента: ОС, оборудование, ядра и
   память — из снимка vSphere; в составе платформы — раздел «Хранилища» (свободно / ёмкость).
 
-Открыто: №168 (перевыпуск сертификата агента), №180–186.
+№168 (перевыпуск сертификата агента) — см. §35. Открыто: №180–186.

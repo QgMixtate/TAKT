@@ -72,18 +72,18 @@ func TestCollectorReissueKeepsSource(t *testing.T) {
 	_, otherKey, _ := ed25519.GenerateKey(rand.Reader)
 	forged := machinecred.Engine{Directory: t.TempDir(), Claims: claims, Signing: otherKey, Roots: roots, Wire: f.registry.Wire}
 	bad, _ := forged.ReissueRequest(enrolled.Expires)
-	if _, e = machine.ReissueCollector(f.ctx, bad, "console:test"); !errors.Is(e, domain.Unauthorized) {
+	if _, e = machine.ReissueMachine(f.ctx, bad, "console:test"); !errors.Is(e, domain.Unauthorized) {
 		t.Fatalf("forged signature: %v", e)
 	}
 
-	result, e := machine.ReissueCollector(f.ctx, raw, "console:test")
+	result, e := machine.ReissueMachine(f.ctx, raw, "console:test")
 	if e != nil {
 		t.Fatal(e)
 	}
 	if result.SourceID != source || result.GenerationID != enrolled.GenerationID || result.KeyID != enrolled.KeyID {
 		t.Fatalf("reissued identity %+v", result)
 	}
-	replay, e := machine.ReissueCollector(f.ctx, raw, "console:test")
+	replay, e := machine.ReissueMachine(f.ctx, raw, "console:test")
 	if e != nil || replay.Chain != result.Chain {
 		t.Fatal("replay must return the same result", e)
 	}
@@ -109,6 +109,46 @@ func TestCollectorReissueKeepsSource(t *testing.T) {
 		t.Fatalf("machine identities %d, audit %d", fps, audited)
 	}
 
+	// №168: агент этого коллектора — тот же путь: сертификат вида agent с тем же source_id и collector_id
+	_, agentTLS, _ := ed25519.GenerateKey(rand.Reader)
+	agentDER, _ := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "agent"}}, agentTLS)
+	agentSum := sha256.Sum256(agentDER)
+	agentPub, agentSign, _ := ed25519.GenerateKey(rand.Reader)
+	agentSource := identifier.New()
+	agentGrant, e := machine.Grant(f.ctx, f.identity, contracts.EnrollmentGrantRequest{TenantID: tenant, SourceID: agentSource, Kind: "agent", SiteID: siteID, CollectorID: &claims.Collector, TTL: 900,
+		CSRHash: hex.EncodeToString(agentSum[:]), PublicKey: base64.RawURLEncoding.EncodeToString(agentPub)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	agentEnrolled, e := machine.Enroll(f.ctx, agentGrant.Token, contracts.EnrollmentRequest{GrantID: agentGrant.ID, SourceID: agentSource,
+		CSR: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: agentDER})), PublicKey: base64.RawURLEncoding.EncodeToString(agentPub)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	agentClaims, e := pki.VerifyEnrollmentResult(agentEnrolled, roots, agentSource, agentPub)
+	if e != nil {
+		t.Fatal(e)
+	}
+	agentEngine := machinecred.Engine{Directory: t.TempDir(), Claims: agentClaims, Signing: agentSign, Roots: roots, Wire: f.registry.Wire}
+	agentRaw, e := agentEngine.ReissueRequest(agentEnrolled.Expires)
+	if e != nil {
+		t.Fatal(e)
+	}
+	agentResult, e := machine.ReissueMachine(f.ctx, agentRaw, "console:test")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if c, e := pki.VerifyEnrollmentResult(agentResult, roots, agentSource, agentPub); e != nil || c.Kind != "agent" || c.Collector != claims.Collector || c.Generation != agentClaims.Generation {
+		t.Fatalf("agent reissue %v %+v", e, c)
+	}
+	// подпись чужим ключом от имени агента — отказ
+	agentForged := machinecred.Engine{Directory: t.TempDir(), Claims: agentClaims, Signing: otherKey, Roots: roots, Wire: f.registry.Wire}
+	if badAgent, _ := agentForged.ReissueRequest(agentEnrolled.Expires); badAgent != nil {
+		if _, e = machine.ReissueMachine(f.ctx, badAgent, "console:test"); !errors.Is(e, domain.Unauthorized) {
+			t.Fatalf("forged agent signature: %v", e)
+		}
+	}
+
 	// устаревший запрос (подготовлен больше суток назад) — отказ
 	var p machinecred.ReissuePayload
 	var req machinecred.ReissueRequest
@@ -116,7 +156,7 @@ func TestCollectorReissueKeepsSource(t *testing.T) {
 	_ = json.Unmarshal(req.Payload, &p)
 	p.ID, p.Created = identifier.New(), time.Now().Add(-25*time.Hour).UTC()
 	stale := signReissue(t, p, req.KeyID, signKey)
-	if _, e = machine.ReissueCollector(f.ctx, stale, "console:test"); !errors.Is(e, domain.Conflict) {
+	if _, e = machine.ReissueMachine(f.ctx, stale, "console:test"); !errors.Is(e, domain.Conflict) {
 		t.Fatalf("stale request: %v", e)
 	}
 	// отключённый источник — отказ
@@ -125,7 +165,7 @@ func TestCollectorReissueKeepsSource(t *testing.T) {
 	if _, e = f.pool.Exec(f.ctx, "UPDATE sources.sources SET state='revoked' WHERE tenant_id=$1 AND source_id=$2", tenant, source); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = machine.ReissueCollector(f.ctx, fresh, "console:test"); !errors.Is(e, domain.Unauthorized) {
+	if _, e = machine.ReissueMachine(f.ctx, fresh, "console:test"); !errors.Is(e, domain.Unauthorized) {
 		t.Fatalf("revoked source: %v", e)
 	}
 }

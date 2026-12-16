@@ -24,6 +24,7 @@ pub mod collect_linux;
 pub mod run;
 pub mod metrics;
 pub mod renew;
+pub mod reissue;
 #[cfg(windows)]
 pub mod collect_windows;
 #[cfg(windows)]
