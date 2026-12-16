@@ -190,6 +190,7 @@ func (r *Registry) platformHandlers(h map[string]rsmRoute) {
 		}
 		registryJSON(w, out)
 	})
+	h["GET /api/v1/assets/{asset_uid}/profile/{section}"] = read(r.hostProfileRowsHandler)
 	h["GET /api/v1/assets/{asset_uid}/platform"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		if _, ok := queryOnly(w, req); !ok {
 			return

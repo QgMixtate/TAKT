@@ -3,13 +3,12 @@ import {Fragment,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 
 import {api,ApiError,errorMessage,type Asset,type AssetPlatform,type HostOverview,type InventoryDetail} from './api';
 import {TicketDialog,TicketsPanel} from './cards';
 import {CompositionPanel} from './systems';
-import {SoftwareTab,ComponentsTab,RelationsTab,AssetClassBlock} from './cmdb';
+import {ComponentsTab,RelationsTab,AssetClassBlock} from './cmdb';
+import {SoftwareTab39,UsersTab40,NetworkTab41,SectionsTab42,HistoryFeed43,type HostTabCtx,type FeedItem} from './host_tabs';
 import {AssignmentsTab} from './ownership';
 import {MonitoringTab} from './monitoring';
 import {AssetOperations} from './assetops';
-import {PresenceBlock} from './presence';
 import {AssetWarehouseBlock} from './warehouse';
-import {Inventory12} from './inventory12';
 import {AssetRSMBlock} from './rsm';
 import {useLoad} from './ui';
 import {Drop} from './mk';
@@ -30,18 +29,11 @@ const daysAgo=(v:string|null|undefined)=>v?Math.floor((Date.now()-Date.parse(v))
 const fmt=(n:number)=>n.toLocaleString('ru-RU');
 function Kpi({label,children}:{label:string;children:ReactNode}){return <div className="kpi"><small>{label}</small><strong>{children}</strong></div>}
 const Err=({e}:{e:unknown})=>e?<div className="error" role="alert">{errorMessage(e)}</div>:null;
-function sectionState(s:HostOverview['sections'][number]):[string,string]{
- if(s.status==='unknown'||!s.collected_at)return ['grey','нет данных'];
- if(s.status==='unsupported')return ['grey','не поддерживается'];
- if(s.status==='unavailable')return ['red','недоступен'];
- if(s.status==='not_requested')return ['grey','не запрошен'];
- const d=daysAgo(s.collected_at)!;return d>=1?['red','устарел']:['green','актуален'];
-}
 const sourceLabel=(kind:string|null,acq:string|null)=>kind==='portable'?'Автономный аудит':kind==='collector'?'Collector':acq==='ssh'?'SSH через коллектор':acq==='winrm'?'WinRM через коллектор':acq==='snmp'?'SNMP через коллектор':'Агент';
 
 type Tab='vms'|'storage'|'overview'|'monitoring'|'sections'|'software'|'network'|'users'|'history'|'sources'|'tickets'|'accounting';
 export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsset,onOpenTopology,onOpenSystem,onOpenComponent,onExpired}:{asset:Asset;inventory:InventoryDetail|null;csrf:string;canWrite:boolean;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenTopology:(focus:string)=>void;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string,system:string)=>void;onExpired:()=>void}){
- const [tab,setTab]=useState<Tab>('overview'),[d,setD]=useState<HostOverview|null>(null),[error,setError]=useState<unknown>(null),[n,setN]=useState(0),[ticket,setTicket]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[hq,setHq]=useState('');
+ const [tab,setTab]=useState<Tab>('overview'),[d,setD]=useState<HostOverview|null>(null),[error,setError]=useState<unknown>(null),[n,setN]=useState(0),[ticket,setTicket]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
  const [hostAlarms]=useLoad(()=>api.alarms({state:'open',asset:a.asset_uid,limit:20}).catch(()=>null),[a.asset_uid],onExpired);
  const topAlarm=[...(hostAlarms?.items??[])].sort((x,y)=>(x.severity==='crit'?0:1)-(y.severity==='crit'?0:1))[0];
  const [platInfo]=useLoad<AssetPlatform|null>(()=>api.assetPlatform(a.asset_uid).catch(()=>null),[a.asset_uid],onExpired);
@@ -61,7 +53,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
  // №101: если у хоста есть агент на связи, молчащий прежний (заменённый) агент — не причина устаревания
  const hostAgent=(s:typeof sources[number])=>s.source_kind==='agent'&&(!s.acquisition||s.acquisition==='agent');const liveAgent=sources.some(s=>hostAgent(s)&&s.contact_status==='recently_seen');
  for(const s of sources){if(hostAgent(s)&&!liveAgent){if(s.contact_status!=='recently_seen')why.push({color:'red',text:'Агент не выходит на связь'+(s.last_contact_at?' с '+when(s.last_contact_at):''),right:s.last_contact_at?'последняя связь':'связи не было'})}}
- const srcNames:Record<string,string>=Object.fromEntries((d?.sections??[]).filter(x=>x.source_id).map(x=>[x.source_id!,sourceLabel(x.source_kind,x.acquisition)]));
+ const tabCtx:HostTabCtx={asset:a.asset_uid,d,src:sec=>{const x=d?.sections.find(y=>y.name===sec);return x?.source_kind?sourceLabel(x.source_kind,x.acquisition):'—'},canWrite,busy,onCollect:()=>void collect(),onTopology:()=>onOpenTopology(d?.ip||name),onExpired};
  const liveKinds=new Set((d?.targets??[]).filter(t=>t.state!=='disabled').map(t=>t.kind));
  for(const t of (d?.targets??[]).filter(t=>t.state!=='disabled'||!liveKinds.has(t.kind))){if(t.last_error)why.push({color:'red',text:'Цель '+t.kind.toUpperCase()+' '+t.address+': ошибка сбора ('+t.last_error+')',right:when(t.last_collected_at)});else if(t.state==='disabled')why.push({color:'yellow',text:'Цель '+t.kind.toUpperCase()+' '+t.address+' отключена',right:''})}
  for(const p of d?.presence??[]){why.push(p.state==='present'?{color:'yellow',text:'Обнаружение видит хост'+(p.ports.length?': порты '+p.ports.join(', ')+' открыты':''),right:when(p.last_seen)}:{color:'red',text:'Обнаружение «'+p.network_name+'» не видит хост',right:when(p.last_seen)})}
@@ -69,13 +61,13 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
  const hint=agentSilent&&presence?.state==='present'?'Вероятно, остановлена служба агента или закрыт порт до коллектора — хост в сети, но агент не присылает данные.':missing?'Хост не найден в подсети: выключен, переехал или сменил адрес.':(d?.targets??[]).some(t=>t.last_error)?'Проверьте учётку сбора и доступность порта на хосте.':stale?'Источники давно не присылали данные; запросите сбор.':'';
  const winrm=d?.targets.find(t=>t.kind==='winrm'&&t.state!=='disabled');
  const history=[...(lastInv?[{at:lastInv,text:'Последний полный сбор'}]:[]),...(inventory?.history??[]).map(h=>{const det=h.details as {from?:string[];to?:string[]};return {at:h.occurred_at,text:(historyName[h.reason_code]??h.reason_code)+(h.reason_code==='HOSTNAME_CHANGED'&&det.from&&det.to?': '+det.from.join(', ')+' → '+det.to.join(', '):'')}})].sort((x,y)=>y.at.localeCompare(x.at));
+ const feed:FeedItem[]=[...(lastInv?[{at:lastInv,text:'Полный сбор профиля',cat:'Источники' as const}]:[]),...(inventory?.history??[]).map(h=>{const det=h.details as {from?:string[];to?:string[]};return {at:h.occurred_at,cat:'Учёт' as const,text:(historyName[h.reason_code]??h.reason_code)+(h.reason_code==='HOSTNAME_CHANGED'&&det.from&&det.to?': '+det.from.join(', ')+' → '+det.to.join(', '):'')}})];
  // итоговый макет 08: шапка (актуальность, «в сети», «⋯»), поля ОС / IP / Ресурсы / Ответственная группа, вкладки
  // Обзор / ПО / Пользователи / Сеть / Разделы профиля / Мониторинг / История; «Источники», «Обращения», «Учёт и связи» — из «⋯».
  const more:[Tab,string][]=[['sources','Источники · '+sources.length],['tickets','Обращения · '+(d?.tickets_total??0)],['accounting','Учёт и связи']];
  const hv=d?.placement.hypervisor??null,isHv=!!d&&(d.placement.vms_total>0||!!hv),vm=!isHv?d?.placement.vm??null:null;
- const tabs:[Tab,string][]=[['overview','Обзор'],...(isHv?[['vms','ВМ · '+fmt(d!.placement.vms_total)],['storage','Хранилища · '+(hv?.datastores.length??0)]] as [Tab,string][]:[]),['software','ПО · '+fmt(d?.software_count??0)],['users','Пользователи'],['network','Сеть'],['sections','Разделы профиля · '+(d?.sections.length??12)],['monitoring','Мониторинг'],['history','История'],...more.filter(([k])=>k===tab)];
+ const tabs:[Tab,string][]=[['overview','Обзор'],...(isHv?[['vms','ВМ · '+fmt(d!.placement.vms_total)],['storage','Хранилища · '+(hv?.datastores.length??0)]] as [Tab,string][]:[]),['software','ПО · '+fmt(d?.software_count??0)],['users','Пользователи и группы'],['network','Сеть'],['sections','Разделы профиля · '+(d?.sections.length??12)],['monitoring','Мониторинг'],['history','История'],...more.filter(([k])=>k===tab)];
  const sourcesPanel=<section className="panel"><header><h3>Источники</h3></header><ul className="src-list">{sources.map(s=>{const silent=s.contact_status!=='recently_seen';const dd=daysAgo(s.last_contact_at);return <li key={s.source_id}><span className="src-badge">{s.source_kind==='portable'?'P':s.source_kind==='collector'?'C':s.acquisition&&s.acquisition!=='agent'?s.acquisition[0].toUpperCase():'A'}</span><span>{sourceLabel(s.source_kind,s.acquisition??null)}</span><span className={'src-right'+(silent&&s.source_kind==='agent'?' problem-text':'')}>{silent&&dd!==null&&dd>=1?'нет связи '+dd+' дн':s.last_contact_at?when(s.last_contact_at):'связи не было'}</span></li>})}{(d?.presence??[]).map(p=><li key={p.network_name+p.ip}><span className="src-badge">D</span><span>Обнаружение {p.network_name}</span><span className="src-right">{when(p.last_seen)}</span></li>)}{sources.length+(d?.presence.length??0)===0?<li className="muted">Источников нет</li>:null}</ul></section>;
- const sectionsTable=(filter:string)=><table className="panel-table"><thead><tr><th>Раздел</th><th>Источник</th><th>Собран</th><th>Состояние</th></tr></thead><tbody>{(d?.sections??[]).filter(s=>!filter||(sectionName[s.name]??s.name).toLowerCase().includes(filter.toLowerCase())).map(s=>{const [c,l]=sectionState(s);return <tr key={s.name}><td>{sectionName[s.name]??s.name}</td><td className="muted">{s.source_kind?sourceLabel(s.source_kind,s.acquisition):'—'}</td><td className="muted">{when(s.collected_at)}</td><td><span className={'hdot h-'+c}/> {l}</td></tr>})}</tbody></table>;
  const g=d?.digest;
  const isStale=!!(stale||a.freshness==='stale'||ago!==null&&ago>=1);
  const resources=[d?.placement.vm?'ВМ '+(platformName[d.placement.vm.platform]??d.placement.vm.platform):d&&d.placement.vms_total>0?'гипервизор · '+d.placement.vms_total+' ВМ':d?.hardware||'',g?.cpus?(d?.placement.vm?g.cpus+' vCPU':g.cpus+' CPU'):'',g?.memory_mb?Math.round(g.memory_mb/1024)+' ГБ':''].filter(Boolean).join(' · ');
@@ -164,12 +156,12 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
    <HostTickets asset={a.asset_uid} onAll={()=>setTab('tickets')} onExpired={onExpired}/>
   </aside></div>:null}
   {tab==='monitoring'?<MonitoringTab asset={a.asset_uid} onExpired={onExpired}/>:null}
-  {tab==='sections'?<div className="card-pad"><section className="panel"><header><h3>Разделы профиля</h3></header>{d?sectionsTable(''):null}</section><section className="panel"><header><h3>Данные разделов</h3></header><div className="pad"><Inventory12 sourceNames={srcNames} asset={a.asset_uid} onExpired={onExpired} bare/></div></section></div>:null}
-  {tab==='software'?<div className="card-pad"><section className="panel"><header><h3>ПО · {fmt(d?.software_count??0)}</h3></header><div className="pad"><SoftwareTab sourceNames={srcNames} asset={a.asset_uid} onExpired={onExpired}/></div></section></div>:null}
-  {tab==='network'?<div className="card-pad"><section className="panel"><header><h3>Сеть</h3></header><div className="pad"><PresenceBlock asset={a.asset_uid} onExpired={onExpired}/><Inventory12 sourceNames={srcNames} asset={a.asset_uid} onExpired={onExpired} only={['network','routes_ports','neighbors']} bare/></div></section></div>:null}
-  {tab==='users'?<div className="card-pad"><section className="panel"><header><h3>Пользователи и группы</h3></header><div className="pad"><Inventory12 sourceNames={srcNames} asset={a.asset_uid} onExpired={onExpired} only={['users_groups']} bare/></div></section></div>:null}
-  {tab==='history'?<HistoryMode asset={a.asset_uid} onExpired={onExpired}><div className="card-pad"><section className="panel"><header><h3>История</h3><input className="panel-filter" placeholder="Фильтр" aria-label="Фильтр истории" value={hq} onChange={e=>setHq(e.target.value)}/></header><table className="panel-table"><thead><tr><th>Время</th><th>Изменение</th></tr></thead><tbody>{history.filter(h=>!hq||h.text.toLowerCase().includes(hq.toLowerCase())).map((h,i)=><tr key={i}><td>{when(h.at)}</td><td>{h.text}</td></tr>)}</tbody></table></section>
-   {inventory?.hostnames?.length?<section className="panel"><header><h3>Имена ПК</h3></header><table className="panel-table"><tbody>{inventory.hostnames.map((h,i)=><tr key={i}><td className="mono-link">{h.value}</td><td className="muted">{h.valid_to?'было: '+when(h.valid_from)+' — '+when(h.valid_to):'сейчас, с '+when(h.valid_from)}</td></tr>)}</tbody></table></section>:null}</div></HistoryMode>:null}
+  {tab==='sections'?<div className="card-pad mk syscard-tab"><SectionsTab42 {...tabCtx}/></div>:null}
+  {tab==='software'?<div className="card-pad mk syscard-tab"><SoftwareTab39 {...tabCtx}/></div>:null}
+  {tab==='network'?<div className="card-pad mk syscard-tab"><NetworkTab41 {...tabCtx}/></div>:null}
+  {tab==='users'?<div className="card-pad mk syscard-tab"><UsersTab40 {...tabCtx}/></div>:null}
+  {tab==='history'?<HistoryMode asset={a.asset_uid} onExpired={onExpired}>{days=><><HistoryFeed43 ctx={tabCtx} days={days} extra={feed}/>
+   {inventory?.hostnames?.length?<section className="card"><h3>Имена ПК</h3><table><tbody>{inventory.hostnames.map((h,i)=><tr key={i}><td className="mono-link">{h.value}</td><td className="muted">{h.valid_to?'было: '+when(h.valid_from)+' — '+when(h.valid_to):'сейчас, с '+when(h.valid_from)}</td></tr>)}</tbody></table></section>:null}</>}</HistoryMode>:null}
   {tab==='sources'?<div className="card-pad">{sourcesPanel}<PlatformPanel asset={a.asset_uid} onExpired={onExpired}/>{(d?.targets.length??0)>0?<section className="panel"><header><h3>Цели сбора</h3></header><table className="panel-table"><thead><tr><th>Вид</th><th>Адрес</th><th>Состояние</th><th>Последний сбор</th><th>Ошибка</th></tr></thead><tbody>{d!.targets.map(t=><tr key={t.target_id}><td>{t.kind.toUpperCase()}</td><td>{t.address}</td><td>{t.state==='active'?'работает':t.state==='pending'?'регистрируется':'отключена'}</td><td className="muted">{when(t.last_collected_at)}</td><td className={t.last_error?'problem-text':'muted'}>{t.last_error??'—'}</td></tr>)}</tbody></table></section>:null}
    <section className="panel"><header><h3>Сопоставление записей источников</h3></header><div className="pad"><AssetOperations asset={a.asset_uid} csrf={csrf} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div></section></div>:null}
   {tab==='tickets'?<div className="card-pad"><TicketsPanel kind="assets" id={a.asset_uid} onCreate={canWrite?()=>setTicket(true):undefined} onExpired={onExpired}/></div>:null}
@@ -225,8 +217,8 @@ const secRu:Record<string,string>={identity:'Идентификация',os:'О�
 const important=new Set(['software','users_groups','routes_ports','os','services','protection']);
 const srcRu:Record<string,string>={agent:'агент',collector:'коллектор',portable:'автономный аудит',ssh:'SSH',winrm:'WinRM',snmp:'SNMP'};
 function show(v:unknown):string{if(v==null)return '—';if(typeof v==='string')return v;if(typeof v==='boolean')return v?'да':'нет';if(Array.isArray(v))return v.map(x=>typeof x==='object'&&x?((x as Record<string,unknown>).ip as string??JSON.stringify(x)):String(x)).join(', ');return typeof v==='object'?JSON.stringify(v):String(v)}
-function HistoryMode({asset,onExpired,children}:{asset:string;onExpired:()=>void;children:ReactNode}){
- const [mode,setMode]=useState<'feed'|'compare'>('feed');
+function HistoryMode({asset,onExpired,children}:{asset:string;onExpired:()=>void;children:(days:number)=>ReactNode}){
+ const [mode,setMode]=useState<'feed'|'compare'>('feed'),[days,setDays]=useState(30);
  const week=new Date(Date.now()-14*86400000).toISOString().slice(0,10);
  const [from,setFrom]=useState(week),[kinds,setKinds]=useState<Set<string>>(new Set()),[onlyImp,setOnlyImp]=useState(false),[sec,setSec]=useState('');
  const [d,error]=useLoad(()=>mode==='compare'?api.hostCompare(asset,from):Promise.resolve(null),[asset,from,mode],onExpired);
@@ -237,10 +229,11 @@ function HistoryMode({asset,onExpired,children}:{asset:string;onExpired:()=>void
  const toggle=(k:string)=>{const n=new Set(kinds);if(n.has(k))n.delete(k);else n.add(k);setKinds(n)};
  return <div className="card-pad mk syscard-tab cmp">
   <div className="toolbar"><div className="seg" role="group" aria-label="Вид истории"><button className={mode==='feed'?'on':''} aria-pressed={mode==='feed'} onClick={()=>setMode('feed')}>Лента событий</button><button className={mode==='compare'?'on':''} aria-pressed={mode==='compare'} onClick={()=>setMode('compare')}>Сравнение</button></div>
+   {mode==='feed'?<label className="sel-inline">Период: <select aria-label="Период" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,30,90,365].map(v=><option key={v} value={v}>{v===365?'год':v+' дн'}</option>)}</select></label>:null}
    {mode==='compare'?<><label className="cmp-date">Было: <input type="date" aria-label="Было" value={from} max={new Date().toISOString().slice(0,10)} onChange={e=>e.target.value&&setFrom(e.target.value)}/></label><span className="muted">→</span><span className="cmp-now">Стало: сегодня</span>
     {(['added','changed','removed'] as const).map(k=><button key={k} className={'chip'+(kinds.has(k)?' on':'')} aria-pressed={kinds.has(k)} onClick={()=>toggle(k)}>{({added:'Добавлено',changed:'Изменено',removed:'Удалено'})[k]} · {d?.counters[k]??0}</button>)}
     <button className={'chip d'+(onlyImp?' on':'')} aria-pressed={onlyImp} onClick={()=>setOnlyImp(!onlyImp)}>Только важное</button><span style={{flex:1}}/><button className="btn" disabled={!items.length} onClick={csv}>Выгрузить CSV</button></>:null}</div>
-  {mode==='feed'?children:<>
+  {mode==='feed'?children(days):<>
    <div className="toolbar">{sec?<span className="chip">Раздел: {secRu[sec]??sec} <button className="chip-x" aria-label="Убрать фильтр раздела" onClick={()=>setSec('')}>×</button></span>:null}<Drop variant="chip-sm" aria="Раздел" label="+ Раздел" value={sec} options={sections.map(x=>[x,secRu[x]??x] as [string,string])} onChange={setSec}/>{sec||kinds.size||onlyImp?<button className="a" style={{fontSize:12.5,color:'var(--muted)'}} onClick={()=>{setSec('');setKinds(new Set());setOnlyImp(false)}}>Сбросить</button>:null}</div>
    {error?<p className="problem-text">{errorMessage(error)}</p>:null}
    <div className="card"><table className="cmp-table"><thead><tr><th>Изменение</th><th>Раздел</th><th>Объект</th><th>Было</th><th>Стало</th><th>Дата · источник</th></tr></thead><tbody>

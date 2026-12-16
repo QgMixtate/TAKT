@@ -5360,6 +5360,63 @@
      }
     }
    }
+  },
+  "HostProfileRows": {
+   "description": "Макеты 39–42: строки раздела профиля 1.2 хоста целиком (GET /api/v1/assets/{asset_uid}/profile/{section}); до 40000 фактов, больше — truncated",
+   "type": "object",
+   "properties": {
+    "asset_uid": {
+     "type": "string"
+    },
+    "section": {
+     "enum": [
+      "identity",
+      "os",
+      "network",
+      "hardware",
+      "software",
+      "updates",
+      "services",
+      "users_groups",
+      "routes_ports",
+      "resources",
+      "protection",
+      "neighbors"
+     ]
+    },
+    "rows": {
+     "type": "array",
+     "maxItems": 40000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "key": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       "fields": {
+        "type": "object",
+        "additionalProperties": true
+       }
+      },
+      "required": [
+       "key",
+       "fields"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "truncated": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "asset_uid",
+    "section",
+    "rows",
+    "truncated"
+   ],
+   "additionalProperties": false
   }
  }
 }

@@ -1492,3 +1492,9 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk-modal .risk{background:var(--bad-soft,#FDF1F0);border:1px solid #F0B8B3;border-radius:8px;padding:10px 14px 10px 32px;margin:0 0 14px}
 .mk-modal .risk li{padding:2px 0}
 .mk .src-cnt{color:var(--text-2)}
+/* макеты 39–44: вкладки карточки хоста */
+.mk .sel-inline{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}.mk .sel-inline select{height:30px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:#fff;color:var(--text);font:inherit}
+.mk .badge-new{display:inline-block;padding:1px 8px;border-radius:999px;background:#FFF4E0;color:var(--warn-text);font-size:12px;font-weight:600}.mk .badge-new.red{background:var(--bad-soft);color:var(--bad-text)}
+.mk .sec-chip{display:inline-block;padding:1px 8px;border-radius:5px;background:#EEF2F7;color:var(--text);font-size:12px}
+.mk .empty-tab{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:48px 24px}.mk .empty-tab .ic{width:44px;height:44px;border-radius:50%;background:#EEF2F7;display:grid;place-items:center;font-size:20px;color:var(--muted)}.mk .empty-tab b{font-size:15px}.mk .empty-tab p{margin:0;color:var(--muted);max-width:520px;font-size:13.5px}.mk .empty-tab .acts{display:flex;gap:8px;margin-top:6px}
+.mk .group-row button.link.plain{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}

@@ -135,4 +135,26 @@ func TestC58MainUser(t *testing.T) {
 	if e = f.pool.QueryRow(ctx, "SELECT count(*) FROM audit.audit_events WHERE tenant_id=$1 AND action IN ('host.main_user_pinned','host.main_user_unpinned')", tenant).Scan(&audited); e != nil || audited != 2 {
 		t.Fatal("audit", audited, e)
 	}
+	// макеты 39–42: строки раздела профиля целиком (record_key → поля) — по контракту HostProfileRows
+	rowsOut, e := f.registry.HostProfileRows(ctx, f.identity, pc, "users_groups")
+	if e != nil || len(rowsOut.Rows) != 3 || rowsOut.Truncated {
+		t.Fatalf("profile rows %+v %v", rowsOut, e)
+	}
+	for _, row := range rowsOut.Rows {
+		if string(row.Fields["kind"]) != `"logon"` || len(row.Fields["name"]) == 0 {
+			t.Fatalf("profile row %+v", row)
+		}
+	}
+	if empty, e := f.registry.HostProfileRows(ctx, f.identity, none, "users_groups"); e != nil || len(empty.Rows) != 0 {
+		t.Fatalf("empty profile %+v %v", empty, e)
+	}
+	body, _ = json.Marshal(rowsOut)
+	rowsSchema, e := compiler.Compile(id.ID + "#/$defs/HostProfileRows")
+	if e != nil {
+		t.Fatal(e)
+	}
+	instance, _ = jsonschema.UnmarshalJSON(strings.NewReader(string(body)))
+	if e := rowsSchema.Validate(instance); e != nil {
+		t.Fatal("profile rows violate contract:", e)
+	}
 }
