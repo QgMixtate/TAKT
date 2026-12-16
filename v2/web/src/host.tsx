@@ -214,7 +214,8 @@ function CompPlacement({component,name,self,onOpenAsset,onExpired}:{component:st
 
 // итоговый макет 28: «История» — «Лента событий» или «Сравнение» профиля между датой «Было» и сейчас.
 const secRu:Record<string,string>={identity:'Идентификация',os:'ОС',network:'Сеть',hardware:'Оборудование',software:'ПО',updates:'Обновления',services:'Службы',users_groups:'Пользователи и группы',routes_ports:'Порты и маршруты',resources:'Ресурсы',protection:'Защита',neighbors:'Соседи'};
-const important=new Set(['software','users_groups','routes_ports','os','services','protection']);
+// «Только важное» (№182): конфигурация — ОС, ПО, обновления, службы, учётки, прослушиваемые порты, защита; без сети, железа, ресурсов, соседей.
+const important=new Set(['software','updates','users_groups','routes_ports','os','services','protection']);
 const srcRu:Record<string,string>={agent:'агент',collector:'коллектор',portable:'автономный аудит',ssh:'SSH',winrm:'WinRM',snmp:'SNMP'};
 function show(v:unknown):string{if(v==null)return '—';if(typeof v==='string')return v;if(typeof v==='boolean')return v?'да':'нет';if(Array.isArray(v))return v.map(x=>typeof x==='object'&&x?((x as Record<string,unknown>).ip as string??JSON.stringify(x)):String(x)).join(', ');return typeof v==='object'?JSON.stringify(v):String(v)}
 function HistoryMode({asset,onExpired,children}:{asset:string;onExpired:()=>void;children:(days:number)=>ReactNode}){
@@ -232,7 +233,7 @@ function HistoryMode({asset,onExpired,children}:{asset:string;onExpired:()=>void
    {mode==='feed'?<label className="sel-inline">Период: <select aria-label="Период" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,30,90,365].map(v=><option key={v} value={v}>{v===365?'год':v+' дн'}</option>)}</select></label>:null}
    {mode==='compare'?<><label className="cmp-date">Было: <input type="date" aria-label="Было" value={from} max={new Date().toISOString().slice(0,10)} onChange={e=>e.target.value&&setFrom(e.target.value)}/></label><span className="muted">→</span><span className="cmp-now">Стало: сегодня</span>
     {(['added','changed','removed'] as const).map(k=><button key={k} className={'chip'+(kinds.has(k)?' on':'')} aria-pressed={kinds.has(k)} onClick={()=>toggle(k)}>{({added:'Добавлено',changed:'Изменено',removed:'Удалено'})[k]} · {d?.counters[k]??0}</button>)}
-    <button className={'chip d'+(onlyImp?' on':'')} aria-pressed={onlyImp} onClick={()=>setOnlyImp(!onlyImp)}>Только важное</button><span style={{flex:1}}/><button className="btn" disabled={!items.length} onClick={csv}>Выгрузить CSV</button></>:null}</div>
+    <button className={'chip d'+(onlyImp?' on':'')} aria-pressed={onlyImp} onClick={()=>setOnlyImp(!onlyImp)}>Только важное · {(d?.items??[]).filter(x=>important.has(x.section)&&(!kinds.size||kinds.has(x.kind))&&(!sec||x.section===sec)).length}</button><span style={{flex:1}}/><button className="btn" disabled={!items.length} onClick={csv}>Выгрузить CSV</button></>:null}</div>
   {mode==='feed'?children(days):<>
    <div className="toolbar">{sec?<span className="chip">Раздел: {secRu[sec]??sec} <button className="chip-x" aria-label="Убрать фильтр раздела" onClick={()=>setSec('')}>×</button></span>:null}<Drop variant="chip-sm" aria="Раздел" label="+ Раздел" value={sec} options={sections.map(x=>[x,secRu[x]??x] as [string,string])} onChange={setSec}/>{sec||kinds.size||onlyImp?<button className="a" style={{fontSize:12.5,color:'var(--muted)'}} onClick={()=>{setSec('');setKinds(new Set());setOnlyImp(false)}}>Сбросить</button>:null}</div>
    {error?<p className="problem-text">{errorMessage(error)}</p>:null}

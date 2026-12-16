@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -106,10 +107,15 @@ WHERE l.tenant_id=$1 AND l.asset_uid=$2 AND l.valid_to IS NULL ORDER BY o.source
 			}
 			old := map[string]record12{}
 			for _, r := range ra[s.Name] {
-				old[r.key] = r
+				if !transient12(s.Name, r.fields) {
+					old[r.key] = r
+				}
 			}
 			seen := map[string]bool{}
 			for _, r := range rb[s.Name] {
+				if transient12(s.Name, r.fields) {
+					continue
+				}
 				seen[r.key] = true
 				p, had := old[r.key]
 				if !had {
@@ -152,6 +158,20 @@ WHERE l.tenant_id=$1 AND l.asset_uid=$2 AND l.valid_to IS NULL ORDER BY o.source
 		out = out[:2000]
 	}
 	return out, nil
+}
+
+// transient12 — №182: TCP-соединения в любом состоянии, кроме LISTEN (ESTABLISHED, TIME_WAIT…), живут секунды и
+// меняют локальный порт при каждом сборе — в сравнении дат это шум, а не изменение конфигурации; прослушиваемые
+// порты, UDP и маршруты сравниваются.
+func transient12(section string, fields map[string]json.RawMessage) bool {
+	if section != "routes_ports" {
+		return false
+	}
+	var state string
+	if json.Unmarshal(fields["state"], &state) != nil || state == "" {
+		return false
+	}
+	return !strings.EqualFold(state, "LISTEN")
 }
 
 // pick — краткое значение записи для «было/стало»: версия, состояние или адрес.
