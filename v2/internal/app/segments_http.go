@@ -463,6 +463,9 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 				if e := r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.credential_scope_changed", "collect_credential", cid); e != nil {
 					return nil, e
 				}
+				if _, e := src51.RetryAutoCollect(ctx, tx, id.TenantID, nil); e != nil {
+					return nil, e
+				}
 				return src51.Credential(ctx, tx, id.TenantID, cid)
 			})
 		})},

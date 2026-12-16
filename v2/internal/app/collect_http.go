@@ -149,6 +149,10 @@ func (r *Registry) collectHandlers() map[string]route51 {
 				if e == nil {
 					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.credential_created", "collect_credential", c.ID)
 				}
+				if e == nil {
+					// новая учётка сразу подхватывается узлами, которые её ждут (автосбор), — без нового обследования
+					_, e = src51.RetryAutoCollect(ctx, tx, id.TenantID, nil)
+				}
 				return c, e
 			})
 		})},
@@ -178,6 +182,9 @@ func (r *Registry) collectHandlers() map[string]route51 {
 						action = "discovery.credential_secret_changed"
 					}
 					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, action, "collect_credential", c.ID)
+				}
+				if e == nil && c.Active {
+					_, e = src51.RetryAutoCollect(ctx, tx, id.TenantID, nil)
 				}
 				return c, e
 			})

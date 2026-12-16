@@ -2576,6 +2576,18 @@
     "no_target": {
      "type": "integer",
      "minimum": 0
+    },
+    "auto_targets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "auto_missing": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "maxItems": 32
     }
    },
    "required": [

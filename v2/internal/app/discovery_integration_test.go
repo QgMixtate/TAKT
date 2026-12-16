@@ -362,6 +362,10 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	}
 	// C51.03 шаг B: цель сбора из найденного узла — учётка, отпечаток ключа хоста, регистрация агента цели через grant
 	f.registry.Secrets = app.FileSecrets{Dir: t.TempDir()}
+	// здесь — ручные цели: без автосбора сегмента (иначе сохранение учётки сразу заводит автоцель, C58.15)
+	if _, err := f.pool.Exec(f.ctx, "UPDATE sources.discovery_networks SET auto_collect=false WHERE tenant_id=$1 AND network_id=$2", tenant, n.ID); err != nil {
+		t.Fatal(err)
+	}
 	var cred sources.CollectCredential
 	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/credentials", `{"name":"Linux RO","kind":"ssh","username":"scanprobe","secret":{"password":"c51-target-secret"}}`, 201), &cred)
 	// ключ, созданный центром: закрытый — только в хранилище секретов, открытый — в ответе (строка authorized_keys)

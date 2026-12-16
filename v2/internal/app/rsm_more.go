@@ -266,6 +266,9 @@ type RSMCollectResult struct {
 	Recent    int `json:"recent"`    // цели, уже запрошенные за последние 2 минуты
 	Agents    int `json:"agents"`    // хосты с агентом (соберут по своему расписанию)
 	NoTarget  int `json:"no_target"` // хосты без цели и без агента (portable, импорт)
+	// автосбор: цели, заведённые сейчас по учётке из области коллектора, и способы, для которых учётки нет
+	AutoTargets int      `json:"auto_targets"`
+	AutoMissing []string `json:"auto_missing"`
 }
 
 // RSMCollect — «Собрать по системе / компоненту»: всем активным целям сбора хостов — «собрать сейчас».
@@ -284,8 +287,18 @@ func (r *Registry) RSMCollect(ctx context.Context, id accessport.Identity, kind,
 		return out, e
 	}
 	out.Hosts = len(hosts)
+	out.AutoMissing = []string{}
 	if len(hosts) == 0 {
 		return out, tx.Commit(ctx)
+	}
+	// узлы хостов, которые ждут учётку: учётку могли завести после обследования — завести цель сейчас
+	auto, e := src51.RetryAutoCollect(ctx, tx, id.TenantID, hosts)
+	if e != nil {
+		return out, e
+	}
+	out.AutoTargets, out.AutoMissing = auto.Targets, auto.Missing
+	if out.AutoMissing == nil {
+		out.AutoMissing = []string{}
 	}
 	// A discovery observation can own the asset before its configured target has
 	// submitted inventory. Resolve that target within the same collector and network.

@@ -198,9 +198,42 @@ func TestC58AutoCollect(t *testing.T) {
 	if y := target("10.58.15.30"); y.cred != ssh1 || y.auto {
 		t.Fatalf("manual target %+v", y)
 	}
-	// Kubernetes: учётка появилась — при следующем обследовании цель платформы; цель Kubernetes активна после сбора
+	// учётку завели после обследования: повтор автосбора (сохранение учётки, «Собрать сейчас») заводит цель без нового обследования
+	retry := func(assets []string) sources.AutoRetry {
+		t.Helper()
+		tx, _ := f.pool.Begin(ctx)
+		defer tx.Rollback(ctx)
+		r, e := (sources.Store{}).RetryAutoCollect(ctx, tx, tenant, assets)
+		if e != nil {
+			t.Fatal("retry", e)
+		}
+		_ = tx.Commit(ctx)
+		return r
+	}
+	k8sAsset := identifier.New()
+	exec("UPDATE sources.discovery_hosts SET asset_uid=$3 WHERE tenant_id=$1 AND network_id=$2 AND ip='10.58.15.14'", tenant, network, k8sAsset)
+	if r := retry([]string{k8sAsset}); r.Targets != 0 || len(r.Missing) != 1 || r.Missing[0] != "kubernetes" {
+		t.Fatalf("retry without credential %+v", r)
+	}
+	winrm := cred("win ro", "winrm", network)
+	// .11 — новая цель WinRM; .10 — цель уже получила учётку «ccc ssh», состояние «учётки не подошли» обновляется
+	if r := retry(nil); r.Targets != 2 || len(r.Missing) != 1 || r.Missing[0] != "kubernetes" {
+		t.Fatalf("retry after credential %+v", r)
+	}
+	if y := target("10.58.15.11"); y.kind != "winrm" || y.cred != winrm || !y.auto {
+		t.Fatalf("winrm target after retry %+v", y)
+	}
+	if st, _ := state("10.58.15.11"); st != sources.AutoTarget {
+		t.Fatalf("winrm host after retry %q", st)
+	}
+	if st, _ := state("10.58.15.10"); st != sources.AutoTarget {
+		t.Fatalf("ssh host after retry %q", st)
+	}
+	// Kubernetes: учётка появилась — «Собрать сейчас» по хосту заводит цель платформы; цель Kubernetes активна после сбора
 	k8s := cred("k8s ro", "kubernetes", "")
-	scan([]sources.FoundHost{{IP: "10.58.15.14", Ports: []int{22, 6443}}})
+	if r := retry([]string{k8sAsset}); r.Targets != 1 || len(r.Missing) != 0 {
+		t.Fatalf("retry by asset %+v", r)
+	}
 	if y := target("10.58.15.14"); y.kind != "kubernetes" || y.cred != k8s || !y.auto {
 		t.Fatalf("kubernetes auto target %+v", y)
 	}

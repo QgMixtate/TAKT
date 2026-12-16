@@ -14,6 +14,7 @@ import {AssetRSMBlock} from './rsm';
 import {useLoad} from './ui';
 import {Drop} from './mk';
 import {stateName} from './itsm';
+const kindRu=(k:string)=>({ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'} as Record<string,string>)[k]||k;
 
 // C53.03 — карточка хоста по макету C53-mockups/9: шапка (состояние данных, «в сети», разделы), кнопки «Создать
 // обращение», «Открыть на схеме», «Собрать сейчас», показатели, вкладки Обзор / Разделы / ПО / Сеть / Пользователи /
@@ -54,7 +55,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
  const presence=d?.presence[0];const missing=reasons.some(r=>r.code==='HOST_MISSING')||presence?.state==='missing';
  const primary=d?.bindings.find(b=>b.binding.status==='active'&&b.binding.is_primary)??d?.bindings.find(b=>b.binding.status==='active');
  const sources=inventory?.sources??[];
- async function collect(){setBusy(true);try{const r=await api.assetCollect(a.asset_uid,csrf);setNote(r.requested?'Сбор запрошен: целей сбора — '+r.requested:r.recent?'Сбор уже запрошен недавно — подождите пару минут':r.agents?'У хоста агент — он соберёт данные по своему расписанию':'У хоста нет цели сбора: заведите её в «Обнаружение» или соберите portable-аудитом')}catch(e){setNote(errorMessage(e));if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
+ async function collect(){setBusy(true);try{const r=await api.assetCollect(a.asset_uid,csrf);setNote(r.auto_targets?'Заведена цель сбора по учётке из области — сбор начнётся в течение минуты':r.requested?'Сбор запрошен: целей сбора — '+r.requested:r.recent?'Сбор уже запрошен недавно — подождите пару минут':r.agents?'У хоста агент — он соберёт данные по своему расписанию':r.auto_missing?.length?'Нет учётки «'+r.auto_missing.map(kindRu).join('», «')+'» в области коллектора: задайте её в «Источники → Учётки сбора» (область — сегмент хоста)':'У хоста нет цели сбора: заведите её в «Обнаружение» или соберите portable-аудитом')}catch(e){setNote(errorMessage(e));if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  // «Почему устарело»: что видно по источникам, целям и сети
  const why:{color:string;text:string;right:string}[]=[];
  // №101: если у хоста есть агент на связи, молчащий прежний (заменённый) агент — не причина устаревания

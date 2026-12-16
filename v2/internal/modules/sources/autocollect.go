@@ -290,3 +290,64 @@ WHERE tenant_id=$1 AND target_id=$2`, tenant, target, next, tried)
 	}
 	return false, st.takeMinimal(ctx, tx, tenant, *network, ip, disposition)
 }
+
+// AutoRetry — итог повторного автосбора: узлов, у которых теперь есть цель сбора, и способы, для которых учётки в области всё ещё нет.
+type AutoRetry struct {
+	Targets int
+	Missing []string
+}
+
+// RetryAutoCollect — повторный автосбор узлов, которые ждут учётку («нет учётки», «платформа без учётки», «учётки не
+// подошли»): вызывается, когда учётку завели, сменили ей область или секрет, и из «Собрать сейчас» хоста (assets —
+// только узлы этих активов; nil — все узлы организации). Раньше новая учётка подхватывалась лишь при следующем
+// обследовании сегмента (замечание стенда 13.12: учётка vSphere заведена, а «Собрать сейчас» — «нет цели сбора»).
+func (st Store) RetryAutoCollect(ctx context.Context, tx pgx.Tx, tenant string, assets []string) (AutoRetry, error) {
+	var out AutoRetry
+	rows, e := tx.Query(ctx, `SELECT h.network_id::text,host(h.ip) FROM sources.discovery_hosts h
+JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.network_id AND n.active AND n.auto_collect
+WHERE h.tenant_id=$1 AND h.state='present' AND h.disposition<>'ignored'
+ AND (h.auto_state IN ('no_credential','platform_no_credential','credentials_failed') OR ($2::uuid[] IS NOT NULL AND h.auto_state IS NULL))
+ AND ($2::uuid[] IS NULL OR h.asset_uid=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM inventory.record_facts12 f WHERE f.tenant_id=h.tenant_id AND f.asset_uid=ANY($2::uuid[])
+   AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip)))))
+ORDER BY 1,2 LIMIT 2000`, tenant, assets)
+	if e != nil {
+		return out, e
+	}
+	type ref struct{ network, ip string }
+	refs, e := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ref, error) {
+		var x ref
+		return x, r.Scan(&x.network, &x.ip)
+	})
+	if e != nil {
+		return out, e
+	}
+	byNet := map[string][]string{}
+	order := []string{}
+	for _, x := range refs {
+		if _, ok := byNet[x.network]; !ok {
+			order = append(order, x.network)
+		}
+		byNet[x.network] = append(byNet[x.network], x.ip)
+	}
+	for _, n := range order {
+		res, e := st.AutoCollect(ctx, tx, tenant, n, byNet[n])
+		if e != nil {
+			return out, e
+		}
+		for ip, s := range res.States {
+			switch s {
+			case AutoTarget, AutoPlatform:
+				out.Targets++
+			case AutoNoCredential, AutoPlatformNoCred:
+				var kind *string
+				if e := tx.QueryRow(ctx, "SELECT auto_kind FROM sources.discovery_hosts WHERE tenant_id=$1 AND network_id=$2 AND ip=$3::inet", tenant, n, ip).Scan(&kind); e != nil {
+					return out, e
+				}
+				if kind != nil && !slices.Contains(out.Missing, *kind) {
+					out.Missing = append(out.Missing, *kind)
+				}
+			}
+		}
+	}
+	return out, nil
+}
