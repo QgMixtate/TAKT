@@ -1024,11 +1024,15 @@
     },
     "settings": {
      "$ref": "#/$defs/MonitoringSettings"
+    },
+    "metrics_configured": {
+     "type": "boolean"
     }
    },
    "required": [
     "items",
-    "settings"
+    "settings",
+    "metrics_configured"
    ],
    "additionalProperties": false
   },

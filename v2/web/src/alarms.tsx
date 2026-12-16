@@ -126,7 +126,7 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
  const alarmHooks=(hooks?.items??[]).filter(h=>h.active&&h.event_types.some(t=>String(t).startsWith('alarm')));
  return <div className="mk mon-admin">
   <div className="ttl"><h1>Мониторинг</h1></div>
-  <div className="kpis"><span className="kpi on"><b>{sources.length}</b>{sources.length===1?'источник':'источника'}</span><span className="kpi"><b>{(data?.items??[]).length}</b>порогов</span><span className="kpi"><b>VictoriaMetrics</b>· хранение рядом с центром</span></div>
+  <div className="kpis"><span className="kpi on"><b>{sources.length}</b>{sources.length===1?'источник':'источника'}</span><span className="kpi"><b>{(data?.items??[]).length}</b>порогов</span>{data?.metrics_configured?<span className="kpi"><b>VictoriaMetrics</b>· хранение рядом с центром</span>:data?<span className="kpi w"><b>Хранилище</b>не настроено — metrics_url, OPERATIONS §19</span>:null}</div>
   <div className="body"><div className="content">
    <Err e={lerr}/><Err e={error}/>{saved?<p className="ok-t" role="status">{saved}</p>:null}
    <section className="card"><h3>Источники метрик<span className="sp"/><small className="muted">кого мониторить — фильтром источника</small></h3>

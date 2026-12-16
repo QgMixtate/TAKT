@@ -44,6 +44,8 @@ type AlarmDetail struct {
 type ThresholdList struct {
 	Items    []monitoring.Threshold `json:"items"`
 	Settings monitoring.Settings    `json:"settings"`
+	// №186: хранилище рядов (metrics_url) задано — иначе «Мониторинг не настроен», как в карточке хоста
+	MetricsConfigured bool `json:"metrics_configured"`
 }
 
 var critRank = map[string]int{"unknown": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -156,7 +158,7 @@ func (r *Registry) monitoringHandlers(h map[string]rsmRoute, read rsmRead, write
 		if _, ok := queryOnly(w, req); !ok {
 			return
 		}
-		var out ThresholdList
+		out := ThresholdList{MetricsConfigured: r.Metrics != nil}
 		tx, e := r.readTx(ctx, id)
 		if e == nil {
 			defer tx.Rollback(ctx)
