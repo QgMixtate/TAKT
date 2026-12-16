@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {api,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type RSMComponentRow,type Threshold} from './api';
 import {Err,Panel,useLoad,when} from './ui';
-import {Drop} from './mk';
+import {Acts,Drop} from './mk';
 
 // C55.02 (макеты 18–19): «Работа → Тревоги» — список, карточка тревоги справа, подтвердить/заглушить;
 // «Администрирование → Мониторинг» — пороги и правило «тревога → инцидент»; тревоги хоста — во вкладке «Мониторинг».
@@ -42,11 +42,9 @@ function AlarmSide({id,csrf,canWrite,onOpenAsset,onOpenTickets,onClose,onChanged
     {a.acknowledged_at?<div><span className="muted">Подтверждена</span><span>{a.acknowledged_by??''} · {when(a.acknowledged_at)}</span></div>:null}
    </div>
    <section className="card"><h3>Влияние</h3><div className="pad13" style={{fontSize:13.5,lineHeight:1.6}}>{a.systems.length?<>системы: {a.systems.map((x,i)=><span key={x.system_uid+i}>{i?', ':''}<b className={x.criticality==='critical'||x.criticality==='high'?'problem-text':''}>{x.system_name}</b> ({x.component_name})</span>)}</>:<span className="muted">хост вне систем — влияние на системы не определено</span>}</div></section>
-   {canWrite&&a.state==='open'?<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-    <button className="btn p" disabled={busy||!!a.acknowledged_at} onClick={()=>act(api.alarmAck(a.alarm_id,csrf,a.revision))}>{a.acknowledged_at?'Подтверждена':'Подтвердить'}</button>
-    <button className="btn" disabled={busy} onClick={()=>act(api.alarmSilence(a.alarm_id,csrf,a.revision,60))}>Заглушить на 1 ч</button>
-    {a.incident&&onOpenTickets?<button className="btn" onClick={onOpenTickets}>Открыть инцидент</button>:null}
-   </div>:null}
+   {canWrite&&a.state==='open'?<Acts items={[{label:a.acknowledged_at?'Подтверждена':'Подтвердить',primary:true,disabled:busy||!!a.acknowledged_at,run:()=>act(api.alarmAck(a.alarm_id,csrf,a.revision))},
+    {label:'Заглушить на 1 ч',disabled:busy,run:()=>act(api.alarmSilence(a.alarm_id,csrf,a.revision,60))},
+    !!a.incident&&!!onOpenTickets&&{label:'Открыть инцидент',run:()=>onOpenTickets!()}]}/>:null}
    <Err e={error}/>
    <section className="card"><h3>История</h3><ul className="chg-list">{d.events.map((e,i)=><li key={i}><span className="muted">{when(e.at)}</span><span>{eventName[e.kind]??e.kind}{e.detail?' ('+e.detail+')':''}</span></li>)}</ul></section>
   </div>}

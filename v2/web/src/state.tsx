@@ -2,7 +2,7 @@ import {createContext,useContext,useEffect,useMemo,useState,type ReactNode} from
 import {api,ApiError,errorMessage,type Alarm,type HostMetrics,type InfraCard,type InfraNode,type RSMColor,type RSMOverview,type RSMReason,type RSMSystemDetail,type RSMSystemState} from './api';
 import {reasonText} from './rsm';
 import {useLoad} from './ui';
-import {Drop,n,plural,since,seen} from './mk';
+import {Acts,Drop,n,plural,since,seen} from './mk';
 import {InfraAxis as InfraManage,infraKindName} from './infra';
 
 // Итоговые макеты 01 «Состояние» (ось «Системы»: площадка → система → среда → компонент → хост → метрика; справа —
@@ -150,14 +150,12 @@ function Side({sel,company,csrf,canWrite,nav,onClose,onRules}:{sel:Sel;company:R
    {chain.length?<div className="card"><h3>Распространение состояния</h3><div className="lst">{chain.map((x,i)=><div key={i}><span><Dot c={x.c}/>{x.text}</span></div>)}</div></div>:null}
   </>}
   {note?<div className="note" role="status">{note}</div>:null}{err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
-  <div className="toolbar">
-   {canWrite&&me.color!=='green'&&(sel.service_uid||sel.asset_uid)?<button className="btn p" disabled={busy} onClick={()=>void incident()}>Создать инцидент</button>:null}
-   {sel.asset_uid?<button className="btn" onClick={()=>nav.onOpenAsset(sel.asset_uid!)}>Открыть хост</button>:null}
-   {canWrite&&m?.alarm?<button className="btn" disabled={busy} onClick={()=>void silence()}>Заглушить на 1 ч</button>:null}
-   {!m&&sel.component_id&&sel.service_uid?<button className="btn" onClick={()=>nav.onOpenComponent(sel.component_id!,sel.service_uid!)}>Карточка компонента</button>:null}
-   {!m&&sel.service_uid&&!sel.component_id&&!sel.asset_uid?<button className="btn" onClick={()=>nav.onOpenSystem(sel.service_uid!)}>Карточка системы</button>:null}
-   {!m&&canWrite&&sel.asset_uid?<button className="btn" disabled={busy} onClick={()=>void collect()}>Собрать сейчас</button>:null}
-  </div>
+  <Acts items={[canWrite&&me.color!=='green'&&!!(sel.service_uid||sel.asset_uid)&&{label:'Создать инцидент',primary:true,disabled:busy,run:()=>void incident()},
+   !!sel.asset_uid&&{label:'Открыть хост',run:()=>nav.onOpenAsset(sel.asset_uid!)},
+   canWrite&&!!m?.alarm&&{label:'Заглушить на 1 ч',disabled:busy,run:()=>void silence()},
+   !m&&!!sel.component_id&&!!sel.service_uid&&{label:'Карточка компонента',run:()=>nav.onOpenComponent(sel.component_id!,sel.service_uid!)},
+   !m&&!!sel.service_uid&&!sel.component_id&&!sel.asset_uid&&{label:'Карточка системы',run:()=>nav.onOpenSystem(sel.service_uid!)},
+   !m&&canWrite&&!!sel.asset_uid&&{label:'Собрать сейчас',disabled:busy,run:()=>void collect()}]}/>
  </div>;
 }
 

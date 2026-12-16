@@ -63,6 +63,11 @@ function App(){
  useEffect(()=>{const close=(keep?:Element|null)=>document.querySelectorAll('details.actions-menu[open]').forEach(d=>{if(!keep||!d.contains(keep)||d.querySelector('.popover')?.contains(keep))d.removeAttribute('open')});
   const click=(e:MouseEvent)=>{const t=e.target as Element|null;const inMenu=t?.closest('details.actions-menu');if(!inMenu||t?.closest('.popover button'))close(inMenu?t:null)};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};
   document.addEventListener('click',click);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('click',click);document.removeEventListener('keydown',esc)}},[]);
+ // макеты 26–56: боковая панель и окно закрываются по Esc везде — сначала окно (кнопкой «Отмена»), потом верхняя панель («×»)
+ useEffect(()=>{function esc(e:KeyboardEvent){if(e.key!=='Escape'||e.defaultPrevented||document.querySelector('.menu,.pop'))return;
+  const modal=[...document.querySelectorAll('.mk-modal')].pop();if(modal){const b=[...modal.querySelectorAll('button')].find(x=>x.textContent?.trim()==='Отмена');b?.click();return}
+  const side=[...document.querySelectorAll('.side-r.slide')].pop();side?.querySelector<HTMLButtonElement>('.drawer-x,.dh .x,.hdr .x,button[aria-label="Закрыть"]')?.click()}
+ window.addEventListener('keydown',esc);return()=>window.removeEventListener('keydown',esc)},[]);
  useEffect(()=>{function key(e:KeyboardEvent){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();globalInput.current?.focus()}}window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[]);
  const [refresh,setRefresh]=useState(0);const requestVersion=useRef(0);const detailVersion=useRef(0);
  useEffect(()=>{if(!session)return;api.rsmNav().then(setNav).catch(()=>{})},[session,view,refresh]);

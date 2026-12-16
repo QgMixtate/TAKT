@@ -45,3 +45,14 @@ export const since=(v:string|null|undefined)=>v?span((Date.now()-new Date(v).get
 export const hm=(v:string|null|undefined)=>{if(!v)return '';const d=new Date(v);return p2(d.getHours())+':'+p2(d.getMinutes())};
 // склонение: plural(2,'коллектор','коллектора','коллекторов')
 export const plural=(v:number,one:string,few:string,many:string)=>{const a=Math.abs(v)%100,b=a%10;return a>10&&a<20?many:b===1?one:b>=2&&b<=4?few:many};
+
+// Acts — действия боковой панели (макеты 26–56): не больше двух кнопок, остальные — в «⋯».
+export type Act={label:string;run:()=>void;primary?:boolean;disabled?:boolean};
+export function Acts({items}:{items:(Act|null|false|undefined)[]}){
+ const list=items.filter((x):x is Act=>!!x),shown=list.slice(0,2),rest=list.slice(2);
+ if(!list.length)return null;
+ return <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+  {shown.map(a=><button key={a.label} className={'btn'+(a.primary?' p':'')} disabled={a.disabled} onClick={a.run}>{a.label}</button>)}
+  {rest.length?<details className="more-menu"><summary className="btn" aria-label="Ещё действия">⋯</summary><div className="popover right">{rest.map(a=><button key={a.label} className="menu-item" disabled={a.disabled} onClick={e=>{(e.currentTarget.closest('details') as HTMLDetailsElement|null)?.removeAttribute('open');a.run()}}>{a.label}</button>)}</div></details>:null}
+ </div>;
+}
