@@ -60,7 +60,7 @@ export function MonitoringTab({asset,onExpired}:{asset:string;onExpired:()=>void
   {error&&!unavailable?<p className="problem-text pad">{errorMessage(error)}</p>:null}
   {unavailable?<p className="muted pad">Хранилище метрик временно недоступно.</p>:null}
   {d&&!d.configured?<section className="panel"><div className="pad"><b>Мониторинг не настроен.</b> <span className="muted">Центру нужен адрес VictoriaMetrics (metrics_url в настройках центра) — см. OPERATIONS §19.</span></div></section>:null}
-  {d&&d.configured&&!any?<section className="panel"><div className="pad"><b>Метрик за период нет.</b> <span className="muted">Метрики шлёт агент Linux (run12) раз в 5 мин; у узлов без агента и Windows — следующим шагом C55.</span></div></section>:null}
+  {d&&d.configured&&!any?<section className="panel"><div className="pad"><b>Метрик за период нет.</b> <span className="muted">Метрики шлёт агент Linux (run12) раз в 5 мин; у хостов без агента и Windows — следующим шагом C55.</span></div></section>:null}
   {d&&any?<div className="mon-grid2">
    <section className="panel"><header><h3>ЦП, загрузка</h3><span className="muted">мин / сред / макс за {d.step_seconds/60>=60?d.step_seconds/3600+' ч':d.step_seconds/60+' мин'}</span></header>
     <div className="pad"><div className={'mon-big'+tone('cpu_pct')}>{pct(last(cpu))} {note('cpu_pct',last(cpu))}</div>

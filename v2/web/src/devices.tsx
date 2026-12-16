@@ -201,7 +201,7 @@ function AddFilter({open,setOpen,sites,segments,onSite,onNetwork,onKind,onSince,
 function MoreMenu({open,setOpen,isAdmin,count,onIgnore,onUnignore,onInstall}:{open:boolean;setOpen:(v:boolean)=>void;isAdmin:boolean;count:number;onIgnore:(r:string)=>void;onUnignore:()=>void;onInstall:()=>void}){
  const ref=useOutside(open,()=>setOpen(false));
  return <div className="drop" ref={ref}><button type="button" className="btn s" aria-expanded={open} onClick={()=>setOpen(!open)}>Ещё ▾</button>
-  {open?<div className="menu" role="menu"><button role="menuitem" onClick={()=>{const r=window.prompt('Почему не учитывать эти устройства? (видно в представлении «Не учитывать»)')?.trim();setOpen(false);if(r)onIgnore(r)}}>Не учитывать…</button>
+  {open?<div className="menu" role="menu"><button role="menuitem" onClick={()=>{const r=window.prompt('Причина «не учитывать» (видна в представлении «Не учитывать»)')?.trim();setOpen(false);if(r)onIgnore(r)}}>Не учитывать…</button>
    <button role="menuitem" onClick={()=>{setOpen(false);onUnignore()}}>Вернуть в «не в учёте»</button>
    {isAdmin?<><div className="sep"/><button role="menuitem" onClick={()=>{setOpen(false);if(window.confirm('Установить агент на '+n(count)+' устройств(а) с коллектора учётными данными «для установки»?'))onInstall()}}>Установить агент…</button></>:null}</div>:null}</div>;
 }

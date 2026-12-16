@@ -142,7 +142,7 @@ inner28 = '''<div class="hdr" style="padding-bottom:0"><h1>msk1-app-0412 <span c
  <div class="toolbar"><span class="seg"><span>Лента событий</span><span class="on">Сравнение</span></span><span class="sel-in">Было: 25.11.2026 ▾</span><span class="muted">→</span><span class="sel-in">Стало: сегодня ▾</span>
   <span class="chip">Добавлено · 3</span><span class="chip">Изменено · 3</span><span class="chip">Удалено · 2</span><span class="chip d">Только важное</span><span class="btn s" style="margin-left:auto">Выгрузить CSV</span></div>
  <div class="toolbar"><span class="chip">Раздел: ПО, Администраторы, Порты, Сеть, ОС, Службы ×</span><span class="chip d">+ Фильтр</span><span class="muted" style="font-size:12px;margin-left:4px">Сбросить</span></div>
- ''' + table(["Изменение" + S, "Раздел" + S, "Объект" + S, "Было", "Стало", "Когда · источник" + SO], diff) + '''
+ ''' + table(["Изменение" + S, "Раздел" + S, "Объект" + S, "Было", "Стало", "Дата · источник" + SO], diff) + '''
 </div></div>'''
 screen("ext-28-sravnenie-dat.html", "Хосты", 'Реестр / Хосты / <b>msk1-app-0412</b>', inner28)
 
@@ -164,7 +164,7 @@ rules = ('<div class="card"><h3>Правила <span class="r t2" style="font-we
          '<div><span><span class="sw on"></span> Поставить метку «проверить»</span><b>412 раз · вчера</b></div>'
          '<div><span><span class="sw"></span> Создать обращение в ИТ-поддержку</span><b>выключено</b></div></div></div>'
          '<div class="card"><h3>Новое правило</h3><div class="frm">'
-         '<div><div class="lbl">Когда</div><div class="inp">в представлении появилась строка ▾</div></div>'
+         '<div><div class="lbl">Событие</div><div class="inp">в представлении появилась строка ▾</div></div>'
          '<div><div class="lbl">Условие</div><div class="toolbar"><span class="chip">Сегмент: db-prod ×</span><span class="chip d">+ Условие</span></div></div>'
          '<div><div class="lbl">Действие</div><div class="inp">Создать обращение ▾</div></div>'
          '<div><div class="lbl">Ответственная группа</div><div class="inp">Группа СУБД ▾</div></div>'
@@ -221,7 +221,7 @@ inner32 = hdr("Обнаружение", "1 284", ["Устройства", "Се�
 </div></div>'''
 dr32 = drawer("crm.corp.local", '<span class="tag y">через 12 дн</span>', "10.10.6.30:443 · crm-app-03 · CRM",
  '<div class="card"><h3>Сертификат</h3><div class="lst"><div>Имена<b>crm.corp.local, crm</b></div><div>Издатель<b>Корпоративный УЦ</b></div><div>Действует<b>21.12.2025 — 21.12.2026</b></div><div>Алгоритм<b>RSA 2048 · SHA-256</b></div><div>Отпечаток<b class="mono">3F:A2:…:9C:11</b></div><div>Найден<b>коллектор col-msk1-01 · 09.12</b></div></div></div>'
- '<div class="card"><h3>Где ещё</h3><div class="lst"><div>10.10.6.31:443<b>crm-app-04</b></div><div>10.10.6.32:8443<b>crm-api-01</b></div></div></div>',
+ '<div class="card"><h3>Тот же сертификат</h3><div class="lst"><div>10.10.6.31:443<b>crm-app-04</b></div><div>10.10.6.32:8443<b>crm-api-01</b></div></div></div>',
  ["Создать обращение", "Открыть хост"])
 screen("ext-32-sertifikaty.html", "Обнаружение", 'Сбор данных / <b>Обнаружение</b>', inner32, dr32)
 
@@ -259,14 +259,14 @@ fldt = [(f'<b style="font-weight:500">{a}</b>', f'<span class="t2">{b}</span>', 
 inner34 = hdr("Поля актива", "6", None) + f'''
 <div class="body"><div class="content">
  <div class="toolbar"><span class="inp" style="width:420px">Название поля</span><span class="btn s p">+ Поле</span></div>
- {table(["Поле" + S, "Тип", "В фильтрах и CSV", ">Заполнено" + SO, "Где"], [(a, b, d, e, c) for a, b, c, d, e in fldt], 1)}
+ {table(["Поле" + S, "Тип", "В фильтрах и CSV", ">Заполнено" + SO, "Объекты"], [(a, b, d, e, c) for a, b, c, d, e in fldt], 1)}
 </div></div>'''
 dr34 = drawer("Проект", "", "Список · хост, система",
  '<div class="card"><h3>Настройка</h3><div class="frm">'
  '<div><div class="lbl">Название</div><div class="inp">Проект</div></div>'
  '<div><div class="lbl">Тип</div><div class="inp">Список ▾</div></div>'
  '<div><div class="lbl">Значения</div><div class="toolbar"><span class="chip">Импортозамещение ×</span><span class="chip">ЦОД-2 2026 ×</span><span class="chip">VDI ×</span><span class="chip d">ещё 11</span></div></div>'
- '<div><div class="lbl">Где</div><div class="toolbar"><span class="chip">Хост ×</span><span class="chip">Система ×</span><span class="chip d">+ Объект</span></div></div>'
+ '<div><div class="lbl">Объекты</div><div class="toolbar"><span class="chip">Хост ×</span><span class="chip">Система ×</span><span class="chip d">+ Объект</span></div></div>'
  '<div style="display:flex;gap:8px;align-items:center;font-size:12.5px"><span class="sw on"></span>Показывать в фильтрах и выгрузке CSV</div>'
  '<div style="display:flex;gap:8px;align-items:center;font-size:12.5px"><span class="sw"></span>Обязательное при взятии в учёт</div></div></div>',
  ["Сохранить", "Удалить поле"])

@@ -14,7 +14,7 @@ const critWord:Record<string,string>={unknown:'не задана',low:'низк�
 const reasonText=(n:InfraNode)=>{
  if(n.color==='green')return 'норма';
  if(n.color==='grey')return n.kind==='host'?'нет данных':deviceKinds.includes(n.kind as InfraKind)?'нет данных мониторинга (источники Redfish/SNMP — позже)':'нет данных';
- const r=n.reason;const why=r?(r.code==='ALARM_CRIT'||r.code==='ALARM_WARN'?r.detail??'тревога':r.code==='INVENTORY_STALE'||r.code==='INVENTORY_LOST'?'данные устарели':r.code==='NO_INVENTORY'?'нет инвентаризации':r.code==='HOST_MISSING'?'пропал из сети':r.code.startsWith('BASELINE')?'не по эталону':r.code==='RECONCILIATION_CONFLICT'?'конфликт сопоставления':r.code):'';
+ const r=n.reason;const why=r?(r.code==='ALARM_CRIT'||r.code==='ALARM_WARN'?r.detail??'тревога':r.code==='INVENTORY_STALE'||r.code==='INVENTORY_LOST'?'данные устарели':r.code==='NO_INVENTORY'?'нет инвентаризации':r.code==='HOST_MISSING'?'пропал из сети':r.code.startsWith('BASELINE')?'не по эталону':r.code==='RECONCILIATION_CONFLICT'?'расхождение сопоставления':r.code):'';
  return colorWord[n.color]+': '+(n.via?n.via+(why?' — ':''):'')+why;
 };
 

@@ -12,7 +12,7 @@ def run(script):
     subprocess.run([PY, script], cwd=D, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 # порядок важен: gen28 удаляет 22–26 и 27m, genv3 перезаписывает 22–26 версией 2, gen58 — последним
-run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py")
+run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py"); run("gen16.py")
 
 spec = importlib.util.spec_from_file_location("g58", D / "gen58.py"); g58 = importlib.util.module_from_spec(spec)
 _p = builtins.print; builtins.print = lambda *a, **k: None
@@ -79,6 +79,24 @@ FILES = [
  ("ext-36-oblaka.html", "36-oblaka", "", ""),
  ("ext-37-kubernetes.html", "37-kubernetes", "", ""),
  ("ext-38-dogovory.html", "38-dogovory", "", ""),
+ ("x-39-host-po.html", "39-karta-hosta-po", "", ""),
+ ("x-40-host-polzovateli.html", "40-karta-hosta-polzovateli", "", ""),
+ ("x-41-host-set.html", "41-karta-hosta-set", "", ""),
+ ("x-42-host-razdely.html", "42-karta-hosta-razdely", "", ""),
+ ("x-43-host-istoriya.html", "43-karta-hosta-istoriya", "", ""),
+ ("x-44-host-pustye.html", "44-karta-hosta-pustye", "", ""),
+ ("x-45-istochniki.html", "45-istochniki", "", ""),
+ ("x-46-istochniki-udalit.html", "46-istochniki-udalit", "", ""),
+ ("x-47-celi-sbora.html", "47-istochniki-celi-sbora", "", ""),
+ ("x-48-uchetnye-dannye.html", "48-istochniki-uchetnye-dannye", "", ""),
+ ("x-49-ustanovka-udalenno.html", "49-istochniki-ustanovka-udalenno", "", ""),
+ ("x-50-ustanovka-hod.html", "50-istochniki-ustanovka-hod", "", ""),
+ ("x-51-sverka.html", "51-sverka", "", ""),
+ ("x-52-avtonomnyy-audit.html", "52-avtonomnyy-audit", "", ""),
+ ("x-53-avtonomnyy-audit-rezultat.html", "53-avtonomnyy-audit-rezultat", "", ""),
+ ("x-54-vhod.html", "54-vhod", "", ""),
+ ("x-55-org-polzovateli-ad.html", "55-orgstruktura-polzovateli-ad", "", ""),
+ ("x-56-org-administratory.html", "56-orgstruktura-administratory", "", ""),
 ]
 
 NUM = [  # единые демо-цифры: 6 площадок, 1 024 318 хостов, 486 систем

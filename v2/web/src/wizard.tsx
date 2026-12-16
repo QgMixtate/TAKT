@@ -48,7 +48,7 @@ export function SystemWizard({csrf,onDone,onCancel,onExpired}:{csrf:string;onDon
    setCreated(sv.service_uid);setLog(out);dropDraft();
   }catch(e){setError(e);setLog(out);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}
  }
- async function apply(){setBusy(true);setError(null);try{const r=await api.rsmApplyRules(csrf);setApplied('Правила применены ко всем хостам: привязано '+r.bound+', предложено '+r.proposed+(r.conflicts?', конфликтов '+r.conflicts:''))}catch(e){setError(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
+ async function apply(){setBusy(true);setError(null);try{const r=await api.rsmApplyRules(csrf);setApplied('Правила применены ко всем хостам: привязано '+r.bound+', предложено '+r.proposed+(r.conflicts?', расхождений '+r.conflicts:''))}catch(e){setError(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  const sysName=(uid:string)=>systems?.items.find(s=>s.service_uid===uid)?.name??uid.slice(0,8);
  const subj=(id:string)=>people.find(p=>p.subject_id===id)?.name??'не задан';
  const side=<>

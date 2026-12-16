@@ -168,7 +168,7 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
    {isAdmin&&(segs?.items??[]).some(g=>g.active)?(()=>{const act_=(segs?.items??[]).filter(g=>g.active),on=act_.filter(g=>g.auto_collect).length;
     // C58.15: автосбор найденных узлов — цели по портам и учёткам в области, без учётки — минимальная запись
     return <Drop variant="chip-sm" aria="Автосбор" label={'Автосбор: '+(on===act_.length?'вкл':on===0?'выкл':'частично')} value={on===act_.length?'on':on===0?'off':''} options={[['on','включить на всех сегментах'],['off','выключить на всех сегментах']]}
-     onChange={v=>void act(async()=>{for(const g of act_)if(g.auto_collect!==(v==='on'))await api.patchDiscoveryNetwork(g.network_id,csrf,{revision:g.revision,auto_collect:v==='on'});return v==='on'?'Автосбор включён: найденные узлы собираются сами':'Автосбор выключен: узлы — только вручную'})}/>})():null}
+     onChange={v=>void act(async()=>{for(const g of act_)if(g.auto_collect!==(v==='on'))await api.patchDiscoveryNetwork(g.network_id,csrf,{revision:g.revision,auto_collect:v==='on'});return v==='on'?'Автосбор включён: обнаруженные устройства собираются сами':'Автосбор выключен: устройства — только вручную'})}/>})():null}
    {isAdmin&&collectors.length?<span style={{position:'relative'}}><button className="chip sm d" aria-expanded={adding} onClick={()=>setAdding(!adding)}>+ Сегмент вручную</button>
     {adding?<SegmentForm csrf={csrf} site={site} collectors={collectors} onClose={()=>setAdding(false)} onSaved={t=>{setAdding(false);void act(async()=>t)}}/>:null}</span>:null}
   </span></h3>
@@ -228,7 +228,7 @@ function SystemsCard({site,onOpenSystem,onExpired}:{site:Site;onOpenSystem?:(uid
 function HistoryCard({site,ver,onExpired}:{site:Site;ver:number;onExpired:()=>void}){
  const [page]=useLoad(()=>c58.siteHistory(site.site_id,{limit:200}),[site.site_id,ver],onExpired);
  return <div className="card" style={{overflow:'hidden'}}><h3>История площадки<span className="r">{page?n(page.total):'…'}</span></h3>
-  <table><thead><tr><th>Когда</th><th>Кто</th><th>Событие</th><th>Объект</th></tr></thead><tbody>
+  <table><thead><tr><th>Время</th><th>Автор</th><th>Событие</th><th>Объект</th></tr></thead><tbody>
    {(page?.items??[]).map((e:SiteEvent,i)=><tr key={i}><td className="t2">{seen(e.occurred_at)}</td><td>{e.actor==='schedule'?'по расписанию':e.actor}</td><td>{actionName[e.action]??e.action}</td><td className="t2">{e.object_label||(e.object_type==='site'?site.name:e.object_type)}</td></tr>)}
    {page&&!page.items.length?<tr className="empty-row"><td colSpan={4}>Событий пока нет</td></tr>:null}
   </tbody></table></div>;

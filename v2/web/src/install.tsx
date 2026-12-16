@@ -57,7 +57,7 @@ export function InstallPanel({csrf,sources,onExpired,embedded}:{csrf:string;sour
 }
 
 // C52.04: файлы установки выпуска, который работает в центре — администратор и оператор; скачивание — в аудите.
-const componentName:Record<string,string>={agent:'Агент',collector:'Collector',portable:'Portable (без установки)'};
+const componentName:Record<string,string>={agent:'Агент',collector:'Collector',portable:'Автономный аудит (без установки)'};
 const formatHint:Record<string,string>={msi:'MSI — тихая установка, GPO',zip:'архив .exe',deb:'Debian, Ubuntu, Astra',rpm:'RHEL, Rocky, Alma, РЕД ОС, Альт','tar.gz':'архив для любого Linux',exe:'один файл, на флешку',bin:'один файл'};
 const reasonText:Record<string,string>={RELEASE_NOT_INSTALLED:'Центр запущен не из выпуска — файлов установки нет.',RELEASE_VERIFICATION_FAILED:'Файлы выпуска не прошли проверку подписи — раздача отключена, см. журнал центра.',NO_INSTALLERS_IN_RELEASE:'В выпуске нет файлов установки.'};
 const size=(n:number)=>n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' МБ':Math.ceil(n/1024)+' КБ';

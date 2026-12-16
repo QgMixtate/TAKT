@@ -93,7 +93,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
     <text x={p.x} y={p.y+(p.role==='group'?34:p.scale>1.3?34:34)} textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:C.text}}>{p.label}</text>
     {p.sub?<text x={p.x} y={p.y+47} textAnchor="middle" style={{fontSize:9.5,fill:C.muted}}>{p.sub}</text>:null}
    </g>})}
-   {!places.length?<text x={W/2} y={H/2} textAnchor="middle" style={{fontSize:12,fill:C.muted}}>На площадке нет узлов с сетевыми данными</text>:null}
+   {!places.length?<text x={W/2} y={H/2} textAnchor="middle" style={{fontSize:12,fill:C.muted}}>На площадке нет устройств с сетевыми данными</text>:null}
   </svg>
   {tip?<div className="tip" style={{left:tip.x,top:tip.y,flexDirection:'column',alignItems:'flex-start',maxWidth:360}}>{tip.text}</div>:null}
  </div>;
@@ -211,7 +211,7 @@ export function NodePanel({csrf,place,topo,hosts,alarms,onClose,onOpenAsset,onOp
   // паспорт подсети (C53.05): неизвестный шлюз, один IP у разных активов, хосты без свежего сбора
   const own=linksOf(place.id);const gws=own.map(l=>byId.get(l.a===place.id?l.b:l.a)).filter((g):g is TopologyNode=>g?.kind==='gateway');
   const conflicts=own.reduce((t,l)=>t+(l.conflicts?.length??0),0);const stale=hs.filter(h=>hosts.get(h.asset_uid??'')?.freshness!=='fresh').length;
-  const anomalies=[...gws.filter(g=>!g.asset_uid).map(g=>'Неизвестный шлюз '+g.label+' — не найден в реестре'),...(conflicts?['Один IP у разных активов: '+conflicts+' связ.']:[]),...(stale?[stale+' '+plural(stale,'узел','узла','узлов')+' без свежего сбора']:[])];
+  const anomalies=[...gws.filter(g=>!g.asset_uid).map(g=>'Неизвестный шлюз '+g.label+' — не найден в реестре'),...(conflicts?['Один IP у разных активов: '+conflicts+' связ.']:[]),...(stale?[stale+' '+plural(stale,'устройство','устройства','устройств')+' без свежего сбора']:[])];
   return <div className="side-r slide net-panel" role="complementary" aria-label={'Подсеть '+place.sub} style={{width:360}}>{close}
    <div style={{display:'flex',alignItems:'center',gap:8}}><h2 style={{fontFamily:'Manrope',fontSize:19,margin:0}}>{place.label}</h2></div>
    <dl className="kv"><dt>Сеть</dt><dd className="mono">{place.sub}</dd><dt>Хостов</dt><dd>{fmt(hs.length)}</dd>
@@ -263,7 +263,7 @@ export function UnlinkedPanel({csrf,items,switches,canWrite,onClose,onLinked}:{c
   <div className="card"><div className="lst unl">{shown.map(u=><div key={u.node}><span><b>{u.label}</b><small>{u.ip} · {reasonText[u.reason]}</small></span>
    {canWrite&&switches.length?<button className="a" aria-label={'Связать '+u.label} onClick={()=>start(u)}>Связать…</button>:null}</div>)}
    {!all&&items.length>6?<div><button className="a" style={{color:'var(--text-2)'}} onClick={()=>setAll(true)}>ещё {fmt(items.length-6)}</button></div>:null}
-   {!items.length?<div className="muted">Все узлы площадки связаны</div>:null}</div></div>
+   {!items.length?<div className="muted">Все устройства площадки связаны</div>:null}</div></div>
   {cur?<div className="card pad" role="form" aria-label={'Связать '+cur.label}><h3>Связать {cur.label}</h3>
    <Drop block variant="inp" aria="Коммутатор" label={'Коммутатор: '+(curSw?.label??'—')} value={sw} options={own(cur).map(s=>[s.target_id,s.label] as [string,string])} onChange={v=>{setSw(v);setPort(pickPort(switches.find(s=>s.target_id===v)))}}/>
    <Drop block variant="inp" aria="Порт" label={'Порт: '+(port||'—')} value={port} options={(curSw?.ports??[]).map(p=>[p.name,p.name+(p.up?'':' · свободен')] as [string,string])} onChange={setPort}/>
