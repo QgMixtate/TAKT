@@ -97,6 +97,10 @@ export type LoginRole='admin'|'operator'|'viewer'|'requester';
 export type SubjectLogin={role:LoginRole;enabled:boolean;auth_source:'local'|'directory';last_login_at:string|null;password_change_required:boolean};
 export type LoginInfo=SubjectLogin&{user_id:string;username:string;sessions:number;revision:string};
 export type DirectoryPerson={external_id:string;name:string;login:string;mail:string;ou:string;state:'added'|'not_added'|'disabled';subject_id:string|null;has_login:boolean};
+export type SourceLink='online'|'silent'|'off'|'upload'|'pending';
+export type SourceScreenRow={source_id:string;source_kind:'agent'|'collector'|'portable';name:string;site_id:string;site_name:string;state:'pending'|'active'|'revoked'|'disabled';link:SourceLink;last_contact_at:string|null;last_collect_at:string|null;targets:number;hosts:number;version:null};
+export type SourceScreenPage={totals:{all:number;collectors:number;collectors_silent:number;agents:number;agents_silent:number;portable:number;disabled:number};total:number;items:SourceScreenRow[]};
+export type SourceSummary=SourceScreenRow&{segments:string[];sole_hosts:number;target_errors:number};
 export type DirectoryPeoplePage={mode:'all'|'selected'|null;totals:{all:number;added:number;not_added:number;disabled:number};ous:string[];total:number;items:DirectoryPerson[]};
 export type DirectoryPeopleAdded={added:number;logins:number;problems:string[]};
 export type CenterAdmin={user_id:string;username:string;name:string|null;subject_id:string|null;auth_source:'local'|'directory';enabled:boolean;password_change_required:boolean;password_changed_at:string|null;last_login_at:string|null;created_at:string|null;disabled_at:string|null;sessions:number;bootstrap:boolean;revision:string};
@@ -420,6 +424,8 @@ export const api={
  patchWebhook:(id:string,csrf:string,body:{revision:string;active?:boolean})=>call<WebhookSubscription>('/api/v1/webhooks/'+encodeURIComponent(id),'WebhookSubscription',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  webhookDeliveries:(id:string,state:''|'pending'|'delivered'|'dead')=>call<WebhookDeliveryPage>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries'+(state?'?state='+state:''),'WebhookDeliveryPage'),
  retryWebhook:(id:string,event:string,csrf:string)=>call<void>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries/'+encodeURIComponent(event)+'/retry',undefined,{method:'POST',headers:{'X-CSRF-Token':csrf}}),
+ sourcesScreen:(f:{q?:string;kind?:string;link?:string;site?:string;sort?:string;order?:string;offset?:number})=>call<SourceScreenPage>('/api/v1/sources/screen?'+new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)])).toString(),'RSMSourceScreenPage'), // 16.12 макет 45
+ sourceSummary:(id:string)=>call<SourceSummary>('/api/v1/sources/'+encodeURIComponent(id)+'/summary','RSMSourceSummary'),
  directoryPeople:(f:{q?:string;ou?:string;state?:string;offset?:number})=>call<DirectoryPeoplePage>('/api/v1/directory/people?'+new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)])).toString(),'DirectoryPeoplePage'),
  addDirectoryPeople:(csrf:string,body:{external_ids:string[];team_id?:string;login_role?:LoginRole})=>call<DirectoryPeopleAdded>('/api/v1/directory/people/add','DirectoryPeopleAdded',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  directorySync:()=>call<DirectorySyncStatus>('/api/v1/directory-sync','DirectorySyncStatus'),

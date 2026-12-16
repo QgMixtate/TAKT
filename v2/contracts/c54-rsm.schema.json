@@ -4987,6 +4987,279 @@
     "counters"
    ],
    "additionalProperties": false
+  },
+  "SourceScreenRow": {
+   "type": "object",
+   "properties": {
+    "source_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "source_kind": {
+     "enum": [
+      "agent",
+      "collector",
+      "portable"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "state": {
+     "enum": [
+      "pending",
+      "active",
+      "revoked",
+      "disabled"
+     ]
+    },
+    "link": {
+     "enum": [
+      "online",
+      "silent",
+      "off",
+      "upload",
+      "pending"
+     ]
+    },
+    "last_contact_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_collect_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "targets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "version": {
+     "type": "null"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "source_id",
+    "source_kind",
+    "name",
+    "site_id",
+    "site_name",
+    "state",
+    "link",
+    "last_contact_at",
+    "last_collect_at",
+    "targets",
+    "hosts",
+    "version"
+   ]
+  },
+  "SourceScreenPage": {
+   "type": "object",
+   "properties": {
+    "totals": {
+     "type": "object",
+     "properties": {
+      "all": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "collectors": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "collectors_silent": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "agents": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "agents_silent": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "portable": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "disabled": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "all",
+      "collectors",
+      "collectors_silent",
+      "agents",
+      "agents_silent",
+      "portable",
+      "disabled"
+     ],
+     "additionalProperties": false
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 200,
+     "items": {
+      "$ref": "#/$defs/SourceScreenRow"
+     }
+    }
+   },
+   "required": [
+    "totals",
+    "total",
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "SourceSummary": {
+   "type": "object",
+   "properties": {
+    "source_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "source_kind": {
+     "enum": [
+      "agent",
+      "collector",
+      "portable"
+     ]
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "site_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "site_name": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "state": {
+     "enum": [
+      "pending",
+      "active",
+      "revoked",
+      "disabled"
+     ]
+    },
+    "link": {
+     "enum": [
+      "online",
+      "silent",
+      "off",
+      "upload",
+      "pending"
+     ]
+    },
+    "last_contact_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_collect_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "targets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "version": {
+     "type": "null"
+    },
+    "segments": {
+     "type": "array",
+     "maxItems": 500,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+     }
+    },
+    "sole_hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "target_errors": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "source_id",
+    "source_kind",
+    "name",
+    "site_id",
+    "site_name",
+    "state",
+    "link",
+    "last_contact_at",
+    "last_collect_at",
+    "targets",
+    "hosts",
+    "version",
+    "segments",
+    "sole_hosts",
+    "target_errors"
+   ],
+   "additionalProperties": false
   }
  }
 }

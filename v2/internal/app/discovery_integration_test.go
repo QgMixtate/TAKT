@@ -454,6 +454,27 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 		a.CollectedBy == nil || a.CollectedBy.CollectorID != collector || a.CollectedBy.Kind != "ssh" || a.CollectedBy.Address != "10.51.0.10" || a.LastCollectedAt == nil {
 		t.Fatalf("sources overview: %+v", so.Items)
 	}
+	// 16.12 (макеты 45–46): список «Источники» — цель сбора (агент ssh) в нём не показывается, у коллектора 1 цель;
+	// сводка коллектора для панели и окна удаления
+	var sp app.SourceScreenPage
+	_ = json.Unmarshal(call("view51", "GET", "/api/v1/sources/screen?kind=collector", "", 200), &sp)
+	if sp.Total != 1 || len(sp.Items) != 1 || sp.Items[0].SourceID != collector || sp.Items[0].Targets != 1 || sp.Items[0].Kind != "collector" || sp.Totals.Collectors != 1 || sp.Items[0].Version != nil {
+		t.Fatalf("sources screen: %+v", sp)
+	}
+	_ = json.Unmarshal(call("view51", "GET", "/api/v1/sources/screen", "", 200), &sp)
+	for _, x := range sp.Items {
+		if x.SourceID == agentSource {
+			t.Fatal("target agent listed among sources")
+		}
+	}
+	_ = call("view51", "GET", "/api/v1/sources/screen?link=bad", "", 400)
+	_ = call("view51", "GET", "/api/v1/sources/screen?limit=0", "", 400)
+	var ss app.SourceSummary
+	_ = json.Unmarshal(call("view51", "GET", "/api/v1/sources/"+collector+"/summary", "", 200), &ss)
+	if ss.SourceID != collector || ss.Targets != 1 || ss.SoleHosts > ss.Hosts || ss.Segments == nil {
+		t.Fatalf("source summary: %+v", ss)
+	}
+	_ = call("view51", "GET", "/api/v1/sources/"+identifier.New()+"/summary", "", 404)
 	var platform, acquisition string
 	if err := f.pool.QueryRow(f.ctx, "SELECT inventory_platform,acquisition FROM sources.agents WHERE tenant_id=$1 AND source_id=$2", tenant, agentSource).Scan(&platform, &acquisition); err != nil || platform != "linux/amd64" || acquisition != "ssh" {
 		t.Fatal("target agent platform/acquisition", platform, acquisition, err)
