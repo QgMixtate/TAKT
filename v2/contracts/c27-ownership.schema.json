@@ -556,6 +556,155 @@
     "sessions_ended"
    ],
    "additionalProperties": false
+  },
+  "CenterAdmin": {
+   "type": "object",
+   "description": "16.12 (макет 56): учётка с ролью «Администратор» центра; секретов нет",
+   "properties": {
+    "user_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "username": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "name": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 512
+    },
+    "subject_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "auth_source": {
+     "enum": [
+      "local",
+      "directory"
+     ]
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "password_change_required": {
+     "type": "boolean"
+    },
+    "password_changed_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "last_login_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "created_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "disabled_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "sessions": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "bootstrap": {
+     "type": "boolean"
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]{0,19}$"
+    }
+   },
+   "required": [
+    "user_id",
+    "username",
+    "name",
+    "subject_id",
+    "auth_source",
+    "enabled",
+    "password_change_required",
+    "password_changed_at",
+    "last_login_at",
+    "created_at",
+    "disabled_at",
+    "sessions",
+    "bootstrap",
+    "revision"
+   ],
+   "additionalProperties": false
+  },
+  "CenterAdminPage": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "maxItems": 10000,
+     "items": {
+      "$ref": "#/$defs/CenterAdmin"
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "CenterAdminResult": {
+   "type": "object",
+   "properties": {
+    "admin": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/CenterAdmin"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "one_time_password": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 64
+    },
+    "sessions_ended": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "admin",
+    "one_time_password",
+    "sessions_ended"
+   ],
+   "additionalProperties": false
   }
  }
 }

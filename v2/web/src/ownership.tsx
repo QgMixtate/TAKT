@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {DirectoryTab} from './integrations';
 import {Panel,StateDot} from './ui';
 import {Drop} from './mk';
+import {CenterAdminsTab} from './admins';
 import {api,ApiError,errorMessage,type LoginRole,type SubjectLoginDetail,type AssetAssignments,type OrgOverview,type RoleName,type Subject,type WorklistItem,type WorklistPage,type Ticket} from './api';
 
 // C27 — ответственность в Web: роли актива и история передач, рабочие списки и массовое назначение, оргструктура.
@@ -129,7 +130,7 @@ function LoginPanel({person,csrf,onExpired,onChanged}:{person:Subject;csrf:strin
 export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  // итоговые макеты 17–18: «Оргструктура N» и счётчики, слева — команды, в центре — сотрудники и команды с поиском и
  // фильтром «Вход в ТАКТ», справа — карточка сотрудника с блоком «Вход в ТАКТ». Каталог AD/LDAP — отдельным видом.
- const [inactive,setInactive]=useState(false),[tab,setTab]=useState<'people'|'directory'>('people');
+ const [inactive,setInactive]=useState(false),[tab,setTab]=useState<'people'|'directory'|'admins'>('people');
  const [subjects,reload]=useSubjects(onExpired,inactive);
  const [org,setOrg]=useState<OrgOverview|null>(null),[n,setN]=useState(0);
  useEffect(()=>{api.orgOverview().then(setOrg).catch(e=>expired(e,onExpired))},[n]);
@@ -149,9 +150,12 @@ export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  const withLogin=people.filter(p=>p.login).length,admins=people.filter(p=>p.login?.role==='admin').length,otpWait=people.filter(p=>p.login?.password_change_required).length;
  const item=(key:string,label:string,count:number,sub=false)=><button key={key} className={'org-item'+(group===key?' on':'')+(sub?' sub':'')} onClick={()=>{setGroup(key);setSel(null)}}><span>{label}</span><span className="muted">{count}</span></button>;
  const loginCell=(s:Subject)=>s.kind==='team'?<span className="muted">нет входа</span>:s.login?<span><span className={'hdot h-'+(!s.login.enabled?'grey':s.login.password_change_required||s.login.role==='viewer'?'yellow':'green')}/> {loginRoleNames[s.login.role]}{s.login.enabled?'':' · вход запрещён'}{s.login.password_change_required?' · ждёт смены пароля':''}</span>:<span className="muted">—</span>;
- if(tab==='directory')return <div className="mk org-mk"><div className="ttl" style={{display:'flex',alignItems:'center',gap:12}}><h1>Каталог AD/LDAP</h1><span style={{flex:1}}/><button className="btn" onClick={()=>setTab('people')}>← К оргструктуре</button></div><div className="body"><div className="content legacy"><DirectoryTab csrf={csrf} onExpired={onExpired} onSynced={refresh}/></div></div></div>;
+ const tabs=<div className="tabs" role="tablist" aria-label="Разделы оргструктуры" style={{borderBottom:'1px solid var(--line)',marginTop:6}}>{([['people','Сотрудники и команды'],['directory','Пользователи AD'],['admins','Администраторы центра']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>{setTab(k);setSel(null)}}>{l}</button>)}</div>;
+ const title=(right?:React.ReactNode)=><div className="ttl"><div style={{display:'flex',alignItems:'center',gap:12}}><h1>Оргструктура <small>{people.length}</small></h1><span style={{flex:1}}/>{right}</div>{tabs}</div>;
+ if(tab==='admins')return <div className="mk org-mk">{title()}<CenterAdminsTab csrf={csrf} onExpired={onExpired}/></div>;
+ if(tab==='directory')return <div className="mk org-mk">{title()}<div className="body"><div className="content legacy"><DirectoryTab csrf={csrf} onExpired={onExpired} onSynced={refresh}/></div></div></div>;
  return <div className="mk org-mk">
-  <div className="ttl" style={{display:'flex',alignItems:'center',gap:12}}><h1>Оргструктура <small>{people.length}</small></h1><span style={{flex:1}}/><button className="btn" onClick={()=>setTab('directory')}>Каталог AD/LDAP</button><button className="btn" onClick={()=>{setAdding(true);setSel(null)}}>+ Добавить</button></div>
+  {title(<button className="btn" onClick={()=>{setAdding(true);setSel(null)}}>+ Добавить</button>)}
   <div className="kpis"><button className={'kpi'+(group==='all'&&loginF==='any'?' on':'')} onClick={()=>{setGroup('all');setLoginF('any')}}><b>{people.length}</b>сотрудников</button><button className={'kpi'+(group==='login'?' on':'')} onClick={()=>{setGroup('login');setLoginF('any')}}><b>{withLogin}</b>входят в ТАКТ</button><span className="kpi"><b>{admins}</b>{admins===1?'администратор':admins<5?'администратора':'администраторов'}</span>{otpWait?<span className="kpi w"><b>{otpWait}</b>ещё не сменил разовый пароль</span>:null}</div>
   <div className="body org-body">
    <nav className="org-left" aria-label="Подразделения и команды">{item('all','Все сотрудники',people.length+teams.length)}{item('login','С входом в ТАКТ',withLogin)}{item('none','Без команды',people.filter(p=>!inTeam.has(p.subject_id)).length)}
