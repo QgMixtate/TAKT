@@ -290,7 +290,7 @@ SELECT n.network_id::text AS id,n.site_id::text AS site,COALESCE(st.name,'') AS 
  (n.origin='reported' AND r.collected_at IS NOT NULL AND (n.reported_at IS NULL OR n.reported_at < r.received_at)) AS stale,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present')::int AS present,
  (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='missing')::int AS missing,
- (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present' AND h.disposition='new')::int AS new_hosts,
+ (SELECT count(*) FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id AND h.state='present' AND h.disposition='new' AND h.asset_uid IS NULL)::int AS new_hosts,
  lr.requested_at AS last_run_at,lr.state AS last_run_state,n.revision::text AS revision,n.created_at,
  (SELECT COALESCE(array_agg(DISTINCT c.kind ORDER BY c.kind),'{}') FROM sources.collect_credentials c WHERE c.tenant_id=n.tenant_id AND c.active AND c.purpose='collect' AND c.kind NOT IN ('yandex_cloud','vk_cloud','sber_cloud')
   AND (c.scope_all OR n.collector_id=ANY(c.scope_collectors) OR n.network_id=ANY(c.scope_networks))) AS creds

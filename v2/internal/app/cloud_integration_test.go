@@ -22,6 +22,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/health"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/cloud/yandex"
 )
 
@@ -222,6 +223,23 @@ func TestC58Clouds(t *testing.T) {
 		t.Fatalf("platform sources %s", raw)
 	}
 
+	// №178: гипервизор KVM (снимок с хоста по SSH) — строкой «гипервизор» с числом ВМ
+	kvm, kvmSrc := identifier.New(), identifier.New()
+	if _, err = f.pool.Exec(f.ctx, "INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'agent',$3,'active',$4)", tenant, kvmSrc, siteID, identifier.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.pool.Exec(f.ctx, "INSERT INTO cmdb.platform_instances(tenant_id,instance_id,platform,instance_key,name,last_snapshot_at,source_id) VALUES($1,$2,'kvm','ssh:10.0.0.2:22:kvm','mvp',now(),$3)", tenant, kvm, kvmSrc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.pool.Exec(f.ctx, "INSERT INTO cmdb.platform_objects(tenant_id,instance_id,ref,kind,name,attrs,first_seen,last_seen) VALUES($1,$2,'vm-1','vm','t31-web','{}',now(),now())", tenant, kvm); err != nil {
+		t.Fatal(err)
+	}
+	raw = call("op58c", "GET", "/api/v1/platform-sources", "", 200)
+	valid("PlatformSourceList", raw)
+	_ = json.Unmarshal(raw, &list)
+	if len(list.Items) != 3 || list.Items[0].Platform != "kvm" || list.Items[0].Kind != "hypervisor" || list.Items[0].VMs != 1 || list.Items[0].State != "ok" || list.Summary["vms"] != 2 {
+		t.Fatalf("kvm platform source %s", raw)
+	}
 	// «Собрать сейчас» — только запрошенная; Yandex ждёт интервала
 	call("op58c", "POST", "/api/v1/cloud-accounts/"+vkAcc.ID+"/collect", "{}", 202)
 	logs = nil

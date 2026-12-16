@@ -75,6 +75,7 @@ type Manager struct {
 
 type targetRun struct {
 	key    string
+	bound  bool // цель была привязана к источнику (agent_source_id)
 	cancel context.CancelFunc
 }
 
@@ -133,13 +134,18 @@ func (c *Manager) Tick(ctx, task context.Context) error {
 		}
 		seen[t.ID] = true
 		if r, ok := set.runs[t.ID]; ok {
-			if r.key == t.key() {
+			// №169: центр снял привязку (цель отключили и включили) — перезапуск цикла, чтобы сбросить личность цели
+			if r.key == t.key() && !(r.bound && t.Source == nil) {
+				if t.Source != nil && !r.bound {
+					r.bound = true
+					set.runs[t.ID] = r
+				}
 				continue
 			}
 			r.cancel()
 		}
 		runCtx, cancel := context.WithCancel(ctx)
-		set.runs[t.ID] = targetRun{key: t.key(), cancel: cancel}
+		set.runs[t.ID] = targetRun{key: t.key(), bound: t.Source != nil, cancel: cancel}
 		go c.runTarget(runCtx, t)
 	}
 	for id, r := range set.runs {

@@ -191,7 +191,7 @@ func (r *Registry) CloudTick(ctx context.Context, log func(string)) {
 // PlatformSourceRow — строка списка «Источники → Платформы».
 type PlatformSourceRow struct {
 	ID            string     `json:"id"`
-	Kind          string     `json:"kind"` // target | cloud | directory
+	Kind          string     `json:"kind"` // target | cloud | directory | hypervisor
 	Platform      string     `json:"platform"`
 	Name          string     `json:"name"`
 	Site          *string    `json:"site"`
@@ -254,7 +254,24 @@ func (r *Registry) platformSources(ctx context.Context, tx pgx.Tx, tenant string
 			Error: a.LastError, LastCollected: a.LastCollected, VMs: a.Counts["vms"], Instance: a.Instance}
 		rows = append(rows, row)
 	}
+	used := map[string]bool{}
+	for _, x := range rows {
+		if x.Instance != nil {
+			used[*x.Instance] = true
+		}
+	}
 	for _, p := range insts {
+		// №178: KVM и Hyper-V снимает сам хост (цель SSH или агент) — строкой «гипервизор», а не целью платформы
+		if (p.Platform == "kvm" || p.Platform == "hyperv") && !used[p.ID] {
+			id := p.ID
+			row := PlatformSourceRow{ID: p.ID, Kind: "hypervisor", Platform: p.Platform, Name: p.Name, State: rowState(false, p.LastSnapshotAt, nil, 6*3600),
+				LastCollected: p.LastSnapshotAt, VMs: p.Objects["vm"], Instance: &id}
+			if len(p.Errors) > 0 {
+				row.State = "stale"
+			}
+			rows = append(rows, row)
+			continue
+		}
 		if p.Platform != "ad" {
 			continue
 		}
@@ -266,7 +283,7 @@ func (r *Registry) platformSources(ctx context.Context, tx pgx.Tx, tenant string
 		}
 		rows = append(rows, row)
 	}
-	order := map[string]int{"vsphere": 0, "ovirt": 1, "proxmox": 2, "yandex_cloud": 3, "vk_cloud": 4, "sber_cloud": 5, "kubernetes": 6, "redfish": 7, "ad": 8}
+	order := map[string]int{"vsphere": 0, "ovirt": 1, "proxmox": 2, "kvm": 2, "hyperv": 2, "yandex_cloud": 3, "vk_cloud": 4, "sber_cloud": 5, "kubernetes": 6, "redfish": 7, "ad": 8}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if order[rows[i].Platform] != order[rows[j].Platform] {
 			return order[rows[i].Platform] < order[rows[j].Platform]

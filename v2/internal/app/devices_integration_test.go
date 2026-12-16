@@ -146,7 +146,8 @@ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6::int[],now()-interval '1 day',now
 	if p := list("in_registry=true"); p.Total != 1 || p.Items[0].IP != "192.0.2.1" || p.Items[0].Asset == nil || *p.Items[0].Asset != known {
 		t.Fatalf("in registry %+v", p)
 	}
-	if p := list("disposition=new&site=" + siteID + "&limit=2"); p.Total != 5 || len(p.Items) != 2 {
+	// №174: «Не в учёте» — без узлов, адрес которых уже есть в реестре (192.0.2.1)
+	if p := list("disposition=new&site=" + siteID + "&limit=2"); p.Total != 4 || len(p.Items) != 2 {
 		t.Fatalf("new devices page %+v", p)
 	}
 	// C58.07 «Группировать: сегмент» — сначала по сегменту (имени), внутри — по выбранному столбцу

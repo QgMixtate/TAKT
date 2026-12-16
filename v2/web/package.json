@@ -8,7 +8,7 @@
   },
   "scripts": {
     "generate": "openapi-typescript ../contracts/openapi.json -o src/generated/c03.ts && openapi-typescript ../contracts/c09.openapi.json -o src/generated/c09.ts && node scripts/validators.mjs",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node scripts/validator_names.mjs",
     "build": "npm run check && vite build && node scripts/manifest.mjs",
     "dev": "vite --host 127.0.0.1",
     "preview": "vite preview --host 127.0.0.1"

@@ -961,7 +961,7 @@
    "additionalProperties": false
   },
   "PlatformSourceRow": {
-   "description": "C58.14 (макет 36): строка «Источники → Платформы» — цель коллектора, облако или каталог AD",
+   "description": "C58.14 (макет 36): строка «Источники → Платформы» — цель коллектора, облако, каталог AD или гипервизор KVM/Hyper-V (снимок с хоста, ISSUES №178)",
    "type": "object",
    "additionalProperties": false,
    "required": [
@@ -985,7 +985,8 @@
      "enum": [
       "target",
       "cloud",
-      "directory"
+      "directory",
+      "hypervisor"
      ]
     },
     "platform": {
@@ -998,7 +999,9 @@
       "yandex_cloud",
       "vk_cloud",
       "sber_cloud",
-      "ad"
+      "ad",
+      "kvm",
+      "hyperv"
      ]
     },
     "name": {

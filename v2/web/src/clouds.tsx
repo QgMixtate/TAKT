@@ -9,8 +9,8 @@ import {Drop,Th,n,plural,seen,since} from './mk';
 // подключение (тип, учётные данные, каталоги или проекты, расписание), «Собрано», «Собрать сейчас», «Проверить подключение».
 
 const typeName:Record<PlatformSourceRow['platform'],string>={vsphere:'VMware vSphere',ovirt:'zVirt',proxmox:'Proxmox VE',redfish:'Redfish (BMC)',kubernetes:'Kubernetes',
- yandex_cloud:'Yandex Cloud',vk_cloud:'VK Cloud',sber_cloud:'SberCloud',ad:'Active Directory'};
-const letter:Record<PlatformSourceRow['platform'],string>={vsphere:'V',ovirt:'Z',proxmox:'P',redfish:'R',kubernetes:'K',yandex_cloud:'Y',vk_cloud:'K',sber_cloud:'S',ad:'A'};
+ yandex_cloud:'Yandex Cloud',vk_cloud:'VK Cloud',sber_cloud:'SberCloud',ad:'Active Directory',kvm:'KVM',hyperv:'Hyper-V'};
+const letter:Record<PlatformSourceRow['platform'],string>={vsphere:'V',ovirt:'Z',proxmox:'P',redfish:'R',kubernetes:'K',yandex_cloud:'Y',vk_cloud:'K',sber_cloud:'S',ad:'A',kvm:'K',hyperv:'H'};
 const providers:[CloudProvider,string][]=[['yandex_cloud','Yandex Cloud'],['vk_cloud','VK Cloud'],['sber_cloud','SberCloud']];
 const schedules:[string,string][]=[['900','каждые 15 мин'],['3600','каждый час'],['21600','каждые 6 ч'],['86400','раз в сутки']];
 const scheduleName=(s:number)=>schedules.find(([k])=>Number(k)===s)?.[1]??('каждые '+Math.round(s/60)+' мин');
@@ -27,7 +27,7 @@ const lastCell=(r:PlatformSourceRow)=>r.state==='error'?<span className="bad-t">
  :r.state==='pending'?<span className="t2"><span className="dot" style={{background:'var(--muted)'}}/>ждёт сбора</span>
  :r.state==='disabled'?<span className="t2"><span className="dot" style={{background:'var(--line)'}}/>отключено</span>
  :<span><span className="dot" style={{background:'var(--ok)'}}/>{seen(r.last_collected_at)}</span>;
-const siteText=(r:PlatformSourceRow)=>r.kind==='cloud'?'облако':r.kind==='directory'?'все':r.site??'—';
+const siteText=(r:PlatformSourceRow)=>r.kind==='cloud'?'облако':r.kind==='directory'?'все':r.kind==='hypervisor'?'хост':r.site??'—';
 type View='all'|'clouds'|'problems';
 
 export function PlatformsPage({csrf,isAdmin,canRun,onExpired,tabs}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;tabs:React.ReactNode}){
@@ -91,7 +91,7 @@ function SourcePanel({row,csrf,canRun,onExpired,onClose,onChanged}:{row:Platform
    {row.kind!=='directory'?<div>ВМ<b>{n(row.vms)}</b></div>:null}
    {row.error?<div>Ошибка<b className="bad-t">{reasonText(row.error,row.platform)}</b></div>:null}
   </div></div>
-  {row.kind==='target'?<p className="note">Адрес, учётка и доверие к сертификату — в «Источники → Цели сбора».</p>:<p className="note">Каталог AD синхронизирует центр по настройкам «Интеграции → Каталог».</p>}
+  {row.kind==='target'?<p className="note">Адрес, учётка и доверие к сертификату — в «Источники → Цели сбора».</p>:row.kind==='hypervisor'?<p className="note">Снимок гипервизора присылает сам хост: цель сбора SSH (virsh --readonly) или агент.</p>:<p className="note">Каталог AD синхронизирует центр по настройкам «Интеграции → Каталог».</p>}
   {note?<div className="note" role="status">{note}</div>:null}{err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
   {row.kind==='target'&&canRun?<div className="toolbar"><button className="btn p" disabled={busy} onClick={()=>void collect()}>Собрать сейчас</button></div>:null}
  </div>;

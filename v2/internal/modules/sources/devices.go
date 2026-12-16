@@ -119,14 +119,15 @@ LEFT JOIN scope.sites st ON st.tenant_id=n.tenant_id AND st.site_id=n.site_id
 WHERE h.tenant_id=$1 AND ($2='' OR n.site_id::text=$2) AND ($3='' OR n.collector_id::text=$3) AND ($4='' OR h.network_id::text=$4)
  AND ($5='' OR h.ip BETWEEN NULLIF($5,'')::inet AND NULLIF($6,'')::inet)
  AND ($7='' OR position($7 in COALESCE(h.ptr_name,''))>0 OR position($7 in COALESCE(h.mac,''))>0)
- AND ($8='' OR h.disposition=$8) AND ($9='' OR h.state=$9) AND ($10=0 OR $10=ANY(h.ports))
+ AND ($9='' OR h.state=$9) AND ($10=0 OR $10=ANY(h.ports))
  AND ($11::timestamptz IS NULL OR h.last_seen >= $11) AND ($12::timestamptz IS NULL OR h.first_seen <= $12)),
 s AS (SELECT d.*,COALESCE((SELECT array_agg(DISTINCT sv.name ORDER BY sv.name) FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id
   JOIN cmdb.environments en ON en.tenant_id=c.tenant_id AND en.environment_id=c.environment_id JOIN cmdb.services sv ON sv.tenant_id=en.tenant_id AND sv.service_uid=en.service_uid
   WHERE b.tenant_id=$1 AND b.asset_uid::text=d.asset AND b.status='active'),'{}') AS systems FROM d)
 SELECT network,network_name,cidr,site,site_name,collector,host(ip),mac,ptr_name,ports,icmp,kind,state,first_seen,last_seen,disposition,disposition_reason,disposition_by,disposition_at,
  take_state,asset,systems,bind_component,targets,auto_state,auto_kind,count(*) OVER()
-FROM s WHERE ($13='' OR kind=$13) AND ($14='' OR (asset IS NOT NULL)=($14='true')) AND ($15='' OR (cardinality(systems)>0)=($15='true'))
+FROM s WHERE ($8='' OR ($8='ignored' AND disposition='ignored') OR ($8='new' AND disposition='new' AND asset IS NULL)
+  OR ($8='taken' AND disposition<>'ignored' AND (disposition='taken' OR asset IS NOT NULL))) AND ($13='' OR kind=$13) AND ($14='' OR (asset IS NOT NULL)=($14='true')) AND ($15='' OR (cardinality(systems)>0)=($15='true'))
  AND ($21='' OR ($21='problem' AND auto_state IN ('no_credential','credentials_failed','platform_no_credential')) OR auto_state=$21)
 ORDER BY
  CASE WHEN $20='network' THEN lower(network_name) END, CASE WHEN $20='network' THEN network END, CASE WHEN $20='site' THEN lower(site_name) END,
@@ -311,7 +312,30 @@ WHERE h.tenant_id=$1 AND h.network_id=$2 AND h.ip=$3::inet AND n.active`, tenant
 		}
 		kind := in.Kind
 		if kind == "" || kind == "auto" {
-			kind = autoKind(ports)
+			// №172: на узле с агентом цель не нужна; платформа (ESXi и т. п.) собирается целью платформы, а не SSH
+			if asset, e := assetByIP(ctx, tx, tenant, x.IP); e != nil {
+				return nil, e
+			} else if asset != nil {
+				if agent, e := hasAgent(ctx, tx, tenant, *asset); e != nil {
+					return nil, e
+				} else if agent {
+					o.Code = "AGENT_PRESENT"
+					out = append(out, o)
+					continue
+				}
+			}
+			if in.Credential == "" {
+				var ptr *string
+				if e = tx.QueryRow(ctx, "SELECT ptr_name FROM sources.discovery_hosts WHERE tenant_id=$1 AND network_id=$2 AND ip=$3::inet", tenant, x.Network, x.IP).Scan(&ptr); e != nil {
+					return nil, e
+				}
+				if kind, e = platformOf(ctx, tx, tenant, x.Network, x.IP, ports, ptr); e != nil {
+					return nil, e
+				}
+			}
+			if kind == "" {
+				kind = autoKind(ports)
+			}
 		}
 		if kind == "" {
 			o.Code = "NO_METHOD" // нет открытых 22/5985/5986/161
@@ -429,4 +453,15 @@ func firstErr(e, fallback error) error {
 		return e
 	}
 	return fallback
+}
+
+// LinkRegisteredHosts — узлы сегмента со статусом «не в учёте», адрес которых уже есть в реестре (по сетевому разделу профиля),
+// переводятся в «в учёте» с этим активом: иначе «Не в учёте» и счётчики показывают узлы реестра (ISSUES №174).
+func LinkRegisteredHosts(ctx context.Context, tx pgx.Tx, tenant, network string) error {
+	_, e := tx.Exec(ctx, `UPDATE sources.discovery_hosts h SET disposition='taken',asset_uid=m.asset_uid,disposition_at=now(),disposition_by='registry'
+FROM (SELECT h2.network_id,h2.ip,(SELECT f.asset_uid FROM inventory.record_facts12 f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
+   WHERE f.tenant_id=h2.tenant_id AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h2.ip))) LIMIT 1) AS asset_uid
+  FROM sources.discovery_hosts h2 WHERE h2.tenant_id=$1 AND h2.network_id=$2 AND h2.disposition='new' AND h2.asset_uid IS NULL) m
+WHERE h.tenant_id=$1 AND h.network_id=m.network_id AND h.ip=m.ip AND m.asset_uid IS NOT NULL`, tenant, network)
+	return e
 }

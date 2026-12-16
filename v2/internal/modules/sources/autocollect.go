@@ -65,6 +65,23 @@ func platformKindPort(kind string) bool {
 	return kind == "vsphere" || kind == "ovirt" || kind == "proxmox" || kind == "redfish" || kind == "kubernetes"
 }
 
+// platformOf — вид платформы узла обследования по портам, сертификатам TLS и имени PTR; пусто — не платформа.
+func platformOf(ctx context.Context, tx pgx.Tx, tenant, network, ip string, ports []int32, ptr *string) (string, error) {
+	rows, e := tx.Query(ctx, "SELECT subject||' '||issuer||' '||array_to_string(names,' ') FROM sources.discovery_certificates WHERE tenant_id=$1 AND network_id=$2 AND ip=$3::inet", tenant, network, ip)
+	if e != nil {
+		return "", e
+	}
+	certs, e := pgx.CollectRows(rows, pgx.RowTo[string])
+	if e != nil {
+		return "", e
+	}
+	name := ""
+	if ptr != nil {
+		name = *ptr
+	}
+	return PlatformKind(ports, certs, name), nil
+}
+
 // assetByIP — актив реестра с этим адресом (как в «Взять в учёт»).
 func assetByIP(ctx context.Context, tx pgx.Tx, tenant, ip string) (*string, error) {
 	var asset *string
@@ -158,7 +175,17 @@ func (st Store) AutoCollect(ctx context.Context, tx pgx.Tx, tenant, network stri
 		var tauto bool
 		var terr *string
 		e = tx.QueryRow(ctx, `SELECT target_id::text,kind,auto,last_error FROM sources.remote_targets WHERE tenant_id=$1 AND address=$2::inet AND state<>'disabled'
-ORDER BY auto,created_at LIMIT 1`, tenant, ip).Scan(&tid, &tkind, &tauto, &terr)
+ORDER BY kind IN ('vsphere','ovirt','proxmox','redfish','kubernetes') DESC,auto,created_at LIMIT 1`, tenant, ip).Scan(&tid, &tkind, &tauto, &terr)
+		if e == nil && !platformKindPort(tkind) && terr != nil && *terr != "" {
+			// №170: цель другого способа с отказом (например SSH auth_failed на ESXi) не мешает цели платформы
+			pk, err := platformOf(ctx, tx, tenant, network, ip, ports, ptr)
+			if err != nil {
+				return out, err
+			}
+			if pk != "" {
+				e = pgx.ErrNoRows
+			}
+		}
 		switch {
 		case e == nil:
 			state, kind = AutoTarget, tkind
@@ -191,19 +218,10 @@ ORDER BY auto,created_at LIMIT 1`, tenant, ip).Scan(&tid, &tkind, &tauto, &terr)
 			}
 		}
 		if state == "" {
-			rows, e := tx.Query(ctx, "SELECT subject||' '||issuer||' '||array_to_string(names,' ') FROM sources.discovery_certificates WHERE tenant_id=$1 AND network_id=$2 AND ip=$3::inet", tenant, network, ip)
-			if e != nil {
+			if kind, e = platformOf(ctx, tx, tenant, network, ip, ports, ptr); e != nil {
 				return out, e
 			}
-			certs, e := pgx.CollectRows(rows, pgx.RowTo[string])
-			if e != nil {
-				return out, e
-			}
-			name := ""
-			if ptr != nil {
-				name = *ptr
-			}
-			if kind = PlatformKind(ports, certs, name); kind != "" {
+			if kind != "" {
 				state = AutoPlatformNoCred
 			} else if kind = autoKind(ports); kind == "" {
 				state = AutoNoMethod
@@ -307,7 +325,8 @@ func (st Store) RetryAutoCollect(ctx context.Context, tx pgx.Tx, tenant string, 
 	rows, e := tx.Query(ctx, `SELECT h.network_id::text,host(h.ip) FROM sources.discovery_hosts h
 JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.network_id AND n.active AND n.auto_collect
 WHERE h.tenant_id=$1 AND h.state='present' AND h.disposition<>'ignored' AND h.auto_excluded_at IS NULL
- AND (h.auto_state IN ('no_credential','platform_no_credential','credentials_failed') OR ($2::uuid[] IS NOT NULL AND h.auto_state IS NULL))
+ AND (h.auto_state IN ('no_credential','platform_no_credential','credentials_failed') OR ($2::uuid[] IS NOT NULL AND h.auto_state IS NULL)
+  OR (h.auto_state IN ('target','platform') AND NOT EXISTS(SELECT 1 FROM sources.remote_targets t WHERE t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled')))
  AND ($2::uuid[] IS NULL OR h.asset_uid=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM inventory.record_facts12 f WHERE f.tenant_id=h.tenant_id AND f.asset_uid=ANY($2::uuid[])
    AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip)))))
 ORDER BY 1,2 LIMIT 2000`, tenant, assets)

@@ -49,7 +49,7 @@ JOIN cmdb.services sv ON sv.tenant_id=e.tenant_id AND sv.service_uid=e.service_u
 (SELECT count(*) FROM itsm.tickets WHERE tenant_id=$1 AND resolved_at IS NULL AND closed_at IS NULL),
 (SELECT count(*) FROM monitoring.alarms WHERE tenant_id=$1 AND state='open'),
 (SELECT count(*) FROM scope.sites WHERE tenant_id=$1),
-(SELECT count(*) FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=$1 AND n.active AND h.state='present' AND h.disposition='new')`, id.TenantID).Scan(&out.Systems, &out.Components, &out.Hosts, &out.Conflicts, &out.Tickets, &out.Alarms, &out.Sites, &out.DiscoveryNew); e != nil {
+(SELECT count(*) FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=$1 AND n.active AND h.state='present' AND h.disposition='new' AND h.asset_uid IS NULL)`, id.TenantID).Scan(&out.Systems, &out.Components, &out.Hosts, &out.Conflicts, &out.Tickets, &out.Alarms, &out.Sites, &out.DiscoveryNew); e != nil {
 		return out, e
 	}
 	mine, e := r.Owners.Worklist(ctx, tx, id.TenantID, id.UserID, "mine", "", 999)

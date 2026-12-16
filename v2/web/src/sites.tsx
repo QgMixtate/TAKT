@@ -1,5 +1,5 @@
 import {Fragment,useEffect,useMemo,useState} from 'react';
-import {api,ApiError,c58,errorMessage,type C58Collector,type CollectorNetworks,type InfraTree,type Segment,type SegmentProposal,type Site,type SiteEvent,type SiteSchedule,type SiteSystem,type Subject,type QualityField} from './api';
+import {api,ApiError,UserError,c58,errorMessage,type C58Collector,type CollectorNetworks,type InfraTree,type Segment,type SegmentProposal,type Site,type SiteEvent,type SiteSchedule,type SiteSystem,type Subject,type QualityField} from './api';
 import {useLoad} from './ui';
 import {Drop,Th,hm,n,plural,seen,since,useOutside} from './mk';
 
@@ -193,8 +193,8 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
 function SegmentForm({csrf,site,collectors,onClose,onSaved}:{csrf:string;site:Site;collectors:C58Collector[];onClose:()=>void;onSaved:(t:string)=>void}){
  const ref=useOutside(true,onClose);
  const [name,setName]=useState(''),[cidr,setCidr]=useState(''),[collector,setCollector]=useState(collectors[0]?.collector_id??''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
- async function save(){setBusy(true);setErr(null);try{const x=await api.createDiscoveryNetwork(csrf,{site_id:site.site_id,collector_id:collector,name:name.trim(),cidr:cidr.trim(),probes:['tcp','arp','icmp'],schedule_minutes:null});onSaved('Сегмент «'+x.name+'» ('+x.cidr+') заведён')}catch(e){setErr(e)}finally{setBusy(false)}}
- return <div className="pop" ref={ref} role="dialog" aria-label="Новый сегмент" style={{right:0,top:'calc(100% + 6px)',width:320,fontWeight:400,color:'var(--text)',fontSize:13}}>
+ async function save(){const m=/^\s*\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})\s*$/.exec(cidr);if(!m){setErr(new UserError('Сеть — адрес IPv4 с маской, например 10.10.20.0/24'));return}if(Number(m[1])<22){setErr(new UserError('Сеть шире /22: заведите её несколькими сегментами /22 или уже'));return}setBusy(true);setErr(null);try{const x=await api.createDiscoveryNetwork(csrf,{site_id:site.site_id,collector_id:collector,name:name.trim(),cidr:cidr.trim(),probes:['tcp','arp','icmp'],schedule_minutes:null});onSaved('Сегмент «'+x.name+'» ('+x.cidr+') заведён')}catch(e){setErr(e)}finally{setBusy(false)}}
+ return <div className="pop" ref={ref} role="dialog" aria-label="Новый сегмент" style={{position:'fixed',left:'50%',top:'18vh',transform:'translateX(-50%)',zIndex:60,width:340,fontWeight:400,color:'var(--text)',fontSize:13,boxShadow:'0 12px 40px rgba(16,24,40,.18)'}}>
   <b style={{fontSize:13.5}}>Сегмент вручную</b>
   <div><div className="lbl">Название</div><input className="inp" aria-label="Название сегмента" value={name} maxLength={128} onChange={e=>setName(e.target.value)} placeholder="Офис, 2 этаж"/></div>
   <div style={{display:'flex',gap:8}}><div style={{flex:1}}><div className="lbl">Сеть (не шире /22)</div><input className="inp" aria-label="Сеть" value={cidr} onChange={e=>setCidr(e.target.value)} placeholder="10.10.20.0/24"/></div>

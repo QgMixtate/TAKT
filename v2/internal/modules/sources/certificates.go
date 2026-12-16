@@ -79,7 +79,7 @@ func (Store) certificates(ctx context.Context, tx pgx.Tx, tenant, sha string, q 
 fc AS (SELECT DISTINCT ON (sha256) sha256,collector_id FROM rs ORDER BY sha256,first_seen,ip,port),
 g AS (SELECT DISTINCT ON (rs.sha256) rs.sha256,subject,names,issuer,self_signed,not_before,not_after,key_alg,sig_hash,ip,port,ptr_name,asset,systems,site,site_name,last_seen,
   min(first_seen) OVER (PARTITION BY rs.sha256) AS first_seen,
-  COALESCE((SELECT min(u.hostname) FROM sources.registration_uses u WHERE u.tenant_id=$1::uuid AND u.source_id=fc.collector_id),'коллектор') AS collector,
+  COALESCE((SELECT min(u.hostname) FROM sources.registration_uses u WHERE u.tenant_id=$1::uuid AND u.source_id=fc.collector_id),left(fc.collector_id::text,8)) AS collector,
   count(*) OVER (PARTITION BY rs.sha256) AS addrs,
   bool_or(cardinality(systems)>0) OVER (PARTITION BY rs.sha256) AS has_system,
   bool_or($8<>'' AND site=$8) OVER (PARTITION BY rs.sha256) AS on_site

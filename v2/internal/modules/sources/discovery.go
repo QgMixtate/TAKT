@@ -692,6 +692,9 @@ WHERE tenant_id=$1 AND network_id=$2 AND state='present' AND last_run_id<>$3 AND
 	if e != nil || len(clean) == 0 {
 		return out, e
 	}
+	if e = LinkRegisteredHosts(ctx, tx, tenant, network); e != nil {
+		return out, e
+	}
 	// C58.07: «Сканировать сейчас» с «собрать подробно» — найденным узлам цели сбора учёткой в области collector
 	// (заданной или подходящей по портам); итог по узлам — в целях сбора, запрос — в аудите scan_requested.
 	ips := make([]string, 0, len(clean))

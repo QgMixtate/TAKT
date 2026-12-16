@@ -157,8 +157,11 @@ WHERE t.tenant_id=$1 AND t.kind='snmp' AND t.state<>'disabled' ORDER BY t.addres
 	if e = rows.Err(); e != nil {
 		return out, e
 	}
-	rows, e = tx.Query(ctx, `SELECT site_id::text FROM sources.sources WHERE tenant_id=$1 AND source_kind='collector' AND state IN ('pending','active') AND site_id IS NOT NULL
-GROUP BY site_id HAVING bool_and(state<>'active' OR last_contact_at IS NULL OR last_contact_at < now()-make_interval(secs=>$2))`, tenant, CollectorOnline.Seconds())
+	rows, e = tx.Query(ctx, `SELECT s.site_id::text FROM sources.sources s WHERE s.tenant_id=$1 AND s.source_kind='collector' AND s.state IN ('pending','active') AND s.site_id IS NOT NULL
+GROUP BY s.site_id HAVING bool_and(s.state<>'active' OR COALESCE(GREATEST(s.last_contact_at,
+ (SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=s.tenant_id AND h.source_id=s.source_id AND h.generation_id=s.generation_id),
+ (SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=s.tenant_id AND d.source_id=s.source_id AND d.generation_id=s.generation_id),
+ (SELECT n.received_at FROM sources.collector_network_reports n WHERE n.tenant_id=s.tenant_id AND n.collector_id=s.source_id)),'-infinity') < now()-make_interval(secs=>$2))`, tenant, CollectorOnline.Seconds())
 	if e != nil {
 		return out, e
 	}

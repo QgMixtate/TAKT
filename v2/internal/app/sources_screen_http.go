@@ -63,16 +63,17 @@ type SourceSummary struct {
 }
 
 // связь: коллектор молчит больше часа, агент — больше суток; носитель на связь не выходит (пакеты загружаются)
-const sourceScreenBase = `WITH b AS (SELECT s.tenant_id,s.source_id,s.source_kind,s.site_id,s.state,s.last_contact_at,s.last_successful_inventory_at,COALESCE(st.name,'') AS site_name,
+var sourceScreenBase = `WITH b0 AS (SELECT s.*,` + sources.ContactSQL("s") + ` AS contact_at FROM sources.sources s WHERE s.tenant_id=$1),
+b AS (SELECT s.tenant_id,s.source_id,s.source_kind,s.site_id,s.state,s.contact_at AS last_contact_at,s.last_successful_inventory_at,COALESCE(st.name,'') AS site_name,
  CASE WHEN s.state IN ('disabled','revoked') THEN 'off' WHEN s.source_kind='portable' THEN 'upload'
   WHEN s.state='pending' THEN 'pending'
-  WHEN s.last_contact_at IS NULL OR s.last_contact_at < now()-CASE WHEN s.source_kind='collector' THEN interval '1 hour' ELSE interval '24 hours' END THEN 'silent'
+  WHEN s.contact_at IS NULL OR s.contact_at < now()-CASE WHEN s.source_kind='collector' THEN interval '1 hour' ELSE interval '24 hours' END THEN 'silent'
   ELSE 'online' END AS link,
  COALESCE((SELECT u.hostname FROM sources.registration_uses u WHERE u.tenant_id=s.tenant_id AND u.source_id=s.source_id ORDER BY u.registered_at DESC LIMIT 1),
   (SELECT i.normalized_value FROM assets.source_records r JOIN assets.asset_identifiers i ON i.tenant_id=r.tenant_id AND i.asset_uid=r.asset_uid AND i.kind='hostname' AND i.valid_to IS NULL
    WHERE r.tenant_id=s.tenant_id AND r.source_id=s.source_id AND s.source_kind='agent' ORDER BY i.normalized_value LIMIT 1),
   CASE s.source_kind WHEN 'collector' THEN 'коллектор ' WHEN 'agent' THEN 'агент ' ELSE 'носитель ' END||left(s.source_id::text,8)) AS name
-FROM sources.sources s LEFT JOIN scope.sites st ON st.tenant_id=s.tenant_id AND st.site_id=s.site_id
+FROM b0 s LEFT JOIN scope.sites st ON st.tenant_id=s.tenant_id AND st.site_id=s.site_id
 WHERE s.tenant_id=$1 AND s.removed_at IS NULL
  AND NOT EXISTS (SELECT 1 FROM sources.agents a WHERE a.tenant_id=s.tenant_id AND a.source_id=s.source_id AND a.acquisition<>'agent'))`
 

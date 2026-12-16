@@ -80,10 +80,13 @@ func reportAddress(raw []byte) *string {
 // Collectors — коллекторы организации (кроме отозванных) с фильтрами; q — часть имени или адреса.
 func (Store) Collectors(ctx context.Context, tx pgx.Tx, tenant string, q CollectorQuery) ([]Collector, int, error) {
 	rows, e := tx.Query(ctx, `SELECT s.source_id::text,COALESCE((SELECT u.hostname FROM sources.registration_uses u WHERE u.tenant_id=s.tenant_id AND u.source_id=s.source_id LIMIT 1),''),
- s.site_id::text,COALESCE(st.name,''),s.state,s.last_contact_at,r.platform,r.received_at,r.interfaces,
+ s.site_id::text,COALESCE(st.name,''),s.state,GREATEST(s.last_contact_at,
+ (SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=s.tenant_id AND h.source_id=s.source_id AND h.generation_id=s.generation_id),
+ (SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=s.tenant_id AND d.source_id=s.source_id AND d.generation_id=s.generation_id),
+ (SELECT n.received_at FROM sources.collector_network_reports n WHERE n.tenant_id=s.tenant_id AND n.collector_id=s.source_id)),r.platform,r.received_at,r.interfaces,
  (SELECT count(*) FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.collector_id=s.source_id AND n.active)::int,
  (SELECT count(*) FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=s.tenant_id AND n.collector_id=s.source_id AND n.active AND h.state='present')::int,
- (SELECT count(*) FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=s.tenant_id AND n.collector_id=s.source_id AND n.active AND h.state='present' AND h.disposition='new')::int,
+ (SELECT count(*) FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=s.tenant_id AND n.collector_id=s.source_id AND n.active AND h.state='present' AND h.disposition='new' AND h.asset_uid IS NULL)::int,
  (SELECT count(*) FROM sources.segment_proposals p WHERE p.tenant_id=s.tenant_id AND p.collector_id=s.source_id AND p.state='proposed')::int,
  (SELECT max(x.requested_at) FROM sources.discovery_runs x JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE x.tenant_id=s.tenant_id AND n.collector_id=s.source_id),
  r.os_name,
@@ -173,3 +176,12 @@ WHERE s.tenant_id=$1 AND s.source_kind='collector' AND s.state IN ('pending','ac
 }
 
 func sortCollectors(c []Collector, less func(i, j int) bool) { sort.SliceStable(c, less) }
+
+// ContactSQL — последний контакт источника с алиасом a таблицы sources.sources: столбец обновляют не все пути связи,
+// поэтому берётся наибольшее из него, пульса текущего поколения, диагностики и отчёта о сетях (ISSUES №175).
+func ContactSQL(a string) string {
+	return `GREATEST(` + a + `.last_contact_at,
+ (SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=` + a + `.tenant_id AND h.source_id=` + a + `.source_id AND h.generation_id=` + a + `.generation_id),
+ (SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=` + a + `.tenant_id AND d.source_id=` + a + `.source_id AND d.generation_id=` + a + `.generation_id),
+ (SELECT n.received_at FROM sources.collector_network_reports n WHERE n.tenant_id=` + a + `.tenant_id AND n.collector_id=` + a + `.source_id))`
+}

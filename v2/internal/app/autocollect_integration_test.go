@@ -246,6 +246,37 @@ func TestC58AutoCollect(t *testing.T) {
 		t.Fatalf("kubernetes target after first snapshot: %s", k8sState)
 	}
 
+	// №170: ручная SSH-цель с отказом входа на ESXi не мешает цели платформы vSphere
+	esxSSH := identifier.New()
+	exec("INSERT INTO sources.remote_targets(tenant_id,target_id,collector_id,address,kind,port,credential_id,last_error) VALUES($1,$2,$3,'10.58.15.40','ssh',22,$4,'ssh:auth_failed')", tenant, esxSSH, source, ssh1)
+	exec("UPDATE sources.discovery_runs SET state='done' WHERE tenant_id=$1", tenant)
+	scan([]sources.FoundHost{{IP: "10.58.15.40", Ports: []int{22, 443}, TLS: cert("esxi01.corp.local", "VMware Installer")}})
+	kindAt := func(ip, kind string) (id string, auto bool) {
+		t.Helper()
+		_ = f.pool.QueryRow(ctx, "SELECT target_id::text,auto FROM sources.remote_targets WHERE tenant_id=$1 AND address=$2::inet AND kind=$3 AND state<>'disabled'", tenant, ip, kind).Scan(&id, &auto)
+		return
+	}
+	if id, auto := kindAt("10.58.15.40", "vsphere"); id == "" || !auto {
+		t.Fatal("ESXi with failing manual ssh target must get vsphere auto target")
+	}
+	if st, _ := state("10.58.15.40"); st != sources.AutoPlatform {
+		t.Fatalf("ESXi state %q", st)
+	}
+	// №171: цель отключили — повтор автосбора («Собрать сейчас», сохранение учётки) заводит автоцель
+	off42 := identifier.New()
+	exec("INSERT INTO sources.remote_targets(tenant_id,target_id,collector_id,address,kind,port,credential_id) VALUES($1,$2,$3,'10.58.15.42','ssh',22,$4)", tenant, off42, source, ssh1)
+	exec("UPDATE sources.discovery_runs SET state='done' WHERE tenant_id=$1", tenant)
+	scan([]sources.FoundHost{{IP: "10.58.15.42", Ports: []int{22}}})
+	if st, _ := state("10.58.15.42"); st != sources.AutoTarget {
+		t.Fatalf("host with manual target %q", st)
+	}
+	exec("UPDATE sources.remote_targets SET state='disabled' WHERE tenant_id=$1 AND target_id=$2", tenant, off42)
+	if r := retry(nil); r.Targets < 1 {
+		t.Fatalf("retry after disabled target %+v", r)
+	}
+	if id, auto := kindAt("10.58.15.42", "ssh"); id == "" || !auto {
+		t.Fatal("disabled target: auto target expected after retry")
+	}
 	// автосбор выключен у сегмента — новые узлы без целей
 	var rev string
 	_ = f.pool.QueryRow(ctx, "SELECT revision::text FROM sources.discovery_networks WHERE tenant_id=$1 AND network_id=$2", tenant, network).Scan(&rev)
@@ -262,6 +293,22 @@ func TestC58AutoCollect(t *testing.T) {
 	}
 	if st, _ := state("10.58.15.20"); st != "" {
 		t.Fatal("auto collect off must not set state", st)
+	}
+	// №172: «собрать подробно» на ESXi (22 и 443 с сертификатом VMware) заводит цель vSphere, а не SSH
+	scan([]sources.FoundHost{{IP: "10.58.15.43", Ports: []int{22, 443}, TLS: cert("esxi02.corp.local", "VMware Installer")}})
+	{
+		tx, _ := f.pool.Begin(ctx)
+		res, e := (sources.Store{}).CollectDevices(ctx, tx, tenant, []sources.DeviceRef{{Network: network, IP: "10.58.15.43"}}, sources.CollectInput{})
+		_ = tx.Commit(ctx)
+		if e != nil || len(res) != 1 || res[0].Result != "done" {
+			t.Fatalf("collect ESXi %+v %v", res, e)
+		}
+		if id, _ := kindAt("10.58.15.43", "vsphere"); id == "" {
+			t.Fatal("collect ESXi must create vsphere target")
+		}
+		if id, _ := kindAt("10.58.15.43", "ssh"); id != "" {
+			t.Fatal("collect ESXi must not create ssh target")
+		}
 	}
 
 	// расписание по умолчанию: сегмент старше последнего срока 23:00 UTC и без полного обследования с тех пор

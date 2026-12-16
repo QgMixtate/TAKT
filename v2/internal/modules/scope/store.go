@@ -20,7 +20,7 @@ import (
 // (выдача grant берёт единственную область площадки). Удалить можно только пустую площадку (FK RESTRICT).
 type Store struct{}
 
-// collectorOnline — collector «в сети», если связь была не позже (как sources.CollectorOnline).
+// collectorOnline — collector «в сети», если связь была не позже (как sources.CollectorOnline); связь — как sources.ContactSQL.
 const collectorOnline = 5 * time.Minute
 
 // ErrNotEmpty — площадку держат collector, агенты, активы, подсети, стойки, история или она последняя (см. Blockers).
@@ -104,9 +104,9 @@ s.code,s.address,COALESCE(tn.name,''),
   JOIN assets.assets a ON a.tenant_id=b.tenant_id AND a.asset_uid=b.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
   WHERE b.tenant_id=s.tenant_id AND a.site_id=s.site_id AND b.status='active' AND b.valid_to IS NULL),
 (SELECT count(*) FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id AND x.source_kind='collector' AND x.state IN ('pending','active')
-  AND (x.last_contact_at IS NULL OR x.last_contact_at < now()-$3::interval)),
-(SELECT min(x.last_contact_at) FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id AND x.source_kind='collector' AND x.state IN ('pending','active')
-  AND x.last_contact_at < now()-$3::interval),
+  AND (GREATEST(x.last_contact_at,(SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=x.tenant_id AND h.source_id=x.source_id AND h.generation_id=x.generation_id),(SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=x.tenant_id AND d.source_id=x.source_id AND d.generation_id=x.generation_id),(SELECT r.received_at FROM sources.collector_network_reports r WHERE r.tenant_id=x.tenant_id AND r.collector_id=x.source_id)) IS NULL OR GREATEST(x.last_contact_at,(SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=x.tenant_id AND h.source_id=x.source_id AND h.generation_id=x.generation_id),(SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=x.tenant_id AND d.source_id=x.source_id AND d.generation_id=x.generation_id),(SELECT r.received_at FROM sources.collector_network_reports r WHERE r.tenant_id=x.tenant_id AND r.collector_id=x.source_id)) < now()-$3::interval)),
+(SELECT min(GREATEST(x.last_contact_at,(SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=x.tenant_id AND h.source_id=x.source_id AND h.generation_id=x.generation_id),(SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=x.tenant_id AND d.source_id=x.source_id AND d.generation_id=x.generation_id),(SELECT r.received_at FROM sources.collector_network_reports r WHERE r.tenant_id=x.tenant_id AND r.collector_id=x.source_id))) FROM sources.sources x WHERE x.tenant_id=s.tenant_id AND x.site_id=s.site_id AND x.source_kind='collector' AND x.state IN ('pending','active')
+  AND GREATEST(x.last_contact_at,(SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=x.tenant_id AND h.source_id=x.source_id AND h.generation_id=x.generation_id),(SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=x.tenant_id AND d.source_id=x.source_id AND d.generation_id=x.generation_id),(SELECT r.received_at FROM sources.collector_network_reports r WHERE r.tenant_id=x.tenant_id AND r.collector_id=x.source_id)) < now()-$3::interval),
 (SELECT count(*) FROM sources.segment_proposals p WHERE p.tenant_id=s.tenant_id AND p.site_id=s.site_id AND p.state='proposed'),
 (SELECT count(*) FROM sources.discovery_networks n WHERE n.tenant_id=s.tenant_id AND n.site_id=s.site_id AND n.active AND n.origin='reported'
   AND n.reported_at < (SELECT max(r.received_at) FROM sources.collector_network_reports r WHERE r.tenant_id=n.tenant_id AND r.collector_id=n.collector_id))

@@ -64,7 +64,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
  return <div className="cv" ref={box} onMouseLeave={()=>setTip(null)}>
   <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
-   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · коллектор '+collector:''}</text>
+   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+(collector.startsWith('коллектор')?'':'коллектор ')+collector:''}</text>
    {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
     <rect width={Math.max(110,74+String(unlinked).length*7)} height="24" rx="12" fill="#FBF3DC"/><text x={Math.max(110,74+String(unlinked).length*7)/2} y="16" textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:'#86600A'}}>Без связей · {fmt(unlinked)}</text></g>:null}
    <g transform={`translate(${W-260},14)`} role="radiogroup" aria-label="Вид схемы">
