@@ -100,6 +100,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 		for route, d := range registry[0].installHandlers() { // C58.05
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
+		for route, d := range registry[0].directoryPeopleHandlers() { // 16.12: «Пользователи AD» (макет 55)
+			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
+		}
 		for route, d := range registry[0].centerAdminHandlers() { // 16.12: администраторы центра (макет 56)
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}

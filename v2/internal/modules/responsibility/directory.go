@@ -18,6 +18,7 @@ import (
 
 type DirPerson struct {
 	GUID, Login, Name, Mail string
+	OU                      string // 16.12: подразделение — DN без первого RDN («OU=ИТ,OU=Москва»)
 	Disabled                bool
 }
 
@@ -32,6 +33,9 @@ type Directory struct {
 	People []DirPerson
 	Teams  []DirTeam
 	Full   bool
+	// SelectedOnly (16.12, режим каталога people=selected): новые люди каталога не заводятся в оргструктуру
+	// автоматически — только выбранные администратором во вкладке «Пользователи AD»; уже заведённые обновляются.
+	SelectedOnly bool
 }
 
 type SyncCounters struct {
@@ -97,7 +101,7 @@ AND NOT EXISTS(SELECT 1 FROM responsibility.subjects s WHERE s.tenant_id=u.tenan
 	return &id, e
 }
 
-func (s Store) upsert(ctx context.Context, tx pgx.Tx, tenant, kind, guid, name, contact string, disabled bool, login string, c *SyncCounters, changes *[]Change, actor string) (string, error) {
+func (s Store) upsert(ctx context.Context, tx pgx.Tx, tenant, kind, guid, name, contact string, disabled bool, login string, create bool, c *SyncCounters, changes *[]Change, actor string) (string, error) {
 	guid = cut(guid, 128)
 	name, contact = cut(name, 512), cut(contact, 512)
 	if guid == "" || name == "" {
@@ -112,8 +116,8 @@ func (s Store) upsert(ctx context.Context, tx pgx.Tx, tenant, kind, guid, name, 
 		return "", e
 	}
 	if cur == nil {
-		if disabled {
-			return "", nil // отключённых в каталоге не заводим
+		if disabled || !create {
+			return "", nil // отключённых в каталоге не заводим; при people=selected — только выбранных
 		}
 		user, e := s.freeLogin(ctx, tx, tenant, login)
 		if e != nil {
@@ -179,7 +183,30 @@ func (s Store) SyncDirectory(ctx context.Context, tx pgx.Tx, tenant string, d Di
 	c := SyncCounters{People: len(d.People), Teams: len(d.Teams), Problems: []string{}}
 	changes := []Change{}
 	seen := map[string]bool{}
+	people := make([]string, 0, len(d.People))
 	for _, p := range d.People {
+		if g := cut(p.GUID, 128); g != "" {
+			people = append(people, g)
+		}
+	}
+	selected := map[string]bool{}
+	if d.SelectedOnly {
+		rows, e := tx.Query(ctx, "SELECT external_id FROM responsibility.directory_people WHERE tenant_id=$1 AND selected AND external_id=ANY($2)", tenant, people)
+		if e != nil {
+			return c, nil, e
+		}
+		ids, e := pgx.CollectRows(rows, pgx.RowTo[string])
+		if e != nil {
+			return c, nil, e
+		}
+		for _, g := range ids {
+			selected[g] = true
+		}
+	}
+	for _, p := range d.People {
+		if e := s.rememberPerson(ctx, tx, tenant, p); e != nil {
+			return c, nil, e
+		}
 		contact := p.Mail
 		if contact == "" {
 			contact = p.Login
@@ -188,13 +215,13 @@ func (s Store) SyncDirectory(ctx context.Context, tx pgx.Tx, tenant string, d Di
 		if strings.TrimSpace(name) == "" {
 			name = p.Login
 		}
-		if _, e := s.upsert(ctx, tx, tenant, "person", p.GUID, name, contact, p.Disabled, p.Login, &c, &changes, actor); e != nil {
+		if _, e := s.upsert(ctx, tx, tenant, "person", p.GUID, name, contact, p.Disabled, p.Login, !d.SelectedOnly || selected[cut(p.GUID, 128)], &c, &changes, actor); e != nil {
 			return c, nil, e
 		}
 		seen[cut(p.GUID, 128)] = true
 	}
 	for _, t := range d.Teams {
-		id, e := s.upsert(ctx, tx, tenant, "team", t.GUID, t.Name, t.Mail, false, "", &c, &changes, actor)
+		id, e := s.upsert(ctx, tx, tenant, "team", t.GUID, t.Name, t.Mail, false, "", true, &c, &changes, actor)
 		if e != nil {
 			return c, nil, e
 		}
@@ -208,6 +235,9 @@ func (s Store) SyncDirectory(ctx context.Context, tx pgx.Tx, tenant string, d Di
 	}
 	if d.Full {
 		if e := s.removeAbsent(ctx, tx, tenant, seen, &c, &changes, actor); e != nil {
+			return c, nil, e
+		}
+		if _, e := tx.Exec(ctx, "DELETE FROM responsibility.directory_people WHERE tenant_id=$1 AND NOT (external_id=ANY($2))", tenant, people); e != nil {
 			return c, nil, e
 		}
 	}
@@ -405,4 +435,66 @@ func PruneSyncRuns(ctx context.Context, tx pgx.Tx, keep int) (int64, error) {
 	tag, e := tx.Exec(ctx, `DELETE FROM responsibility.directory_sync_runs r USING (SELECT tenant_id,run_id,row_number() OVER (PARTITION BY tenant_id ORDER BY started_at DESC,run_id) AS n
 FROM responsibility.directory_sync_runs) x WHERE r.tenant_id=x.tenant_id AND r.run_id=x.run_id AND x.n > $1`, keep)
 	return tag.RowsAffected(), e
+}
+
+// rememberPerson запоминает человека каталога для вкладки «Пользователи AD» (16.12, макет 55): без паролей и групп,
+// флаг selected (выбран администратором) сохраняется между синхронизациями.
+func (s Store) rememberPerson(ctx context.Context, tx pgx.Tx, tenant string, p DirPerson) error {
+	guid := cut(p.GUID, 128)
+	if guid == "" {
+		return nil
+	}
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		name = strings.TrimSpace(p.Login)
+	}
+	if name == "" {
+		name = guid
+	}
+	_, e := tx.Exec(ctx, `INSERT INTO responsibility.directory_people(tenant_id,external_id,login,name,mail,ou,disabled,seen_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,now())
+ON CONFLICT (tenant_id,external_id) DO UPDATE SET login=EXCLUDED.login,name=EXCLUDED.name,mail=EXCLUDED.mail,ou=EXCLUDED.ou,disabled=EXCLUDED.disabled,seen_at=now()`,
+		tenant, guid, cut(p.Login, 256), cut(name, 512), cut(p.Mail, 512), cut(p.OU, 1024), p.Disabled)
+	return e
+}
+
+// AddedPerson — человек каталога, добавленный в оргструктуру из вкладки «Пользователи AD».
+type AddedPerson struct {
+	SubjectID, Login string
+	HasUser          bool
+}
+
+// AddDirectoryPerson (16.12, макет 55) отмечает человека каталога выбранным и заводит (или возвращает) его субъект
+// оргструктуры. Отключённые в каталоге не добавляются (domain.Invalid), неизвестный объект — domain.NotFound.
+func (s Store) AddDirectoryPerson(ctx context.Context, tx pgx.Tx, tenant, guid, actor string) (AddedPerson, error) {
+	var login, name, mail string
+	var disabled bool
+	e := tx.QueryRow(ctx, "UPDATE responsibility.directory_people SET selected=true WHERE tenant_id=$1 AND external_id=$2 RETURNING login,name,mail,disabled", tenant, guid).Scan(&login, &name, &mail, &disabled)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return AddedPerson{}, domain.NotFound
+	}
+	if e != nil {
+		return AddedPerson{}, e
+	}
+	if disabled {
+		return AddedPerson{}, domain.Invalid
+	}
+	contact := mail
+	if contact == "" {
+		contact = login
+	}
+	c := SyncCounters{Problems: []string{}}
+	changes := []Change{}
+	id, e := s.upsert(ctx, tx, tenant, "person", guid, name, contact, false, login, true, &c, &changes, actor)
+	if e != nil {
+		return AddedPerson{}, e
+	}
+	if id == "" {
+		return AddedPerson{}, domain.Invalid
+	}
+	out := AddedPerson{SubjectID: id, Login: login}
+	if e = tx.QueryRow(ctx, "SELECT user_id IS NOT NULL FROM responsibility.subjects WHERE tenant_id=$1 AND subject_id=$2", tenant, id).Scan(&out.HasUser); e != nil {
+		return AddedPerson{}, e
+	}
+	return out, nil
 }

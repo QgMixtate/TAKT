@@ -47,3 +47,18 @@ func TestDirectorySyncConfig(t *testing.T) {
 		t.Fatal("explicit plaintext for development", err)
 	}
 }
+
+// 16.12 (макет 55): подразделение человека каталога — DN без первого RDN и без DC.
+func TestParentDN(t *testing.T) {
+	for dn, want := range map[string]string{
+		"CN=Иванов Иван,OU=ИТ,OU=Москва,DC=corp,DC=example": "OU=ИТ,OU=Москва",
+		"CN=svc,DC=corp,DC=example":         "",
+		"uid=a,ou=people,dc=example,dc=org": "ou=people",
+		"broken":                            "",
+		"":                                  "",
+	} {
+		if got := parentDN(dn); got != want {
+			t.Errorf("parentDN(%q)=%q want %q", dn, got, want)
+		}
+	}
+}

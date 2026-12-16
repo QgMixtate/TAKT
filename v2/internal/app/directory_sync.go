@@ -52,6 +52,9 @@ type DirectorySyncConfig struct {
 	AllowPlaintext   bool   `json:"allow_plaintext,omitempty"`
 	// Имя в сертификате контроллера, если адрес задан IP (сертификат AD выписан на DNS-имя); пусто — хост из url
 	TLSServerName string `json:"tls_server_name,omitempty"`
+	// 16.12 (макет 55): all — все люди каталога сразу в оргструктуре (как раньше); selected — только выбранные
+	// администратором во вкладке «Оргструктура → Пользователи AD»
+	People string `json:"people,omitempty"`
 }
 
 type DirectorySync struct {
@@ -124,6 +127,9 @@ func buildDirectorySync(cfg DirectorySyncConfig, password string, caPEM []byte) 
 	}
 	d := &DirectorySync{Config: cfg, password: password}
 	serverName := u.Hostname()
+	if cfg.People != "" && cfg.People != "all" && cfg.People != "selected" {
+		return nil, errors.New("ldap_sync.people must be all or selected")
+	}
 	if cfg.TLSServerName != "" {
 		if len(cfg.TLSServerName) > 253 || strings.ContainsAny(cfg.TLSServerName, " /:@") {
 			return nil, errors.New("ldap_sync.tls_server_name must be a host name")
@@ -218,7 +224,7 @@ func (d *DirectorySync) members(c *ldap.Conn, e *ldap.Entry) ([]string, error) {
 // Read — снимок каталога: since==nil — полный, иначе изменённые после since объекты.
 func (d *DirectorySync) Read(since *time.Time) (responsibility.Directory, error) {
 	cfg := d.Config
-	out := responsibility.Directory{Full: since == nil}
+	out := responsibility.Directory{Full: since == nil, SelectedOnly: cfg.People == "selected"}
 	c, e := d.connect()
 	if e != nil {
 		return out, e
@@ -241,7 +247,7 @@ func (d *DirectorySync) Read(since *time.Time) (responsibility.Directory, error)
 			name = u.GetAttributeValue("cn")
 		}
 		uac, _ := strconv.ParseInt(u.GetAttributeValue("userAccountControl"), 10, 64)
-		out.People = append(out.People, responsibility.DirPerson{GUID: guid, Login: u.GetAttributeValue(cfg.LoginAttribute), Name: name, Mail: u.GetAttributeValue("mail"), Disabled: uac&2 != 0})
+		out.People = append(out.People, responsibility.DirPerson{GUID: guid, Login: u.GetAttributeValue(cfg.LoginAttribute), Name: name, Mail: u.GetAttributeValue("mail"), OU: parentDN(u.DN), Disabled: uac&2 != 0})
 		byDN[strings.ToLower(u.DN)] = guid
 	}
 	if cfg.GroupFilter == "" {
@@ -708,4 +714,28 @@ func (r *Registry) syncComputers(ctx context.Context, d *DirectorySync) error {
 		return e
 	}
 	return tx.Commit(ctx)
+}
+
+// parentDN — подразделение записи каталога: DN без первого RDN («CN=Иванов,OU=ИТ,DC=corp» → «OU=ИТ,DC=corp»),
+// без доменных компонент DC (они одинаковы у всех и только удлиняют колонку).
+func parentDN(dn string) string {
+	parsed, e := ldap.ParseDN(dn)
+	if e != nil || len(parsed.RDNs) < 2 {
+		return ""
+	}
+	parts := []string{}
+	for _, rdn := range parsed.RDNs[1:] {
+		dc := false
+		vals := []string{}
+		for _, a := range rdn.Attributes {
+			if strings.EqualFold(a.Type, "DC") {
+				dc = true
+			}
+			vals = append(vals, a.Type+"="+a.Value)
+		}
+		if !dc {
+			parts = append(parts, strings.Join(vals, "+"))
+		}
+	}
+	return strings.Join(parts, ",")
 }

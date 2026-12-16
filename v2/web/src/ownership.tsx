@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {DirectoryTab} from './integrations';
+import {DirectoryPeopleTab} from './directory_people';
 import {Panel,StateDot} from './ui';
 import {Drop} from './mk';
 import {CenterAdminsTab} from './admins';
@@ -153,7 +153,7 @@ export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  const tabs=<div className="tabs" role="tablist" aria-label="Разделы оргструктуры" style={{borderBottom:'1px solid var(--line)',marginTop:6}}>{([['people','Сотрудники и команды'],['directory','Пользователи AD'],['admins','Администраторы центра']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>{setTab(k);setSel(null)}}>{l}</button>)}</div>;
  const title=(right?:React.ReactNode)=><div className="ttl"><div style={{display:'flex',alignItems:'center',gap:12}}><h1>Оргструктура <small>{people.length}</small></h1><span style={{flex:1}}/>{right}</div>{tabs}</div>;
  if(tab==='admins')return <div className="mk org-mk">{title()}<CenterAdminsTab csrf={csrf} onExpired={onExpired}/></div>;
- if(tab==='directory')return <div className="mk org-mk">{title()}<div className="body"><div className="content legacy"><DirectoryTab csrf={csrf} onExpired={onExpired} onSynced={refresh}/></div></div></div>;
+ if(tab==='directory')return <div className="mk org-mk">{title()}<DirectoryPeopleTab csrf={csrf} onExpired={onExpired} onChanged={refresh}/></div>;
  return <div className="mk org-mk">
   {title(<button className="btn" onClick={()=>{setAdding(true);setSel(null)}}>+ Добавить</button>)}
   <div className="kpis"><button className={'kpi'+(group==='all'&&loginF==='any'?' on':'')} onClick={()=>{setGroup('all');setLoginF('any')}}><b>{people.length}</b>сотрудников</button><button className={'kpi'+(group==='login'?' on':'')} onClick={()=>{setGroup('login');setLoginF('any')}}><b>{withLogin}</b>входят в ТАКТ</button><span className="kpi"><b>{admins}</b>{admins===1?'администратор':admins<5?'администратора':'администраторов'}</span>{otpWait?<span className="kpi w"><b>{otpWait}</b>ещё не сменил разовый пароль</span>:null}</div>

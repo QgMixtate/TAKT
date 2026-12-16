@@ -693,6 +693,14 @@
      "maxLength": 253,
      "pattern": "^[A-Za-z0-9.-]+$",
      "description": "Имя в сертификате контроллера, если адрес задан IP"
+    },
+    "people": {
+     "type": "string",
+     "enum": [
+      "all",
+      "selected"
+     ],
+     "description": "16.12: all — все люди каталога в оргструктуре; selected — только выбранные во вкладке «Пользователи AD»"
     }
    },
    "required": [

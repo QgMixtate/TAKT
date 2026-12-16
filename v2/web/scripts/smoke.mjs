@@ -236,6 +236,10 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
   await page.getByRole('button',{name:'Разрешить вход в ТАКТ…'}).click();await page.getByLabel('Логин входа').fill('a.ershova');await page.getByLabel('Роль',{exact:true}).selectOption('viewer');
   await page.getByRole('button',{name:'Создать и показать разовый пароль'}).click();const otp=(await page.locator('.otp').textContent()??'').trim();if(!/^[A-Za-z2-9]{4}(-[A-Za-z2-9]{4}){3}$/.test(otp))throw new Error('one-time password not shown');
   await expect(page.getByText('разовый · ждёт смены при первом входе')).toBeVisible();await page.getByRole('dialog',{name:/Разрешить вход в ТАКТ/}).getByRole('button',{name:'Закрыть',exact:true}).click();await expect(page.locator('.otp')).toHaveCount(0);
+  // 16.12, макет 55: «Пользователи AD» — без подключённого каталога вкладка предлагает подключение
+  await page.getByRole('tab',{name:'Пользователи AD'}).click();await expect(page.getByRole('heading',{name:'Каталог не подключён'})).toBeVisible();
+  await page.getByRole('button',{name:'Подключить каталог'}).click();await expect(page.getByRole('button',{name:'← Пользователи AD'})).toBeVisible();await page.getByRole('button',{name:'← Пользователи AD'}).click();
+  checks.push('16.12 AD users tab (mockup 55): empty state without a directory offers the connection');
   // 16.12, макет 56: «Администраторы центра» — список и новый администратор с разовым паролем, показанным один раз
   await page.getByRole('tab',{name:'Администраторы центра'}).click();await expect(page.getByRole('button',{name:config.username,exact:true})).toBeVisible();
   await page.getByRole('button',{name:'+ Администратор'}).click();await page.getByLabel('Логин администратора').fill('backup-admin');await page.getByLabel('Имя администратора').fill('Резервный администратор');await page.getByRole('button',{name:'Создать',exact:true}).click();

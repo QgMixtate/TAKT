@@ -96,6 +96,9 @@ export type Subject={subject_id:string;kind:'person'|'team';name:string;contact:
 export type LoginRole='admin'|'operator'|'viewer'|'requester';
 export type SubjectLogin={role:LoginRole;enabled:boolean;auth_source:'local'|'directory';last_login_at:string|null;password_change_required:boolean};
 export type LoginInfo=SubjectLogin&{user_id:string;username:string;sessions:number;revision:string};
+export type DirectoryPerson={external_id:string;name:string;login:string;mail:string;ou:string;state:'added'|'not_added'|'disabled';subject_id:string|null;has_login:boolean};
+export type DirectoryPeoplePage={mode:'all'|'selected'|null;totals:{all:number;added:number;not_added:number;disabled:number};ous:string[];total:number;items:DirectoryPerson[]};
+export type DirectoryPeopleAdded={added:number;logins:number;problems:string[]};
 export type CenterAdmin={user_id:string;username:string;name:string|null;subject_id:string|null;auth_source:'local'|'directory';enabled:boolean;password_change_required:boolean;password_changed_at:string|null;last_login_at:string|null;created_at:string|null;disabled_at:string|null;sessions:number;bootstrap:boolean;revision:string};
 export type CenterAdminResult={admin:CenterAdmin|null;one_time_password:string|null;sessions_ended:number};
 export type SubjectLoginDetail={subject_id:string;login:LoginInfo|null;one_time_password:string|null;sessions_ended:number};
@@ -173,7 +176,7 @@ export type WebhookList={tenant_id:string;enabled:boolean;can_enable:boolean;eve
 export type WebhookCreated={subscription:WebhookSubscription;signing_secret:string};
 export type WebhookDelivery={event_id:string;event_type:WebhookEventType;occurred_at:string;state:'pending'|'delivered'|'dead';attempts:number;next_attempt_at:string|null;last_status:number|null;last_error:string|null;delivered_at:string|null};
 export type WebhookDeliveryPage={tenant_id:string;subscription_id:string;items:WebhookDelivery[]};
-export type DirectoryWebSettings={url:string;base_dn:string;bind_dn:string;user_filter?:string;group_filter?:string;guid_attribute?:string;login_attribute?:string;changed_attribute?:string;interval_minutes?:number;full_sync_hours?:number;ca_certificate_pem?:string;tls_server_name?:string};
+export type DirectoryWebSettings={url:string;base_dn:string;bind_dn:string;user_filter?:string;group_filter?:string;guid_attribute?:string;login_attribute?:string;changed_attribute?:string;interval_minutes?:number;full_sync_hours?:number;ca_certificate_pem?:string;tls_server_name?:string;people?:'all'|'selected'};
 export type DirectorySettingsView={tenant_id:string;source:'none'|'web'|'config';secrets_available:boolean;revision:string|null;settings:DirectoryWebSettings|null;password_set:boolean};
 export type DirectoryTestResult={ok:boolean;people_found:number;teams_found:number;error:string|null};
 export type InstallerFile={name:string;component:'agent'|'collector'|'portable';os:'linux'|'windows';arch:string;format:'deb'|'rpm'|'tar.gz'|'msi'|'zip'|'exe'|'bin';bytes:number;sha256:string};
@@ -417,6 +420,8 @@ export const api={
  patchWebhook:(id:string,csrf:string,body:{revision:string;active?:boolean})=>call<WebhookSubscription>('/api/v1/webhooks/'+encodeURIComponent(id),'WebhookSubscription',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  webhookDeliveries:(id:string,state:''|'pending'|'delivered'|'dead')=>call<WebhookDeliveryPage>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries'+(state?'?state='+state:''),'WebhookDeliveryPage'),
  retryWebhook:(id:string,event:string,csrf:string)=>call<void>('/api/v1/webhooks/'+encodeURIComponent(id)+'/deliveries/'+encodeURIComponent(event)+'/retry',undefined,{method:'POST',headers:{'X-CSRF-Token':csrf}}),
+ directoryPeople:(f:{q?:string;ou?:string;state?:string;offset?:number})=>call<DirectoryPeoplePage>('/api/v1/directory/people?'+new URLSearchParams(Object.entries(f).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>[k,String(v)])).toString(),'DirectoryPeoplePage'),
+ addDirectoryPeople:(csrf:string,body:{external_ids:string[];team_id?:string;login_role?:LoginRole})=>call<DirectoryPeopleAdded>('/api/v1/directory/people/add','DirectoryPeopleAdded',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  directorySync:()=>call<DirectorySyncStatus>('/api/v1/directory-sync','DirectorySyncStatus'),
  runDirectorySync:(csrf:string,mode:'full'|'auto')=>call<SyncRun>('/api/v1/directory-sync/run','SyncRun',{method:'POST',body:JSON.stringify({mode}),headers:{'X-CSRF-Token':csrf},signal:AbortSignal.timeout(300000)}),
  importCSV:(csrf:string,text:string,dry:boolean)=>call<CSVImportResult>('/api/v1/assets/import.csv?dry_run='+dry,'CSVImportResult',{method:'POST',body:text,headers:{'X-CSRF-Token':csrf,'Content-Type':'text/csv; charset=utf-8'},signal:AbortSignal.timeout(300000)}),

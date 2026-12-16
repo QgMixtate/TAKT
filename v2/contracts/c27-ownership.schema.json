@@ -705,6 +705,161 @@
     "sessions_ended"
    ],
    "additionalProperties": false
+  },
+  "DirectoryPerson": {
+   "type": "object",
+   "properties": {
+    "external_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512
+    },
+    "login": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "mail": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "ou": {
+     "type": "string",
+     "maxLength": 1024
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "added",
+      "not_added",
+      "disabled"
+     ]
+    },
+    "subject_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "uuid"
+    },
+    "has_login": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "external_id",
+    "name",
+    "login",
+    "mail",
+    "ou",
+    "state",
+    "subject_id",
+    "has_login"
+   ],
+   "additionalProperties": false,
+   "description": "16.12 (макет 55): человек каталога из последней синхронизации и его состояние в оргструктуре"
+  },
+  "DirectoryPeoplePage": {
+   "type": "object",
+   "properties": {
+    "mode": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "all",
+      "selected",
+      null
+     ]
+    },
+    "totals": {
+     "type": "object",
+     "properties": {
+      "all": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "added": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "not_added": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "disabled": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "all",
+      "added",
+      "not_added",
+      "disabled"
+     ],
+     "additionalProperties": false
+    },
+    "ous": {
+     "type": "array",
+     "maxItems": 500,
+     "items": {
+      "type": "string",
+      "maxLength": 1024
+     }
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 500,
+     "items": {
+      "$ref": "#/$defs/DirectoryPerson"
+     }
+    }
+   },
+   "required": [
+    "mode",
+    "totals",
+    "ous",
+    "total",
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "DirectoryPeopleAdded": {
+   "type": "object",
+   "properties": {
+    "added": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "logins": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "problems": {
+     "type": "array",
+     "maxItems": 500,
+     "items": {
+      "type": "string",
+      "maxLength": 512
+     }
+    }
+   },
+   "required": [
+    "added",
+    "logins",
+    "problems"
+   ],
+   "additionalProperties": false
   }
  }
 }
