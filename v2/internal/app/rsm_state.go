@@ -384,6 +384,16 @@ func (r *Registry) RecomputeRSMState(ctx context.Context, tenant string) (RSMSta
 			return out, e
 		}
 		phase("conflicts")
+		// №197: у хоста платформы (ESXi и т.п. — объект «host» снимка) свежесть данных — время последнего снимка
+		snapshots, e := rsmPlatformSeen(ctx, read, tenant, batch)
+		if e != nil {
+			return out, e
+		}
+		for _, a := range list {
+			if t, ok := snapshots[a.UID]; ok && (a.LastInventory == nil || t.After(*a.LastInventory)) {
+				a.LastInventory = &t
+			}
+		}
 		alarms, e := r.Monitoring.OpenForAssets(ctx, read, tenant, batch)
 		if e != nil {
 			return out, e
@@ -475,6 +485,24 @@ SELECT i.asset_uid::text,bool_or(d.state='present') FROM ips i JOIN sources.disc
 			return nil, e
 		}
 		out[uid] = map[bool]string{true: "present", false: "missing"}[present]
+	}
+	return out, rows.Err()
+}
+
+func rsmPlatformSeen(ctx context.Context, tx pgx.Tx, tenant string, uids []string) (map[string]time.Time, error) {
+	rows, e := tx.Query(ctx, `SELECT asset_uid::text,max(last_seen) FROM cmdb.platform_objects WHERE tenant_id=$1 AND asset_uid=ANY($2::uuid[]) AND kind='host' AND removed_at IS NULL GROUP BY 1`, tenant, uids)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var uid string
+		var t time.Time
+		if e = rows.Scan(&uid, &t); e != nil {
+			return nil, e
+		}
+		out[uid] = t
 	}
 	return out, rows.Err()
 }

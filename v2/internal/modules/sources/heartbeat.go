@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"sort"
 	"time"
 
@@ -197,4 +198,28 @@ func (s *MachineService) Heartbeat(ctx context.Context, fp string, raw []byte) (
 		return out, e
 	}
 	return out, tx.Commit(ctx)
+}
+
+var reportedVersion = regexp.MustCompile(`(?:^|\s)surveyscan-(?:agent|collector)/([0-9A-Za-z._+-]{1,64})(?:\s|$)`)
+
+// NoteVersion — ISSUES №193: версия из User-Agent подтверждённого heartbeat (surveyscan-agent/… или
+// surveyscan-collector/…) в sources.sources.reported_version. Heartbeat агента, пересланный коллектором, несёт
+// User-Agent агента в relayed: он записывается источнику origin (подпись heartbeat уже проверена). Ошибка записи
+// heartbeat не отменяет.
+func (s *MachineService) NoteVersion(ctx context.Context, fp, userAgent, relayed, origin string) error {
+	note := func(other, version string) error {
+		_, e := s.Pool.Exec(ctx, `UPDATE sources.sources s SET reported_version=$3,reported_version_at=now() FROM sources.machine_identities i
+WHERE i.fingerprint=$1 AND s.tenant_id=i.tenant_id AND ($2='' AND s.source_id=i.source_id OR $2<>'' AND s.source_id::text=$2 AND s.source_id<>i.source_id)
+ AND (s.reported_version IS DISTINCT FROM $3 OR s.reported_version_at < now()-interval '1 hour')`, fp, other, version)
+		return e
+	}
+	if m := reportedVersion.FindStringSubmatch(userAgent); m != nil {
+		if e := note("", m[1]); e != nil {
+			return e
+		}
+	}
+	if m := reportedVersion.FindStringSubmatch(relayed); m != nil && identifier.Valid(origin) {
+		return note(origin, m[1])
+	}
+	return nil
 }

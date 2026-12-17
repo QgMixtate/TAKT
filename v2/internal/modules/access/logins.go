@@ -197,6 +197,37 @@ func (s *Service) ChangeLogin(ctx context.Context, tx pgx.Tx, actor port.Identit
 	return s.event(ctx, tx, actor, "user.login_changed", userID)
 }
 
+// RemoveLogin — ISSUES №195: удалить учётку. Строка остаётся (на неё ссылаются события безопасности и сотрудник), но
+// вход невозможен (отключена, роль «Просмотр», сессии и токены отозваны), а логин освобождается для новой учётки.
+// Себя удалить нельзя; последний включённый администратор не удаляется (ErrLastAdmin).
+func (s *Service) RemoveLogin(ctx context.Context, tx pgx.Tx, actor port.Identity, userID, revision string) error {
+	if !identifier.Valid(userID) || userID == actor.UserID {
+		return ErrInvalid
+	}
+	var current string
+	e := tx.QueryRow(ctx, "SELECT revision::text FROM access.users WHERE tenant_id=$1 AND user_id=$2 AND removed_at IS NULL FOR UPDATE", actor.TenantID, userID).Scan(&current)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if e != nil {
+		return e
+	}
+	if subtle.ConstantTimeCompare([]byte(current), []byte(revision)) != 1 {
+		return ErrRevision
+	}
+	if _, e = tx.Exec(ctx, `UPDATE access.users SET role='viewer',enabled=false,removed_at=clock_timestamp(),revision=revision+1,
+ username=left(username,100)||'.removed-'||substr(md5(user_id::text),1,8) WHERE tenant_id=$1 AND user_id=$2`, actor.TenantID, userID); e != nil {
+		return e
+	}
+	if _, e = tx.Exec(ctx, "UPDATE access.credentials SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND revoked_at IS NULL", actor.TenantID, userID); e != nil {
+		return e
+	}
+	if e = keepAdmin(ctx, tx, actor.TenantID); e != nil {
+		return e
+	}
+	return s.event(ctx, tx, actor, "user.login_removed", userID)
+}
+
 // ResetLocalPassword — новый разовый пароль локальной учётки; прежний пароль и все сессии отменяются.
 func (s *Service) ResetLocalPassword(ctx context.Context, tx pgx.Tx, actor port.Identity, userID string) (string, error) {
 	if !identifier.Valid(userID) {

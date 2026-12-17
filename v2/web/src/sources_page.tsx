@@ -117,7 +117,7 @@ function SourceSide({row,csrf,isAdmin,onExpired,onClose,onRemoved,profileOpen,on
   {note?<div className="notice" role="status">{note}</div>:null}
   {err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
   <div style={{display:'flex',gap:8}}>
-   <button className="btn p" disabled={busy} onClick={()=>void check()}>Проверить связь</button>
+   <button className="btn p" disabled={busy||row.link==='off'} title={row.link==='off'?(row.state==='revoked'?'Сертификат отозван — связи не будет':'Источник отключён — сначала включите его'):undefined} onClick={()=>void check()}>Проверить связь</button>
    {isAdmin?<button className="btn r" disabled={busy} onClick={()=>{setTyped('');setErr(null);setDialog('remove')}}>Удалить…</button>:null}
    <details className="more-menu"><summary className="btn" aria-label="Ещё действия">⋯</summary><div className="popover right">
     <button className="menu-item" onClick={e=>{shut(e);onProfile()}}>{profileOpen?'Скрыть профиль источника':'Профиль источника'}</button>

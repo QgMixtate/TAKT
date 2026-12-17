@@ -43,7 +43,8 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),6000);return()=>clearTimeout(t)},[note]);
  const name=d?.name||a.business.display_name||a.observed_hostname||'Без имени';
  const st=d?.state,reasons=st?.reasons??[],stale=reasons.find(r=>r.code==='INVENTORY_STALE'||r.code==='INVENTORY_LOST');
- const lastInv=a.last_inventory_at??st?.last_inventory_at??null;const ago=daysAgo(lastInv);
+ // №197: состояние учитывает снимок платформы (ESXi) — берётся более позднее из двух
+ const lastInv=[a.last_inventory_at,st?.last_inventory_at].filter((x):x is string=>!!x).sort().pop()??null;const ago=daysAgo(lastInv);
  const presence=d?.presence[0];const missing=reasons.some(r=>r.code==='HOST_MISSING')||presence?.state==='missing';
  const primary=d?.bindings.find(b=>b.binding.status==='active'&&b.binding.is_primary)??d?.bindings.find(b=>b.binding.status==='active');
  const sources=inventory?.sources??[];

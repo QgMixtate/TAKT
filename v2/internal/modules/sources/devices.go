@@ -47,6 +47,8 @@ type Device struct {
 	// C58.15: автосбор узла — target|agent|platform|no_method|no_credential|credentials_failed|platform_no_credential
 	AutoState *string `json:"auto_state"`
 	AutoKind  *string `json:"auto_kind"`
+	// №210: на узле есть агент, но он молчит дольше суток — «агент не отвечает с …»
+	AgentSilentSince *time.Time `json:"agent_silent_since"`
 }
 
 // DeviceKinds — тип по открытым портам (D-13: 22, 80, 135, 161, 443, 445, 3389, 5985, 5986).
@@ -163,7 +165,29 @@ OFFSET $18 LIMIT $19`, tenant, q.Site, q.Collector, q.Network, from, to, text, q
 		}
 		out = append(out, d)
 	}
-	return out, total, rows.Err()
+	if e = rows.Err(); e != nil {
+		return nil, 0, e
+	}
+	rows.Close()
+	assets := []string{}
+	for _, d := range out {
+		if d.Asset != nil {
+			assets = append(assets, *d.Asset)
+		}
+	}
+	silent, e := AgentSilence(ctx, tx, tenant, assets)
+	if e != nil {
+		return nil, 0, e
+	}
+	for i := range out {
+		if out[i].Asset == nil {
+			continue
+		}
+		if last, ok := silent[*out[i].Asset]; ok && last != nil && time.Since(*last) > AgentSilentAfter {
+			out[i].AgentSilentSince = last
+		}
+	}
+	return out, total, nil
 }
 
 // DeviceRef — узел в групповом действии.

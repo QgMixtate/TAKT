@@ -5,7 +5,7 @@ package app
 // сводка сверху, фильтры и сортировка на сервере. Панель источника и окно «Удалить коллектор» берут сводку
 // одного источника: цели сбора, сегменты, хосты и сколько из них видно только через него.
 // Записи целей сбора (агент с acquisition ssh/winrm) здесь не показываются — они во вкладке «Цели сбора».
-// Версия источника центру не сообщается (контракт C03 заморожен), поэтому поле version всегда null.
+// Версия — как источник сам сообщает её в User-Agent heartbeat (№193, C03 не меняется); старые сборки — null.
 
 import (
 	"context"
@@ -64,7 +64,9 @@ type SourceSummary struct {
 
 // связь: коллектор молчит больше часа, агент — больше суток; носитель на связь не выходит (пакеты загружаются)
 var sourceScreenBase = `WITH b0 AS (SELECT s.*,` + sources.ContactSQL("s") + ` AS contact_at FROM sources.sources s WHERE s.tenant_id=$1),
-b AS (SELECT s.tenant_id,s.source_id,s.source_kind,s.site_id,s.state,s.contact_at AS last_contact_at,s.last_successful_inventory_at,COALESCE(st.name,'') AS site_name,
+b AS (SELECT s.tenant_id,s.source_id,s.source_kind,s.site_id,s.state,s.contact_at AS last_contact_at,s.reported_version,
+ -- №193: сбор профиля 1.2 отмечается в inventory_progress (по поколению), а не в sources.sources
+ GREATEST(s.last_successful_inventory_at,(SELECT max(p.last_successful_inventory_at) FROM sources.inventory_progress p WHERE p.tenant_id=s.tenant_id AND p.source_id=s.source_id)) AS last_successful_inventory_at,COALESCE(st.name,'') AS site_name,
  CASE WHEN s.state IN ('disabled','revoked') THEN 'off' WHEN s.source_kind='portable' THEN 'upload'
   WHEN s.state='pending' THEN 'pending'
   WHEN s.contact_at IS NULL OR s.contact_at < now()-CASE WHEN s.source_kind='collector' THEN interval '1 hour' ELSE interval '24 hours' END THEN 'silent'
@@ -112,7 +114,7 @@ func (r *Registry) SourcesScreen(ctx context.Context, id accessport.Identity, q 
 FROM b WHERE ($2='' OR source_kind=$2) AND ($3='' OR link=$3) AND ($4='' OR site_id::text=$4)
  AND ($5='' OR strpos(lower(name),$5)>0 OR strpos(lower(site_name),$5)>0 OR strpos(source_id::text,$5)>0)
 ORDER BY `+order+dir+`,lower(name),source_id OFFSET $6 LIMIT $7)
-SELECT f.source_id::text,f.source_kind,f.name,f.site_id::text,f.site_name,f.state,f.link,f.last_contact_at,f.last_collect,
+SELECT f.source_id::text,f.source_kind,f.name,f.site_id::text,f.site_name,f.state,f.link,f.last_contact_at,f.last_collect,f.reported_version,
  (SELECT count(*) FROM sources.remote_targets t WHERE t.tenant_id=f.tenant_id AND t.collector_id=f.source_id)::int,
  (SELECT count(DISTINCT r.asset_uid) FROM assets.source_records r WHERE r.tenant_id=f.tenant_id AND r.source_id=f.source_id AND r.asset_uid IS NOT NULL)::int,
  f.total::int FROM f ORDER BY `+strings.ReplaceAll(order, "last_collect", "f.last_collect")+dir+`,lower(f.name),f.source_id`,
@@ -123,7 +125,7 @@ SELECT f.source_id::text,f.source_kind,f.name,f.site_id::text,f.site_name,f.stat
 	defer rows.Close()
 	for rows.Next() {
 		var x SourceScreenRow
-		if e = rows.Scan(&x.SourceID, &x.Kind, &x.Name, &x.SiteID, &x.SiteName, &x.State, &x.Link, &x.LastContactAt, &x.LastCollectAt, &x.Targets, &x.Hosts, &out.Total); e != nil {
+		if e = rows.Scan(&x.SourceID, &x.Kind, &x.Name, &x.SiteID, &x.SiteName, &x.State, &x.Link, &x.LastContactAt, &x.LastCollectAt, &x.Version, &x.Targets, &x.Hosts, &out.Total); e != nil {
 			return out, e
 		}
 		x.LastContactAt, x.LastCollectAt = utcPtr(x.LastContactAt), utcPtr(x.LastCollectAt)
@@ -149,14 +151,14 @@ func (r *Registry) SourceSummary(ctx context.Context, id accessport.Identity, so
 	}
 	defer tx.Rollback(ctx)
 	e = tx.QueryRow(ctx, sourceScreenBase+`
-SELECT b.source_id::text,b.source_kind,b.name,b.site_id::text,b.site_name,b.state,b.link,b.last_contact_at,
+SELECT b.source_id::text,b.source_kind,b.name,b.site_id::text,b.site_name,b.state,b.link,b.last_contact_at,b.reported_version,
  CASE WHEN b.source_kind='collector' THEN COALESCE((SELECT max(t.last_collected_at) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id),b.last_successful_inventory_at)
   WHEN b.source_kind='portable' THEN COALESCE(b.last_successful_inventory_at,(SELECT max(o.collected_at) FROM inventory.observations o WHERE o.tenant_id=b.tenant_id AND o.source_id=b.source_id))
   ELSE b.last_successful_inventory_at END,
  (SELECT count(*) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id)::int,
  (SELECT count(*) FROM sources.remote_targets t WHERE t.tenant_id=b.tenant_id AND t.collector_id=b.source_id AND t.last_error IS NOT NULL AND t.state<>'disabled')::int,
  COALESCE((SELECT array_agg(n.name ORDER BY n.name) FROM sources.discovery_networks n WHERE n.tenant_id=b.tenant_id AND n.collector_id=b.source_id AND n.active),'{}')
-FROM b WHERE b.source_id=$2::uuid`, id.TenantID, source).Scan(&out.SourceID, &out.Kind, &out.Name, &out.SiteID, &out.SiteName, &out.State, &out.Link, &out.LastContactAt, &out.LastCollectAt, &out.Targets, &out.TargetError, &out.Segments)
+FROM b WHERE b.source_id=$2::uuid`, id.TenantID, source).Scan(&out.SourceID, &out.Kind, &out.Name, &out.SiteID, &out.SiteName, &out.State, &out.Link, &out.LastContactAt, &out.Version, &out.LastCollectAt, &out.Targets, &out.TargetError, &out.Segments)
 	if e == pgx.ErrNoRows {
 		return out, domain.NotFound
 	}
@@ -252,8 +254,15 @@ func (r *Registry) TargetLabels(ctx context.Context, id accessport.Identity) (Ta
 	defer tx.Rollback(ctx)
 	rows, e := tx.Query(ctx, sourceScreenBase+`
 SELECT t.target_id::text,
- (SELECT i.normalized_value FROM assets.source_records sr JOIN assets.asset_identifiers i ON i.tenant_id=sr.tenant_id AND i.asset_uid=sr.asset_uid AND i.kind='hostname' AND i.valid_to IS NULL
+ COALESCE((SELECT i.normalized_value FROM assets.source_records sr JOIN assets.asset_identifiers i ON i.tenant_id=sr.tenant_id AND i.asset_uid=sr.asset_uid AND i.kind='hostname' AND i.valid_to IS NULL
   WHERE sr.tenant_id=t.tenant_id AND sr.source_id=t.agent_source_id ORDER BY i.normalized_value LIMIT 1),
+  -- №197: цель платформы (vSphere/ESXi, KVM) — единственный хост снимка, иначе имя экземпляра платформы
+  (SELECT CASE WHEN count(*)=1 THEN max(COALESCE(NULLIF(o.hostname,''),NULLIF(o.name,''))) END FROM cmdb.platform_instances pi JOIN cmdb.platform_objects o ON o.tenant_id=pi.tenant_id AND o.instance_id=pi.instance_id
+   WHERE pi.tenant_id=t.tenant_id AND pi.target_id=t.target_id AND o.kind='host' AND o.removed_at IS NULL),
+  (SELECT NULLIF(pi.name,'') FROM cmdb.platform_instances pi WHERE pi.tenant_id=t.tenant_id AND pi.target_id=t.target_id ORDER BY pi.last_snapshot_at DESC NULLS LAST LIMIT 1),
+  -- хост реестра с этим адресом
+  (SELECT h.name FROM assets.asset_identifiers i JOIN cmdb.host_registry h ON h.tenant_id=i.tenant_id AND h.asset_uid=i.asset_uid
+   WHERE i.tenant_id=t.tenant_id AND i.kind='ipv4' AND i.valid_to IS NULL AND i.normalized_value=host(t.address) ORDER BY h.name LIMIT 1)),
  COALESCE((SELECT c.name FROM sources.collect_credentials c WHERE c.tenant_id=t.tenant_id AND c.credential_id=t.credential_id),''),
  COALESCE((SELECT b.name FROM b WHERE b.source_id=t.collector_id),'коллектор '||left(t.collector_id::text,8))
 FROM sources.remote_targets t WHERE t.tenant_id=$1 ORDER BY t.address`, id.TenantID)

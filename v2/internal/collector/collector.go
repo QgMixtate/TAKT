@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/QgMixtate/surveyscan/v2/contracts"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/buildinfo"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/diskspool"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/machinecred"
@@ -252,11 +253,20 @@ func failure(w http.ResponseWriter, status int, code string) {
 	reply(w, status, map[string]any{"code": code, "message": "Запрос не выполнен", "request_id": identifier.New(), "details": []any{}})
 }
 func (c *Collector) post(ctx context.Context, path string, raw []byte, token string) (int, []byte, error) {
+	return c.postAs(ctx, path, raw, token, "")
+}
+
+// postAs — №193: User-Agent несёт версию коллектора; relayed — User-Agent агента, чей heartbeat пересылается.
+func (c *Collector) postAs(ctx context.Context, path string, raw []byte, token, relayed string) (int, []byte, error) {
 	req, e := http.NewRequestWithContext(ctx, "POST", c.Config.CenterURL+path, bytes.NewReader(raw))
 	if e != nil {
 		return 0, nil, e
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "surveyscan-collector/"+buildinfo.Version)
+	if relayed != "" && len(relayed) <= 200 {
+		req.Header.Set(RelayedUserAgent, relayed)
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -271,6 +281,10 @@ func (c *Collector) post(ctx context.Context, path string, raw []byte, token str
 	}
 	return response.StatusCode, b, nil
 }
+
+// RelayedUserAgent — заголовок, в котором коллектор передаёт центру User-Agent агента площадки (№193).
+const RelayedUserAgent = "X-Surveyscan-Relayed-User-Agent"
+
 func (c *Collector) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/machine/inventory-profile", c.inventoryProfile12)
@@ -369,7 +383,7 @@ func (c *Collector) Handler() http.Handler {
 			failure(w, 422, "SIGNATURE_INVALID")
 			return
 		}
-		status, b, e := c.post(r.Context(), "/api/v1/machine/heartbeats", raw, "")
+		status, b, e := c.postAs(r.Context(), "/api/v1/machine/heartbeats", raw, "", r.UserAgent())
 		if e != nil {
 			failure(w, 503, "CENTER_UNAVAILABLE")
 			return

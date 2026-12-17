@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -33,7 +34,32 @@ var (
 	// ErrNoIdentity — подключение есть, но команды Linux не дали ни имени хоста, ни machine-id: наблюдение
 	// не отправляется (иначе появился бы пустой актив)
 	ErrNoIdentity = errors.New("ssh: identity commands failed on the host")
+	// №211: ключ узла подтверждён, но вход (аутентификация, PAM, открытие сеанса) не завершился за срок рукопожатия —
+	// узел доступен, это не host_unreachable
+	ErrLoginTimeout = errors.New("ssh: login did not complete in time")
 )
+
+// CommandTimeout — №211: вход выполнен, но команда сбора не ответила за CommandTimeout (Step — короткое имя команды,
+// без аргументов и данных цели).
+type CommandTimeout struct{ Step string }
+
+func (e *CommandTimeout) Error() string { return "ssh: command did not answer in time: " + e.Step }
+
+// stepName — короткое имя команды для кода отказа: «hostname», «cat /etc/machine-id» → «cat», «uname».
+func stepName(command string) string {
+	f := strings.Fields(strings.TrimPrefix(command, "LC_ALL=C "))
+	if len(f) == 0 {
+		return "command"
+	}
+	n := f[0]
+	if (n == "cat" || n == "ls") && len(f) > 1 {
+		n += " " + f[1]
+	}
+	if len(n) > 48 {
+		n = n[:48]
+	}
+	return n
+}
 
 // UnsupportedPlatform — по SSH отвечает не Linux (например, OpenSSH на Windows): собирать нужно другим способом.
 type UnsupportedPlatform struct{ OS string }
@@ -81,6 +107,7 @@ type Target struct {
 type Policy struct {
 	ConnectTimeout time.Duration // одно TCP+SSH рукопожатие
 	CommandTimeout time.Duration // одна команда
+	LoginTimeout   time.Duration // №211: рукопожатие SSH с входом (PAM, sssd/LDAP); по умолчанию 30 с
 	TotalDeadline  time.Duration // весь сбор
 	MaxOutput      int           // байт на команду
 	ConnectRetries int           // повторы только при сетевых сбоях, не при отказе аутентификации/ключа
@@ -89,6 +116,9 @@ type Policy struct {
 func (p Policy) withDefaults() Policy {
 	if p.ConnectTimeout <= 0 {
 		p.ConnectTimeout = 10 * time.Second
+	}
+	if p.LoginTimeout <= 0 {
+		p.LoginTimeout = 30 * time.Second
 	}
 	if p.CommandTimeout <= 0 {
 		p.CommandTimeout = 20 * time.Second
@@ -138,12 +168,18 @@ func FetchHostKey(ctx context.Context, addr string, timeout time.Duration) (stri
 }
 
 func dial(ctx context.Context, addr string, cfg *ssh.ClientConfig, timeout time.Duration) (*ssh.Client, error) {
-	d := net.Dialer{Timeout: timeout}
+	return dialHandshake(ctx, addr, cfg, timeout, timeout)
+}
+
+// dialHandshake — TCP-подключение за connect, рукопожатие SSH с входом — за handshake (№211: вход по паролю через PAM,
+// sssd или LDAP бывает дольше 10 с).
+func dialHandshake(ctx context.Context, addr string, cfg *ssh.ClientConfig, connect, handshake time.Duration) (*ssh.Client, error) {
+	d := net.Dialer{Timeout: connect}
 	nc, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	_ = nc.SetDeadline(time.Now().Add(timeout)) // рукопожатие ограничено
+	_ = nc.SetDeadline(time.Now().Add(handshake)) // рукопожатие ограничено
 	c, chans, reqs, err := ssh.NewClientConn(nc, addr, cfg)
 	if err != nil {
 		nc.Close()
@@ -173,11 +209,19 @@ func (w *limited) Write(p []byte) (int, error) {
 type session struct {
 	client *ssh.Client
 	policy Policy
+	// №211: первая команда, не ответившая за CommandTimeout (nil — не отслеживается)
+	timedOut *string
+}
+
+func (s session) timeout(command string) {
+	if s.timedOut != nil && *s.timedOut == "" {
+		*s.timedOut = stepName(command)
+	}
 }
 
 // newSession открывает канал сессии с ограничением по времени и контексту: ssh.Client.NewSession может ждать
 // подтверждения канала бесконечно, если отмена совпала с закрытием соединения (обнаружено повторными прогонами -race).
-func (s session) newSession(ctx context.Context) (*ssh.Session, bool) {
+func (s session) newSession(ctx context.Context, command string) (*ssh.Session, bool) {
 	type result struct {
 		sess *ssh.Session
 		err  error
@@ -193,6 +237,7 @@ func (s session) newSession(ctx context.Context) (*ssh.Session, bool) {
 	case r := <-done:
 		return r.sess, r.err == nil
 	case <-t.C:
+		s.timeout(command)
 	case <-ctx.Done():
 	}
 	_ = s.client.Close() // разблокирует зависший вызов; поздний результат закрывается ниже
@@ -205,7 +250,7 @@ func (s session) newSession(ctx context.Context) (*ssh.Session, bool) {
 }
 
 func (s session) run(ctx context.Context, command string) (string, bool) {
-	sess, ok := s.newSession(ctx)
+	sess, ok := s.newSession(ctx, command)
 	if !ok {
 		return "", false
 	}
@@ -220,6 +265,7 @@ func (s session) run(ctx context.Context, command string) (string, bool) {
 	case err := <-done:
 		return out.buf.String(), err == nil && !out.over
 	case <-t.C:
+		s.timeout(command)
 	case <-ctx.Done():
 	}
 	_ = sess.Close()
@@ -277,7 +323,7 @@ func Connect(ctx context.Context, t Target, secret Secret, p Policy) (*ssh.Clien
 	if err != nil {
 		return nil, err
 	}
-	var mismatch, secondFactor, rejected bool
+	var mismatch, secondFactor, rejected, keyOK bool
 	answered := false
 	ki := ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
 		if len(questions) == 0 {
@@ -305,11 +351,14 @@ func Connect(ctx context.Context, t Target, secret Secret, p Policy) (*ssh.Clien
 				mismatch = true
 				return ErrHostKeyMismatch
 			}
+			keyOK = true
 			return nil
 		}}
+	handshake := p.LoginTimeout
 	var last error
 	for attempt := 0; attempt <= p.ConnectRetries; attempt++ {
-		c, err := dial(ctx, t.Addr, cfg, p.ConnectTimeout)
+		keyOK = false
+		c, err := dialHandshake(ctx, t.Addr, cfg, p.ConnectTimeout, handshake)
 		if err == nil {
 			return c, nil
 		}
@@ -323,6 +372,11 @@ func Connect(ctx context.Context, t Target, secret Secret, p Policy) (*ssh.Clien
 		// №158: ошибка из обработчика keyboard-interactive библиотека оборачивает без %w — отказ узнаём по флагу
 		if rejected || errors.Is(err, ErrAuth) || strings.Contains(err.Error(), "unable to authenticate") {
 			return nil, ErrAuth // не повторяем: риск блокировки учётной записи
+		}
+		// №211: ключ узла принят, а вход не завершился за срок — узел доступен; повтор лишь удлинил бы сбор
+		var ne net.Error
+		if keyOK && (errors.As(err, &ne) && ne.Timeout() || errors.Is(err, os.ErrDeadlineExceeded)) {
+			return nil, ErrLoginTimeout
 		}
 		select {
 		case <-ctx.Done():
@@ -357,7 +411,8 @@ func Collect(ctx context.Context, t Target, secret Secret, p Policy) ([]contract
 	defer closeClient()
 	stop := context.AfterFunc(ctx, closeClient)
 	defer stop()
-	s := session{client: client, policy: p}
+	var timedOut string
+	s := session{client: client, policy: p, timedOut: &timedOut}
 	var out []contracts.Section
 	// платформа: команды сбора — для Linux; OpenSSH на Windows (DC стенда) давал «успешный» пустой сбор
 	if kernel, ok := s.run(ctx, "uname -s"); ok {
@@ -369,7 +424,10 @@ func Collect(ctx context.Context, t Target, secret Secret, p Policy) ([]contract
 	}
 
 	host, okHost := s.run(ctx, cmdHostname)
-	machine, _ := s.run(ctx, cmdMachine)
+	machine, okMachine := s.run(ctx, cmdMachine)
+	if !okHost && !okMachine && timedOut != "" {
+		return nil, &CommandTimeout{Step: timedOut} // №211: без имени и machine-id наблюдения не будет — причина точная
+	}
 	if okHost {
 		out = append(out, section("identity", linuxinventory.Identity(host, machine)))
 	} else {

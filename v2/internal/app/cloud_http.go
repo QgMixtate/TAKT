@@ -233,6 +233,26 @@ func (r *Registry) platformSources(ctx context.Context, tx pgx.Tx, tenant string
 	if e != nil {
 		return nil, e
 	}
+	// №197: площадка гипервизора (KVM, Hyper-V) — площадка его хоста в реестре, а не слово «хост»
+	hvSites := map[string]string{}
+	siteRows, e := tx.Query(ctx, `SELECT DISTINCT ON (o.instance_id) o.instance_id::text,h.site_name FROM cmdb.platform_objects o
+JOIN cmdb.host_registry h ON h.tenant_id=o.tenant_id AND h.asset_uid=o.asset_uid
+WHERE o.tenant_id=$1 AND o.kind='host' AND o.removed_at IS NULL AND COALESCE(h.site_name,'')<>'' ORDER BY o.instance_id,o.last_seen DESC`, tenant)
+	if e != nil {
+		return nil, e
+	}
+	for siteRows.Next() {
+		var id, site string
+		if e = siteRows.Scan(&id, &site); e != nil {
+			siteRows.Close()
+			return nil, e
+		}
+		hvSites[id] = site
+	}
+	siteRows.Close()
+	if e = siteRows.Err(); e != nil {
+		return nil, e
+	}
 	rows := []PlatformSourceRow{}
 	for _, t := range targets {
 		row := PlatformSourceRow{ID: t.ID, Kind: "target", Platform: t.Kind, Name: t.Address, State: rowState(t.State == "disabled", t.LastCollected, t.LastError, t.Interval), Error: t.LastError, LastCollected: t.LastCollected}
@@ -266,6 +286,9 @@ func (r *Registry) platformSources(ctx context.Context, tx pgx.Tx, tenant string
 			id := p.ID
 			row := PlatformSourceRow{ID: p.ID, Kind: "hypervisor", Platform: p.Platform, Name: p.Name, State: rowState(false, p.LastSnapshotAt, nil, 6*3600),
 				LastCollected: p.LastSnapshotAt, VMs: p.Objects["vm"], Instance: &id}
+			if site, ok := hvSites[p.ID]; ok {
+				row.Site = &site
+			}
 			if len(p.Errors) > 0 {
 				row.State = "stale"
 			}

@@ -501,6 +501,14 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	}
 	_ = call("view51", "GET", "/api/v1/sources/screen?link=bad", "", 400)
 	_ = call("view51", "GET", "/api/v1/sources/screen?limit=0", "", 400)
+	// №193: версия, сообщённая коллектором, видна в списке и сводке
+	if _, e := f.pool.Exec(f.ctx, "UPDATE sources.sources SET reported_version='1.4.0',reported_version_at=now() WHERE source_id=$1", collector); e != nil {
+		t.Fatal(e)
+	}
+	_ = json.Unmarshal(call("view51", "GET", "/api/v1/sources/screen?kind=collector", "", 200), &sp)
+	if len(sp.Items) != 1 || sp.Items[0].Version == nil || *sp.Items[0].Version != "1.4.0" {
+		t.Fatalf("screen version: %+v", sp.Items)
+	}
 	var ss app.SourceSummary
 	_ = json.Unmarshal(call("view51", "GET", "/api/v1/sources/"+collector+"/summary", "", 200), &ss)
 	if ss.SourceID != collector || ss.Targets != 1 || ss.SoleHosts > ss.Hosts || ss.Segments == nil {

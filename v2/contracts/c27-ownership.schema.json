@@ -638,6 +638,10 @@
     "revision": {
      "type": "string",
      "pattern": "^[1-9][0-9]{0,19}$"
+    },
+    "admin": {
+     "type": "boolean",
+     "description": "№195: false — права администратора сняты на этом экране (учётка с ролью «Просмотр» остаётся видна, чтобы вернуть права или удалить)"
     }
    },
    "required": [
@@ -654,7 +658,8 @@
     "disabled_at",
     "sessions",
     "bootstrap",
-    "revision"
+    "revision",
+    "admin"
    ],
    "additionalProperties": false
   },

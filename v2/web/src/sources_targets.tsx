@@ -14,7 +14,7 @@ const stateOf=(t:RemoteTarget):State=>t.state==='disabled'?'off':t.last_error?'e
 const authCodes=/auth_failed|access_denied|kerberos_login|kerberos_refused|second_factor/;
 const netCodes=/unreachable|timeout|host_unreachable/;
 // короткая причина для таблицы: подробная — в панели
-const errShort=(e:string)=>authCodes.test(e)?'ошибка входа':netCodes.test(e)?'нет ответа':/host_key_changed|cert_changed|tls_/.test(e)?'сменился ключ или сертификат':/unsupported_platform|not_platform/.test(e)?'не тот способ сбора':'ошибка сбора';
+const errShort=(e:string)=>/command_timeout/.test(e)?'вход выполнен, команда '+(e.split('command_timeout:')[1]??'')+' не ответила':/login_timeout/.test(e)?'вход не завершился':authCodes.test(e)?'ошибка входа':netCodes.test(e)?'нет ответа':/host_key_changed|cert_changed|tls_/.test(e)?'сменился ключ или сертификат':/unsupported_platform|not_platform/.test(e)?'не тот способ сбора':'ошибка сбора';
 const plural=(x:number,one:string,few:string,many:string)=>{const m=x%10,h=x%100;return m===1&&h!==11?one:m>=2&&m<=4&&(h<12||h>14)?few:many};
 const p2=(v:number)=>String(v).padStart(2,'0');
 const ddmm=(v:string)=>{const d=new Date(v);return p2(d.getDate())+'.'+p2(d.getMonth()+1)};

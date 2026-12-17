@@ -53,12 +53,33 @@ def msi_version(version):
     return f'{x}.{y}.{z * 1000 + n}.{b}'
 
 
+SKIP_VERSION_CHECK = False
+
+
+def require_version(binary, version):
+    """ISSUES №190: бинарник собран с версией выпуска (make build / make rust VERSION=…), иначе пакет 1.4.0 несёт
+    агента 0.0.0-c13. Linux-бинарник запускается с `version`; в .exe ищется строка версии (запуск невозможен)."""
+    if SKIP_VERSION_CHECK:
+        return
+    if not binary.name.endswith('.exe'):
+        try:
+            out = subprocess.run([str(binary), 'version'], capture_output=True, text=True, timeout=10).stdout
+        except OSError as e:
+            raise SystemExit(f'{binary}: не запускается для проверки версии: {e}')
+        found = re.search(r'(?:^|[\s"])' + re.escape(version) + r'(?:[\s"]|$)', out) is not None
+    else:
+        found = version.encode() in binary.read_bytes()
+    if not found:
+        raise SystemExit(f'{binary}: версия не {version} — пересоберите: make build VERSION={version} && make rust VERSION={version}')
+
+
 def windows(kind, dist, version, out):
     """MSI (wixl) и zip (только .exe) для Windows x64."""
     rel, var = WINDOWS[kind]
     exe = (dist / rel).resolve()
     if not exe.is_file():
         raise SystemExit(f'нет {exe} (make build / make rust)')
+    require_version(exe, version)
     name = f'surveyscan-{kind}'
     msi = out / f'{name}_{version}_windows_x64.msi'
     p = subprocess.run([os.environ.get('WIXL', 'wixl'), '-a', 'x64', '-D', f'MsiVersion={msi_version(version)}', '-D', f'Version={version}',
@@ -125,6 +146,7 @@ def build(version, dist, out, with_windows=True, only_windows=False):
         binary = (dist / rel).resolve()
         if not binary.is_file():
             raise SystemExit(f'нет бинарника {binary} (сначала make build / make rust)')
+        require_version(binary, version)
         env = dict(os.environ, SOURCE_DATE_EPOCH=str(mtime))
         # подстановка ${…} — здесь: nfpm раскрывает переменные не во всех полях (contents.src — нет)
         config = (PACKAGING / kind / 'nfpm.yaml').read_text()
@@ -148,6 +170,7 @@ def build(version, dist, out, with_windows=True, only_windows=False):
         src = dist / rel
         if with_windows or not only_windows and not rel.endswith('.exe'):
             if src.is_file():
+                require_version(src, version)
                 shutil.copyfile(src, out / target)
             else:
                 print(f'нет {src}: portable не войдёт в набор', file=sys.stderr)
@@ -166,7 +189,11 @@ def main():
     a.add_argument('--output', type=Path)
     a.add_argument('--no-windows', action='store_true', help='без MSI и zip')
     a.add_argument('--only-windows', action='store_true', help='только MSI и zip (сборка без Linux-бинарников)')
+    a.add_argument('--any-binary-version', action='store_true',
+                   help='только для тестовых сборок CI: не сверять версию бинарников с --version (№190)')
     o = a.parse_args()
+    global SKIP_VERSION_CHECK
+    SKIP_VERSION_CHECK = o.any_binary_version
     build(o.version, o.dist, o.output or o.dist / 'packages', not o.no_windows, o.only_windows)
 
 

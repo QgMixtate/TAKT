@@ -189,6 +189,25 @@ func TestC58AgentInstall(t *testing.T) {
 	if e = f.pool.QueryRow(ctx, "SELECT count(*) FROM audit.audit_events WHERE tenant_id=$1 AND action IN ('discovery.agent_install_requested','discovery.agent_install_cancelled')", tenant).Scan(&audited); e != nil || audited != 4 {
 		t.Fatalf("audit %d %v", audited, e)
 	}
+	// №193: версия из User-Agent — своя у коллектора и пересланная у агента (origin); мусор не пишется.
+	agentSrc := identifier.New()
+	exec("INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'agent',$3,'active',$4)", tenant, agentSrc, siteID, identifier.New())
+	if e = machine.NoteVersion(ctx, fp, "surveyscan-collector/1.4.0", "surveyscan-agent/1.4.0-rc1", agentSrc); e != nil {
+		t.Fatal(e)
+	}
+	if e = machine.NoteVersion(ctx, fp, "curl/8 surveyscan-collector/<x>", "", ""); e != nil {
+		t.Fatal(e)
+	}
+	versionOf := func(id string) string {
+		var v *string
+		if e := f.pool.QueryRow(ctx, "SELECT reported_version FROM sources.sources WHERE tenant_id=$1 AND source_id=$2", tenant, id).Scan(&v); e != nil || v == nil {
+			t.Fatalf("version %s %v", id, e)
+		}
+		return *v
+	}
+	if versionOf(src) != "1.4.0" || versionOf(agentSrc) != "1.4.0-rc1" {
+		t.Fatalf("versions %s %s", versionOf(src), versionOf(agentSrc))
+	}
 }
 
 type memorySecrets map[string][]byte

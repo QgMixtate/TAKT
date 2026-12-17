@@ -113,16 +113,41 @@ func TestCenterAdmins(t *testing.T) {
 	_ = json.Unmarshal(call("POST", "/api/v1/center-admins/"+id+"/sessions-end", `{}`, 200), &r)
 	raw = call("PATCH", "/api/v1/center-admins/"+id, fmt.Sprintf(`{"revision":%q,"enabled":true,"admin":false}`, r.Admin.Revision), 200)
 	valid("CenterAdminResult", raw)
-	if !strings.Contains(string(raw), `"admin":null`) {
-		t.Fatal("revoked admin still listed", string(raw))
+	// №195: учётка со снятыми правами видна (admin:false), её можно вернуть или удалить
+	_ = json.Unmarshal(raw, &r)
+	if r.Admin == nil || r.Admin.Admin || !r.Admin.Enabled {
+		t.Fatal("revoked admin must stay listed as former", string(raw))
+	}
+	if !strings.Contains(string(call("GET", "/api/v1/center-admins", "", 200)), `"username":"`+user+`"`) {
+		t.Fatal("former admin missing from list")
 	}
 	call("POST", "/api/v1/center-admins/"+id+"/password-reset", `{}`, 404)
+	_ = json.Unmarshal(call("PATCH", "/api/v1/center-admins/"+id, fmt.Sprintf(`{"revision":%q,"enabled":true,"admin":true}`, r.Admin.Revision), 200), &r)
+	if !r.Admin.Admin {
+		t.Fatalf("restored: %+v", r.Admin)
+	}
+	call("DELETE", "/api/v1/center-admins/"+first.UserID+"?revision="+first.Revision, "", 422) // себя — нельзя
+	call("DELETE", "/api/v1/center-admins/"+id+"?revision=1", "", 412)
+	raw = call("DELETE", "/api/v1/center-admins/"+id+"?revision="+r.Admin.Revision, "", 200)
+	valid("CenterAdminResult", raw)
+	if !strings.Contains(string(raw), `"admin":null`) || strings.Contains(string(call("GET", "/api/v1/center-admins", "", 200)), `"user_id":"`+id+`"`) {
+		t.Fatal("removed admin still listed", string(raw))
+	}
+	if n := f.sql(t, "SELECT count(*) FROM access.users WHERE user_id='"+id+"' AND NOT enabled AND role='viewer' AND removed_at IS NOT NULL AND username<>'"+user+"'"); n != "1" {
+		t.Fatal("removed login state", n)
+	}
+	if code, _, _ = newBrowser(t, server).request(t, "POST", "/api/v1/auth/sessions", fmt.Sprintf(`{"username":%q,"password":%q}`, user, next), "", "https://ui.example", nil); code != 401 {
+		t.Fatal("removed login signs in", code)
+	}
+	// логин свободен для новой учётки
+	call("POST", "/api/v1/center-admins", fmt.Sprintf(`{"username":%q,"name":"Снова"}`, user), 201)
+	call("DELETE", "/api/v1/center-admins/"+id+"?revision="+r.Admin.Revision, "", 404)
 	call("POST", "/api/v1/center-admins/"+identifier.New()+"/sessions-end", `{}`, 404)
 	// пароли не попадают в аудит; действия записаны
 	if n := f.sql(t, "SELECT count(*) FROM audit.audit_events WHERE safe_metadata::text LIKE '%"+otp+"%'"); n != "0" {
 		t.Fatal("password in audit")
 	}
-	for _, a := range []string{"access.center_admin_created", "access.center_admin_password_reset", "access.center_admin_changed", "access.center_admin_sessions_ended", "access.center_admin_revoked"} {
+	for _, a := range []string{"access.center_admin_created", "access.center_admin_password_reset", "access.center_admin_changed", "access.center_admin_sessions_ended", "access.center_admin_revoked", "access.center_admin_restored", "access.center_admin_removed"} {
 		if n := f.sql(t, "SELECT count(*) FROM audit.audit_events WHERE action='"+a+"' AND object_id='"+id+"'"); n != "1" {
 			t.Fatal("audit", a, n)
 		}

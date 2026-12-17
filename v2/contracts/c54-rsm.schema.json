@@ -5084,7 +5084,8 @@
      "minimum": 0
     },
     "version": {
-     "type": "null"
+     "description": "№193: версия из User-Agent heartbeat источника; старые сборки — null",
+     "oneOf": [{"type": "string", "pattern": "^[0-9A-Za-z._+-]{1,64}$"}, {"type": "null"}]
     }
    },
    "additionalProperties": false,
@@ -5243,7 +5244,8 @@
      "minimum": 0
     },
     "version": {
-     "type": "null"
+     "description": "№193: версия из User-Agent heartbeat источника; старые сборки — null",
+     "oneOf": [{"type": "string", "pattern": "^[0-9A-Za-z._+-]{1,64}$"}, {"type": "null"}]
     },
     "segments": {
      "type": "array",

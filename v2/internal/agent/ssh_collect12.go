@@ -30,11 +30,16 @@ type SSHTarget struct {
 // SSHProblem — фиксированный код отказа SSH-цели (без текста цели).
 func SSHProblem(err error) string {
 	var up *sshlinux.UnsupportedPlatform
+	var ct *sshlinux.CommandTimeout
 	switch {
 	case err == nil:
 		return ""
 	case errors.As(err, &up):
 		return "unsupported_platform:" + up.OS
+	case errors.As(err, &ct):
+		return "command_timeout:" + ct.Step // №211: вход выполнен, команда не ответила
+	case errors.Is(err, sshlinux.ErrLoginTimeout):
+		return "login_timeout"
 	case errors.Is(err, sshlinux.ErrSecondFactor):
 		return "second_factor_required"
 	case errors.Is(err, sshlinux.ErrAuth):

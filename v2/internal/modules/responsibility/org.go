@@ -474,6 +474,12 @@ func (Store) LinkPortalUser(ctx context.Context, tx pgx.Tx, tenant, subject, use
 	return nil
 }
 
+// UnlinkUser — ISSUES №195: удалённая учётка больше не связана с записью оргструктуры (сотрудник остаётся).
+func (Store) UnlinkUser(ctx context.Context, tx pgx.Tx, tenant, user string) error {
+	_, e := tx.Exec(ctx, "UPDATE responsibility.subjects SET user_id=NULL WHERE tenant_id=$1 AND user_id=$2", tenant, user)
+	return e
+}
+
 // OrgStats — для экрана «Оргструктура» (C53.07): действующие составы команд и число активов, где субъект — подотчётный
 // ответственный (accountable) сейчас.
 func (Store) OrgStats(ctx context.Context, tx pgx.Tx, tenant string) (map[string][]string, map[string]int, error) {

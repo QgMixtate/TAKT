@@ -58,8 +58,9 @@ fn config(verifier: Arc<dyn ServerCertVerifier>, identity: Option<(Vec<Certifica
     }))
 }
 
+/// №193: User-Agent несёт версию выпуска — центр показывает её в «Источниках».
 pub fn agent(cfg: Arc<rustls::ClientConfig>, timeout_s: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new().tls_config(cfg).timeout(std::time::Duration::from_secs(timeout_s)).redirects(0).build()
+    ureq::AgentBuilder::new().user_agent(&format!("surveyscan-agent/{}", crate::VERSION)).tls_config(cfg).timeout(std::time::Duration::from_secs(timeout_s)).redirects(0).build()
 }
 
 /// УЦ центра по адресу (collector или центр): SHA-256 совпадает с отпечатком из Web, а сертификат сервера этого же

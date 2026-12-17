@@ -63,6 +63,14 @@ func (r *Registry) hostRegistryRows(ctx context.Context, tx pgx.Tx, tenant strin
 	if e != nil {
 		return nil, nil, e
 	}
+	platformSeen, e := rsmPlatformSeen(ctx, tx, tenant, uids) // №197: снимок платформы (vSphere) — тоже сбор
+	if e != nil {
+		return nil, nil, e
+	}
+	platformOS, e := platformHostOS(ctx, tx, tenant, uids)
+	if e != nil {
+		return nil, nil, e
+	}
 	type place struct {
 		site, segment string
 		created       time.Time
@@ -183,6 +191,9 @@ FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id A
 		if name == "" {
 			name = a.UID[:8]
 		}
+		if t, ok := platformSeen[a.UID]; ok && (a.LastInventory == nil || t.After(*a.LastInventory)) {
+			a.LastInventory = &t
+		}
 		row := cmdb.HostRegistryRow{AssetUID: a.UID, Name: name, IP: ips[a.UID], SiteID: a.SiteID, SiteName: p.site, Segment: p.segment, Freshness: a.Freshness,
 			LastInventory: a.LastInventory, CreatedAt: p.created, ComputedAt: now, Sources: sources[a.UID], Class: "unknown"}
 		if row.Sources == nil {
@@ -190,6 +201,9 @@ FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id A
 		}
 		if a.OS != nil {
 			row.OS = *a.OS
+		}
+		if row.OS == "" {
+			row.OS = platformOS[a.UID] // №197: ESXi без агента — ОС из объекта платформы vSphere
 		}
 		row.OSFamily = osFamily(row.OS)
 		if row.Freshness != "fresh" && row.Freshness != "stale" {
@@ -411,4 +425,23 @@ func (r *Registry) refreshHostAfter(route string, h http.Handler) http.Handler {
 			}
 		}()
 	})
+}
+
+// platformHostOS — №197: ОС хоста по объекту платформы (vSphere: attrs.os = FullName, «VMware ESXi 8.0.3 build-…»).
+func platformHostOS(ctx context.Context, tx pgx.Tx, tenant string, uids []string) (map[string]string, error) {
+	rows, e := tx.Query(ctx, `SELECT DISTINCT ON (asset_uid) asset_uid::text,attrs->>'os' FROM cmdb.platform_objects
+WHERE tenant_id=$1 AND asset_uid=ANY($2::uuid[]) AND kind='host' AND removed_at IS NULL AND COALESCE(attrs->>'os','')<>'' ORDER BY asset_uid,last_seen DESC`, tenant, uids)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var uid, os string
+		if e = rows.Scan(&uid, &os); e != nil {
+			return nil, e
+		}
+		out[uid] = os
+	}
+	return out, rows.Err()
 }

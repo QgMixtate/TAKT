@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -94,13 +95,49 @@ func assetByIP(ctx context.Context, tx pgx.Tx, tenant, ip string) (*string, erro
 	return asset, e
 }
 
-// hasAgent — у актива есть действующий агент (не сбор через коллектор).
+// hasAgent — у актива есть действующий агент на связи (не сбор через коллектор). №210: агент, молчащий дольше суток
+// (истёк сертификат, остановлена служба), не считается — автосбор пробует другой способ, а «Обнаружение» пишет
+// «агент не отвечает с …» (AgentSilence).
 func hasAgent(ctx context.Context, tx pgx.Tx, tenant, asset string) (bool, error) {
-	var ok bool
-	e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id AND s.source_id=r.source_id
+	silent, e := AgentSilence(ctx, tx, tenant, []string{asset})
+	if e != nil {
+		return false, e
+	}
+	last, ok := silent[asset]
+	return ok && last != nil && time.Since(*last) <= AgentSilentAfter, nil
+}
+
+// AgentSilentAfter — агент без связи дольше этого срока считается не отвечающим (как «связь: нет» в «Источниках»).
+const AgentSilentAfter = 24 * time.Hour
+
+// AgentSilence — последняя связь действующих агентов активов (актив → время; nil — агент ни разу не выходил на связь).
+// В карте только активы, у которых есть агент.
+func AgentSilence(ctx context.Context, tx pgx.Tx, tenant string, assets []string) (map[string]*time.Time, error) {
+	out := map[string]*time.Time{}
+	if len(assets) == 0 {
+		return out, nil
+	}
+	rows, e := tx.Query(ctx, `SELECT r.asset_uid::text,max(GREATEST(s.last_contact_at,
+ (SELECT h.last_contact_at FROM sources.heartbeat_state h WHERE h.tenant_id=s.tenant_id AND h.source_id=s.source_id AND h.generation_id=s.generation_id),
+ (SELECT d.received_at FROM sources.runtime_diagnostics d WHERE d.tenant_id=s.tenant_id AND d.source_id=s.source_id AND d.generation_id=s.generation_id),
+ s.last_successful_inventory_at,
+ (SELECT max(p.last_successful_inventory_at) FROM sources.inventory_progress p WHERE p.tenant_id=s.tenant_id AND p.source_id=s.source_id)))
+FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id AND s.source_id=r.source_id
 JOIN sources.agents ag ON ag.tenant_id=s.tenant_id AND ag.source_id=s.source_id
-WHERE r.tenant_id=$1 AND r.asset_uid=$2::uuid AND s.state='active' AND ag.acquisition='agent')`, tenant, asset).Scan(&ok)
-	return ok, e
+WHERE r.tenant_id=$1 AND r.asset_uid=ANY($2::uuid[]) AND s.state='active' AND ag.acquisition='agent' GROUP BY 1`, tenant, assets)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uid string
+		var last *time.Time
+		if e = rows.Scan(&uid, &last); e != nil {
+			return nil, e
+		}
+		out[uid] = last
+	}
+	return out, rows.Err()
 }
 
 // AutoResult — итог автосбора одного обследования (для журнала и теста).
@@ -326,6 +363,7 @@ func (st Store) RetryAutoCollect(ctx context.Context, tx pgx.Tx, tenant string, 
 JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.network_id AND n.active AND n.auto_collect
 WHERE h.tenant_id=$1 AND h.state='present' AND h.disposition<>'ignored' AND h.auto_excluded_at IS NULL
  AND (h.auto_state IN ('no_credential','platform_no_credential','credentials_failed') OR ($2::uuid[] IS NOT NULL AND h.auto_state IS NULL)
+  OR h.auto_state='agent' -- №210: агент мог замолчать — проверить и, если так, подобрать другой способ
   OR (h.auto_state IN ('target','platform') AND NOT EXISTS(SELECT 1 FROM sources.remote_targets t WHERE t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled')))
  AND ($2::uuid[] IS NULL OR h.asset_uid=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM inventory.record_facts12 f WHERE f.tenant_id=h.tenant_id AND f.asset_uid=ANY($2::uuid[])
    AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip)))))

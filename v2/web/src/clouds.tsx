@@ -27,7 +27,7 @@ const lastCell=(r:PlatformSourceRow)=>r.state==='error'?<span className="bad-t">
  :r.state==='pending'?<span className="t2"><span className="dot" style={{background:'var(--muted)'}}/>ждёт сбора</span>
  :r.state==='disabled'?<span className="t2"><span className="dot" style={{background:'var(--line)'}}/>отключено</span>
  :<span><span className="dot" style={{background:'var(--ok)'}}/>{seen(r.last_collected_at)}</span>;
-const siteText=(r:PlatformSourceRow)=>r.kind==='cloud'?'облако':r.kind==='directory'?'все':r.kind==='hypervisor'?'хост':r.site??'—';
+const siteText=(r:PlatformSourceRow)=>r.kind==='cloud'?'облако':r.kind==='directory'?'все':r.site??'—';
 type View='all'|'clouds'|'problems';
 
 export function PlatformsPage({csrf,isAdmin,canRun,onExpired,tabs}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;tabs:React.ReactNode}){

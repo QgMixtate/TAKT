@@ -131,7 +131,8 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
 
 // C58.15: почему автосбор не собирает узел подробно (учёт — минимальной записью)
 const methodName:Record<string,string>={ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'};
-export const autoNote=(d:Device)=>{const k=d.auto_kind?methodName[d.auto_kind]??d.auto_kind:'';return d.auto_state==='no_credential'||d.auto_state==='platform_no_credential'?'нет учётки '+k:d.auto_state==='credentials_failed'?'учётки '+k+' не подошли':d.auto_state==='no_method'?'нет способа сбора':''};
+export const autoNote=(d:Device)=>{const k=d.auto_kind?methodName[d.auto_kind]??d.auto_kind:'';const silent=d.agent_silent_since?'агент не отвечает с '+new Date(d.agent_silent_since).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}):'';return [silent,autoReason(d,k)].filter(Boolean).join(' · ')};
+const autoReason=(d:Device,k:string)=>d.auto_state==='no_credential'||d.auto_state==='platform_no_credential'?'нет учётки '+k:d.auto_state==='credentials_failed'?'учётки '+k+' не подошли':d.auto_state==='no_method'?'нет способа сбора':'';
 function Row({d,sel,canRun,onSel,onOpenAsset}:{d:Device;sel:boolean;canRun:boolean;onSel:(on:boolean)=>void;onOpenAsset?:(uid:string)=>void}){
  const [letter,os]=kindName[d.kind];
  const tag=d.disposition==='ignored'?<span className="tag" title={d.disposition_reason??''}>не учитывать</span>:d.take_state==='requested'?<span className="tag y">ждёт коллектор</span>:d.asset_uid?<span className="tag g">в учёте{d.systems.length?' · '+d.systems.join(', '):''}</span>:<span className="tag m">не в учёте</span>;

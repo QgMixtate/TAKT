@@ -25,13 +25,16 @@ type fakeServer struct {
 	commands atomic.Int32
 	outputs  map[string]string // команда → вывод; нет в карте → exit 1
 	hang     string            // команда, которая не отвечает
+	slowAuth time.Duration     // №211: задержка проверки пароля (медленный PAM)
 }
 
 func startServer(t *testing.T, password string, outputs map[string]string) *fakeServer {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(priv)
+	var s *fakeServer
 	cfg := &ssh.ServerConfig{PasswordCallback: func(c ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+		time.Sleep(s.slowAuth)
 		if c.User() == "scan" && string(p) == password {
 			return nil, nil
 		}
@@ -42,7 +45,7 @@ func startServer(t *testing.T, password string, outputs map[string]string) *fake
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &fakeServer{addr: l.Addr().String(), hostFP: Fingerprint(signer.PublicKey()), outputs: outputs}
+	s = &fakeServer{addr: l.Addr().String(), hostFP: Fingerprint(signer.PublicKey()), outputs: outputs}
 	t.Cleanup(func() { l.Close() })
 	go func() {
 		for {
@@ -223,6 +226,34 @@ func TestCommandTimeoutGivesPartialResult(t *testing.T) {
 	}
 	if by["services"] != "unavailable" || by["software"] != "partial" {
 		t.Fatal("timeout must only affect the hanging source:", by)
+	}
+}
+
+// №211: вход выполнен, но команды личности не ответили — точная причина с шагом, а не host_unreachable.
+func TestIdentityCommandTimeoutIsReported(t *testing.T) {
+	out := baseOutputs()
+	delete(out, cmdMachine)
+	s := startServer(t, "pw", out)
+	s.hang = cmdHostname
+	_, err := Collect(context.Background(), Target{Addr: s.addr, User: "scan", HostKeySHA256: s.hostFP}, Secret{Password: "pw"}, Policy{CommandTimeout: 300 * time.Millisecond})
+	var ct *CommandTimeout
+	if !errors.As(err, &ct) || ct.Step != "hostname" || errors.Is(err, ErrNetwork) {
+		t.Fatalf("want command timeout at hostname, got %v", err)
+	}
+}
+
+// №211: ключ узла совпал, а вход (PAM) не уложился в срок — ErrLoginTimeout без повторов, а не ErrNetwork.
+func TestSlowLoginIsNotUnreachable(t *testing.T) {
+	s := startServer(t, "pw", baseOutputs())
+	s.slowAuth = 1500 * time.Millisecond
+	start := time.Now()
+	_, err := Collect(context.Background(), Target{Addr: s.addr, User: "scan", HostKeySHA256: s.hostFP}, Secret{Password: "pw"}, Policy{LoginTimeout: 400 * time.Millisecond, ConnectRetries: 3})
+	if !errors.Is(err, ErrLoginTimeout) || s.conns.Load() != 1 || time.Since(start) > 3*time.Second {
+		t.Fatalf("want login timeout without retries, got %v (conns %d, %v)", err, s.conns.Load(), time.Since(start))
+	}
+	// с достаточным сроком тот же медленный вход проходит
+	if _, err = Collect(context.Background(), Target{Addr: s.addr, User: "scan", HostKeySHA256: s.hostFP}, Secret{Password: "pw"}, Policy{LoginTimeout: 5 * time.Second}); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -1345,6 +1345,18 @@
        "type": "null"
       }
      ]
+    },
+    "agent_silent_since": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "№210: на узле есть агент, но он не выходит на связь дольше суток — время последней связи"
     }
    },
    "required": [

@@ -240,6 +240,9 @@ func (m *MachineAPI) machine(operation string) http.Handler {
 				m.fail(w, e)
 				return
 			}
+			var hb contracts.Heartbeat // №193: версия источника (и агента, чей heartbeat переслал коллектор) — для «Источников»
+			_ = json.Unmarshal(req.Payload, &hb)
+			_ = m.Sources.NoteVersion(ctx, fingerprint, r.UserAgent(), r.Header.Get("X-Surveyscan-Relayed-User-Agent"), hb.Origin.SourceID)
 			registryJSON(w, result)
 			return
 		}

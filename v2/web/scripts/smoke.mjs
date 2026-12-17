@@ -252,6 +252,14 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
   {const box=page.getByRole('dialog',{name:'Администратор создан · backup-admin'});const p2=(await box.locator('.otp-box').textContent()??'').trim();if(!/^[A-Za-z2-9]{4}(-[A-Za-z2-9]{4}){3}$/.test(p2))throw new Error('admin one-time password not shown');await box.getByRole('button',{name:'Готово'}).click();await expect(page.locator('.otp-box')).toHaveCount(0)}
   await expect(page.getByRole('complementary',{name:'Администратор: backup-admin'})).toBeVisible();await expect(page.getByRole('row',{name:/backup-admin.*разовый, не сменён/})).toBeVisible();
   checks.push('16.12 centre administrators tab (mockup 56): list and a new local administrator with a one-time password shown once');
+  {const side=page.getByRole('complementary',{name:'Администратор: backup-admin'});const more=async()=>{await side.locator('details.more-menu').evaluate(d=>{d.open=true})};
+   await more();await side.getByRole('button',{name:'Снять права администратора'}).click();const ask=page.getByRole('dialog',{name:'Снять права администратора с «backup-admin»?'});await expect(ask).toBeVisible();
+   await page.keyboard.press('Escape');await expect(ask).toHaveCount(0);await expect(page.getByRole('row',{name:/backup-admin.*разовый, не сменён/})).toBeVisible();
+   await more();await side.getByRole('button',{name:'Снять права администратора'}).click();await ask.getByRole('button',{name:'Снять права',exact:true}).click();
+   await page.getByRole('button',{name:/права сняты/}).first().click();await expect(page.getByRole('row',{name:/backup-admin.*права сняты/})).toBeVisible();
+   await page.getByRole('button',{name:'backup-admin',exact:true}).click();await more();await side.getByRole('button',{name:'Удалить учётку'}).click();
+   await page.getByRole('dialog',{name:'Удалить учётку «backup-admin»?'}).getByRole('button',{name:'Удалить',exact:true}).click();await expect(page.getByRole('row',{name:/backup-admin/})).toHaveCount(0)}
+  checks.push('№195: confirmations are Web dialogs (Esc = cancel); an account with revoked rights stays listed as «права сняты» and can be deleted');
   await page.getByRole('button',{name:'Выйти',exact:true}).click();await expect(page.getByRole('heading',{name:'Вход',exact:true})).toBeVisible();
   await page.getByLabel('Логин').fill('a.ershova');await page.getByLabel('Пароль',{exact:true}).fill(otp);await page.getByRole('button',{name:'Войти',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Смена разового пароля'})).toBeVisible();await page.getByLabel('Новый пароль (не короче 16 символов)').fill('пароль сотрудника стенда 2026');await page.getByLabel('Повторите пароль').fill('пароль сотрудника стенда 2026');
