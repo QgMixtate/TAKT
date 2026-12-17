@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {FilterBar,useFilter,useRows,type FDef} from './filters';
 import {api,ApiError,errorMessage,type AssetCMDB,type AssetClassName,type CIEnd,type CIService,type Component,type Evidence,type Installation,type RetiredAsset,type Product,type Relation,type ServiceDetail} from './api';
 
 // C26 — CMDB в Web: класс актива, ПО и компоненты с provenance, связи; сервисы и поиск ПО по реестру.
@@ -125,12 +126,18 @@ function ServiceCard({uid,csrf,onOpenAsset,onChanged,onExpired}:{uid:string;csrf
 }
 
 export function SoftwareSearchView({onOpenAsset,onExpired}:{onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
- const [q,setQ]=useState(''),[items,setItems]=useState<Product[]|null>(null),[error,setError]=useState<unknown>(null),[loading,setLoading]=useState(false);
- async function search(){const query=q.trim();if(query.length<2)return;setLoading(true);setError(null);try{setItems((await api.products(query)).items)}catch(e){setError(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setLoading(false)}}
- return <div className="table-panel"><div className="table-toolbar"><h2>Учёт ПО</h2><form className="filters" onSubmit={e=>{e.preventDefault();void search()}}><label className="search-field"><span>⌕</span><input aria-label="Название ПО" placeholder="Например, openssl или 7-Zip (от 2 символов)" value={q} onChange={e=>setQ(e.target.value)}/></label><button className="button small" disabled={loading||q.trim().length<2}>Найти</button></form></div>
+ // Шаблон 19: поиск уходит на сервер (от 2 символов), представление и «+ Фильтр» — по найденному.
+ const fs=useFilter('software'),[items,setItems]=useState<Product[]|null>(null),[error,setError]=useState<unknown>(null),[loading,setLoading]=useState(false);
+ useEffect(()=>{const query=fs.q;if(query.length<2){setItems(null);return}let live=true;setLoading(true);setError(null);
+  api.products(query).then(r=>{if(live)setItems(r.items)},e=>{if(!live)return;setError(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[fs.q]);
+ const defs:FDef<Product>[]=[{key:'publisher',label:'Издатель',get:p=>p.publisher||'не указан'},{key:'version',label:'Версия',get:p=>p.versions}];
+ const pr=useRows(items??[],{...fs,q:''},[['all','Всё найденное',null],['multi','Несколько версий',p=>p.versions.length>1],['wide','На 10+ активах',p=>p.assets>=10]],defs,()=>'');
+ return <div className="table-panel"><div className="table-toolbar"><h2>Учёт ПО</h2></div>
+  <div style={{padding:'0 16px'}}><FilterBar fs={fs} views={pr.views} fields={pr.fields} placeholder="Например, openssl или 7-Zip (от 2 символов)" aria="Название ПО" total={pr.shown.length}/></div>
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
-  {items&&!items.length?<div className="empty"><span>⌕</span><h3>Не найдено</h3><p>ПО с таким названием в собранных данных нет.</p></div>:null}
-  {items?.length?<div className="table-scroll"><table><thead><tr><th>Продукт</th><th>Издатель</th><th>Версии</th><th>Установок</th><th>Активы</th></tr></thead><tbody>{items.map(p=><tr key={p.name+(p.publisher??'')}><td>{p.name}</td><td>{p.publisher??'—'}</td><td>{p.versions.join(', ')||'—'}</td><td>{p.installations}</td><td>{p.asset_uids.slice(0,5).map(u=><button key={u} className="text-link mono" onClick={()=>onOpenAsset(u)}>{u.slice(0,8)} </button>)}{p.assets>5?<small> и ещё {p.assets-5}</small>:null}</td></tr>)}</tbody></table></div>:null}
+  {loading?<p className="muted" style={{padding:'0 16px'}}>Ищем…</p>:null}
+  {items&&!pr.shown.length?<div className="empty"><span>⌕</span><h3>Не найдено</h3><p>{items.length?'Совпадений нет — измените представление или фильтры.':'ПО с таким названием в собранных данных нет.'}</p></div>:null}
+  {pr.shown.length?<div className="table-scroll"><table><thead><tr><th>Продукт</th><th>Издатель</th><th>Версии</th><th>Установок</th><th>Активы</th></tr></thead><tbody>{pr.shown.map(p=><tr key={p.name+(p.publisher??'')}><td>{p.name}</td><td>{p.publisher??'—'}</td><td>{p.versions.join(', ')||'—'}</td><td>{p.installations}</td><td>{p.asset_uids.slice(0,5).map(u=><button key={u} className="text-link mono" onClick={()=>onOpenAsset(u)}>{u.slice(0,8)} </button>)}{p.assets>5?<small> и ещё {p.assets-5}</small>:null}</td></tr>)}</tbody></table></div>:null}
  </div>;
 }
 export type {AssetCMDB};

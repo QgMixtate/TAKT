@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
+import {FilterBar,useFilter,useRows,type FDef,type FView} from './filters';
 import {api,ApiError,errorMessage,type PortableDiscoveryHost,type PortableEncryption,type PortableReport,type PortableScope,type Source,type SourceScreenRow} from './api';
 import {Drop,n,plural} from './mk';
 
@@ -32,7 +33,8 @@ const carrierState=(r:SourceScreenRow):Exclude<CarrierView,'all'>=>r.state==='re
 export function PortablePanel({csrf,tenant,sources,onChanged,onExpired,onOpenReconcile,onOpenAsset}:{csrf:string;tenant:string;sources:Source[];onChanged:()=>void;onExpired:()=>void;onOpenReconcile?:()=>void;onOpenAsset?:(uid:string)=>void}){
  const [step,setStep]=useState<Step>(1),[scopes,setScopes]=useState<PortableScope[]>([]),[scope,setScope]=useState(''),[initText,setInitText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null),[note,setNote]=useState<string|null>(null);
  const [source,setSource]=useState(''),[file,setFile]=useState<File|null>(null),[report,setReport]=useState<PortableReport|null>(null),[enc,setEnc]=useState<PortableEncryption|null>(null),[encOK,setEncOK]=useState(false);
- const [rows,setRows]=useState<SourceScreenRow[]>([]),[reload,setReload]=useState(0),[cview,setCview]=useState<CarrierView>('all'),[q,setQ]=useState(''),[site,setSite]=useState('');
+ const [rows,setRows]=useState<SourceScreenRow[]>([]),[reload,setReload]=useState(0);
+ const fs=useFilter('portable');
  const [hosts,setHosts]=useState<PortableDiscoveryHost[]|null>(null),[oc,setOc]=useState<Outcome>('all');
  const fail=(e:unknown)=>{setError(e);if(e instanceof ApiError&&e.status===401)onExpired()};
  useEffect(()=>{api.portableScopes().then(p=>{setScopes(p.items);setEnc(p.encryption);setEncOK(p.encryption_available);if(p.items[0])setScope(p.items[0].scope_id)}).catch(fail)},[]);
@@ -55,10 +57,9 @@ export function PortablePanel({csrf,tenant,sources,onChanged,onExpired,onOpenRec
  const rejected=report?[...new Set(report.records.filter(x=>x.disposition==='rejected'&&x.reason_code).map(x=>x.reason_code as string))]:[];
  const byOc=useMemo(()=>{const c={updated:0,new:0,review:0};for(const h of hosts??[])c[hostOutcome(h)]++;return c},[hosts]);
  const shownHosts=(hosts??[]).filter(h=>oc==='all'||hostOutcome(h)===oc);
- const sites=[...new Set(rows.map(r=>r.site_name).filter(Boolean))].sort();
- const ql=q.trim().toLowerCase();
- const list=rows.filter(r=>(cview==='all'||carrierState(r)===cview)&&(!site||r.site_name===site)&&(!ql||(r.name+' '+r.site_name+' '+r.source_id).toLowerCase().includes(ql)))
-  .sort((a,b)=>(b.last_collect_at??b.last_contact_at??'').localeCompare(a.last_collect_at??a.last_contact_at??''));
+ const cdefs:FDef<SourceScreenRow>[]=[{key:'site',label:'Площадка',get:r=>r.site_name||'без площадки'},{key:'state',label:'Результат',get:carrierState,name:v=>carrierViews.find(x=>x[0]===v)?.[1]??v}];
+ const cr=useRows(rows,fs,carrierViews.map(([k,l])=>[k,l,k==='all'?null:(r:SourceScreenRow)=>carrierState(r)===k] as FView<SourceScreenRow>),cdefs,r=>r.name+' '+r.site_name+' '+r.source_id);
+ const list=[...cr.shown].sort((a,b)=>(b.last_collect_at??b.last_contact_at??'').localeCompare(a.last_collect_at??a.last_contact_at??''));
  const done=(k:Step)=>k<step||(k===4&&!!report);
  const commands=chosen?<details className="cmds"><summary>Без мастера — команды для носителя (Linux и Windows)</summary><pre className="mono cmd">{`./surveyscan-portable init --state ./ss-portable ${args}\n./surveyscan-portable collect --state ./ss-portable --out ./ss-portable-audit.zip`}</pre><pre className="mono cmd">{`.\\surveyscan-portable.exe init --state .\\ss-portable ${args}\n.\\surveyscan-portable.exe collect --state .\\ss-portable --out .\\ss-portable-audit.zip`}</pre></details>:null;
  const total=Math.max(report?.discovery?.hosts??0,hosts?.length??0,report?.records.length??0);
@@ -99,14 +100,8 @@ export function PortablePanel({csrf,tenant,sources,onChanged,onExpired,onOpenRec
     </tbody></table>{hosts&&!shownHosts.length?<p className="muted pad13">{hosts.length?'Нет устройств с таким исходом.':'Устройств нет: пакет без обнаружения подсети собирает только этот ПК.'}</p>:null}</div>
     <div className="pa-act" style={{justifyContent:'flex-start'}}>{onOpenReconcile?<button className="btn" onClick={onOpenReconcile}>Открыть в «Сверке»</button>:null}</div>
    </>:null}
-   <div style={{display:'flex',flexDirection:'column',gap:7}}>
-    <div className="toolbar">
-     <Drop aria="Представление" label={'Представление: '+(carrierViews.find(v=>v[0]===cview)?.[1]??'')} value={cview} options={carrierViews} onChange={setCview}/>
-     <input className="inp" style={{flex:1,width:'auto'}} aria-label="Поиск носителей" placeholder="Носитель, площадка" value={q} onChange={e=>setQ(e.target.value)}/>
-     <button className="btn" onClick={()=>{setStep(1);setSource('');setReport(null);setFile(null);setNote(null)}}>+ Новый пакет</button>
-    </div>
-    <div className="toolbar"><Drop variant="chip" aria="Площадка" label={'Площадка: '+(site||'все')} value={site} options={[['','все'],...sites.map(x=>[x,x] as [string,string])]} onChange={setSite}/>{site||q||cview!=='all'?<button className="btn s" style={{border:0,background:'none',color:'var(--muted)'}} onClick={()=>{setSite('');setQ('');setCview('all')}}>Сбросить</button>:null}</div>
-   </div>
+   <FilterBar fs={fs} views={cr.views} fields={cr.fields} placeholder="Носитель, площадка" aria="Поиск носителей" total={list.length}
+    extra={<button className="btn" onClick={()=>{setStep(1);setSource('');setReport(null);setFile(null);setNote(null)}}>+ Новый пакет</button>}/>
    <div className="card"><table><thead><tr><th>Носитель</th><th>Площадка</th><th>Собрано</th><th>Результат</th><th>Связь</th></tr></thead><tbody>
     {list.map(r=>{const st=carrierState(r);return <tr key={r.source_id} className={'click'+(r.source_id===source?' sel':'')} onClick={()=>{setSource(r.source_id);setReport(null);setFile(null);setStep(st==='wait'?3:4)}}>
      <td>{r.name||<span className="mono">{r.source_id.slice(0,8)}…</span>}</td><td>{r.site_name||'—'}</td>

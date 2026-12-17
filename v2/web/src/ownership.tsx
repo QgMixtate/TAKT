@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {DirectoryPeopleTab} from './directory_people';
 import {Panel,StateDot} from './ui';
-import {Drop} from './mk';
+import {FilterBar,useFilter,useRows,type FDef,type FView,type FOpt} from './filters';
 import {CenterAdminsTab} from './admins';
 import {api,ApiError,errorMessage,type LoginRole,type SubjectLoginDetail,type AssetAssignments,type OrgOverview,type RoleName,type Subject,type WorklistItem,type WorklistPage,type Ticket} from './api';
 
@@ -44,7 +44,8 @@ export function AssignmentsTab({asset,csrf,onExpired}:{asset:string;csrf:string;
 
 export function WorklistView({csrf,canWrite,onOpenAsset,onNavigate,onExpired}:{csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onNavigate?:(view:string)=>void;onExpired:()=>void}){
  // C53.07 (макет «Мои задачи»): показатели по спискам, обращения на мне и требующее передачи, затем список с массовым назначением.
- const [scope,setScope]=useState('mine'),[items,setItems]=useState<WorklistItem[]>([]),[next,setNext]=useState<string|null>(null),[error,setError]=useState<unknown>(null),[notice,setNotice]=useState(''),[loading,setLoading]=useState(false),[n,setN]=useState(0);
+ const fs=useFilter('worklist','mine'),scope=fs.view,setScope=fs.setView;
+ const [items,setItems]=useState<WorklistItem[]>([]),[next,setNext]=useState<string|null>(null),[error,setError]=useState<unknown>(null),[notice,setNotice]=useState(''),[loading,setLoading]=useState(false),[n,setN]=useState(0);
  const [selected,setSelected]=useState<string[]>([]),[role,setRole]=useState<RoleName>('accountable'),[subject,setSubject]=useState(''),[busy,setBusy]=useState(false);
  const [subjects]=useSubjects(onExpired);
  const [sum,setSum]=useState<Record<string,WorklistPage|null>>({}),[tickets,setTickets]=useState<Ticket[]|null>(null);
@@ -62,6 +63,12 @@ export function WorklistView({csrf,canWrite,onOpenAsset,onNavigate,onExpired}:{c
  const count=(k:string)=>sum[k]===undefined?'…':sum[k]===null?'—':sum[k]!.items.length+(sum[k]!.next_cursor?'+':'');
  const kpiNote:Record<string,string>={mine:'вы — ответственный',team:'на ваших командах',unassigned:'без ответственного',attention:'ответственный выбыл'};
  const name=(i:WorklistItem)=>i.display_name??i.observed_hostname??'Без имени';
+ // Шаблон 19: представление — список (сервер), поиск и «+ Фильтр» — по загруженным строкам.
+ const wdefs:FDef<WorklistItem>[]=[{key:'acc',label:'Ответственный',get:i=>accountable(i)?.subject_name??'нет ответственного'},{key:'roles',label:'Другие роли',get:i=>{const r=i.assignments.filter(a=>a.role!=='accountable').map(a=>roleNames[a.role as RoleName]??a.role);return r.length?r:['нет']}},
+  {key:'reason',label:'Причина',get:i=>reasonNames[accountable(i)?.reason_code??'']??null}];
+ const wr=useRows(items,fs,[],wdefs,i=>name(i)+' '+(i.observed_hostname??'')+' '+i.asset_uid);
+ const shown=wr.shown;
+ const wviews:FOpt[]=scopes.map(([k,v])=>[k,v,sum[k]?sum[k]!.items.length:undefined]);
  const hour=new Date().getHours(),hello=hour<5?'Доброй ночи':hour<12?'Доброе утро':hour<18?'Добрый день':'Добрый вечер';
  return <>
   <div className="greet"><h2>{hello}</h2><p className="muted">{sum.mine===undefined?'Считаем вашу зону ответственности…':'Вы отвечаете за '+count('mine')+' акт. лично и '+count('team')+' — через команды; нераспределённых: '+count('unassigned')+'.'}</p></div>
@@ -71,12 +78,13 @@ export function WorklistView({csrf,canWrite,onOpenAsset,onNavigate,onExpired}:{c
    <Panel title={'Обращения на мне · '+(tickets?.length??'…')} right={<button className="link" onClick={()=>onNavigate?.('tickets')}>все →</button>} flush>{tickets&&tickets.length?<ul className="task-list">{tickets.slice(0,5).map(t=><li key={t.ticket_id}><StateDot tone={t.priority<=2?'red':t.priority===3?'amber':'grey'}/><b>{t.number}</b><span className="muted">{t.title}</span><span className="right"><button className="link" onClick={()=>onNavigate?.('tickets')}>Открыть</button></span></li>)}</ul>:<p className="muted pad">{tickets?'Открытых обращений на вас нет.':'Загрузка…'}</p>}</Panel>
    <Panel title={'Требует передачи · '+count('attention')} right={<button className="link" onClick={()=>setScope('attention')}>все →</button>} flush>{sum.attention&&sum.attention.items.length?<ul className="task-list">{sum.attention.items.slice(0,5).map(i=><li key={i.asset_uid}><StateDot tone="amber"/><b>{name(i)}</b><span className="muted">{accountable(i)?.subject_name??'нет ответственного'}{reasonNames[accountable(i)?.reason_code??'']?' · '+reasonNames[accountable(i)!.reason_code]:''}</span><span className="right"><button className="link" onClick={()=>onOpenAsset(i.asset_uid)}>Карточка</button></span></li>)}</ul>:<p className="muted pad">{sum.attention===undefined?'Загрузка…':'Передавать нечего.'}</p>}</Panel>
   </div>
-  <Panel title={(scopes.find(s=>s[0]===scope)?.[1]??'')+' · '+count(scope)} right={<div className="scope-tabs" role="tablist">{scopes.map(([k,v])=><button key={k} role="tab" aria-selected={scope===k} className={scope===k?'active':''} onClick={()=>setScope(k)}>{v}</button>)}</div>} flush>
+  <Panel title={(scopes.find(s=>s[0]===scope)?.[1]??'')+' · '+count(scope)} flush>
+  <div style={{padding:'10px 16px 0'}}><FilterBar fs={fs} views={wviews} fields={wr.fields} placeholder="Актив, имя хоста" aria="Поиск в списке" total={shown.length}/></div>
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
   {notice?<div className="notice" role="status">{notice}</div>:null}
   {canWrite&&items.length?<div className="bulk-bar"><span>Выбрано: {selected.length}</span><select aria-label="Роль для назначения" value={role} onChange={e=>{setRole(e.target.value as RoleName);setSubject('')}}>{(Object.keys(roleNames) as RoleName[]).map(r=><option key={r} value={r}>{roleNames[r]}</option>)}</select><SubjectSelect subjects={subjects} role={role} value={subject} onChange={setSubject} label="Назначить на"/><button className="button small primary-lite" disabled={busy||!selected.length||!subject} onClick={()=>void bulk()}>Назначить выбранным</button></div>:null}
   {!items.length&&!loading?<div className="empty"><span>✓</span><h3>Список пуст</h3><p>{scope==='mine'?'На вас не назначено активов — или ваш вход ещё не связан с человеком в оргструктуре.':'Здесь пока ничего нет.'}</p></div>:null}
-  {items.length?<div className="table-scroll"><table className="panel-table"><thead><tr>{canWrite?<th><input type="checkbox" aria-label="Выбрать все" checked={selected.length===items.length} onChange={e=>setSelected(e.target.checked?items.map(i=>i.asset_uid):[])}/></th>:null}<th>Актив</th><th>Ответственный</th><th>Другие роли</th></tr></thead><tbody>{items.map(i=><tr key={i.asset_uid}>{canWrite?<td><input type="checkbox" aria-label={'Выбрать '+(i.display_name??i.observed_hostname??i.asset_uid)} checked={selected.includes(i.asset_uid)} onChange={e=>setSelected(s=>e.target.checked?[...s,i.asset_uid]:s.filter(x=>x!==i.asset_uid))}/></td>:null}<td><button className="link plain" onClick={()=>onOpenAsset(i.asset_uid)}><b>{name(i)}</b></button></td><td>{accountable(i)?.subject_name??'—'}<small className="muted"> {reasonNames[accountable(i)?.reason_code??'']??''}</small></td><td>{i.assignments.filter(a=>a.role!=='accountable').map(a=>roleNames[a.role]+': '+a.subject_name).join('; ')||'—'}</td></tr>)}</tbody></table></div>:null}
+  {items.length?<div className="table-scroll"><table className="panel-table"><thead><tr>{canWrite?<th><input type="checkbox" aria-label="Выбрать все" checked={!!shown.length&&shown.every(i=>selected.includes(i.asset_uid))} onChange={e=>setSelected(e.target.checked?shown.map(i=>i.asset_uid):[])}/></th>:null}<th>Актив</th><th>Ответственный</th><th>Другие роли</th></tr></thead><tbody>{shown.map(i=><tr key={i.asset_uid}>{canWrite?<td><input type="checkbox" aria-label={'Выбрать '+(i.display_name??i.observed_hostname??i.asset_uid)} checked={selected.includes(i.asset_uid)} onChange={e=>setSelected(s=>e.target.checked?[...s,i.asset_uid]:s.filter(x=>x!==i.asset_uid))}/></td>:null}<td><button className="link plain" onClick={()=>onOpenAsset(i.asset_uid)}><b>{name(i)}</b></button></td><td>{accountable(i)?.subject_name??'—'}<small className="muted"> {reasonNames[accountable(i)?.reason_code??'']??''}</small></td><td>{i.assignments.filter(a=>a.role!=='accountable').map(a=>roleNames[a.role]+': '+a.subject_name).join('; ')||'—'}</td></tr>)}</tbody></table></div>:null}
   {next?<div className="pager"><button className="button small" disabled={loading} onClick={()=>void load(next)}>Показать ещё</button></div>:null}
   </Panel>
  </>;
@@ -135,18 +143,25 @@ export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  const [org,setOrg]=useState<OrgOverview|null>(null),[n,setN]=useState(0);
  useEffect(()=>{api.orgOverview().then(setOrg).catch(e=>expired(e,onExpired))},[n]);
  const refresh=()=>{reload();setN(x=>x+1)};
- const [group,setGroup]=useState<string>('all'),[sel,setSel]=useState<string|null>(null),[q,setQ]=useState(''),[loginF,setLoginF]=useState<'any'|'yes'|'no'|'off'>('any'),[adding,setAdding]=useState(false),[addF,setAddF]=useState(false);
+ const [group,setGroup]=useState<string>('all'),[sel,setSel]=useState<string|null>(null),[adding,setAdding]=useState(false);
  const [kind,setKind]=useState<'person'|'team'>('person'),[name,setName]=useState(''),[contact,setContact]=useState(''),[username,setUsername]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null),[notice,setNotice]=useState(''),[addTo,setAddTo]=useState('');
  async function act(fn:()=>Promise<unknown>,what:string,done?:(r:unknown)=>void){if(!confirmAction(what))return;setBusy(true);setError(null);setNotice('');try{const r=await fn();done?.(r);refresh()}catch(e){setError(e);expired(e,onExpired)}finally{setBusy(false)}}
  const teams=subjects.filter(s=>s.kind==='team'),people=subjects.filter(s=>s.kind==='person');
  const members=org?.members??{},inTeam=new Set(Object.values(members).flat());
- const ql=q.trim().toLowerCase();
+ const cnt=(m:Record<string,number>|undefined,id:string)=>m?.[id]??0;
  const teamsOf=(id:string)=>teams.filter(t=>(members[t.subject_id]??[]).includes(id));
  const base=group==='all'?people:group==='teams'?teams:group==='none'?people.filter(p=>!inTeam.has(p.subject_id)):group==='login'?people.filter(p=>p.login!==null):people.filter(p=>(members[group]??[]).includes(p.subject_id));
- const list=base.filter(s=>!ql||(s.name+' '+(s.directory_login??s.username??'')+' '+teamsOf(s.subject_id).map(t=>t.name).join(' ')).toLowerCase().includes(ql)).filter(s=>loginF==='any'||(loginF==='yes'?!!s.login&&s.login.enabled:loginF==='off'?!!s.login&&!s.login.enabled:!s.login)).sort((x,y)=>x.name.localeCompare(y.name,'ru'));
+ const fs=useFilter('org.people');
+ const oviews:FView<Subject>[]=[['all','Все',null],['yes','Вход разрешён',s=>!!s.login&&s.login.enabled],['no','Без входа',s=>!s.login],['off','Вход запрещён',s=>!!s.login&&!s.login.enabled],['otp','Ждут смены пароля',s=>!!s.login?.password_change_required]];
+ const odefs:FDef<Subject>[]=[{key:'origin',label:'Источник',get:s=>s.kind==='team'?'team':s.origin==='ldap'?'ad':'local',name:v=>({team:'команда',ad:'AD',local:'локальная'} as Record<string,string>)[v]??v},
+  {key:'role',label:'Роль входа',get:s=>s.login?.role,name:v=>loginRoleNames[v as LoginRole]??v},
+  {key:'team',label:'Команда',get:s=>teamsOf(s.subject_id).map(t=>t.subject_id),name:v=>teams.find(t=>t.subject_id===v)?.name??v},
+  {key:'assets',label:'Активы',get:s=>cnt(org?.assets,s.subject_id)?'yes':'no',name:v=>v==='yes'?'есть активы':'без активов'},
+  {key:'state',label:'Состояние',get:s=>s.active?'active':'left',name:v=>v==='active'?'действует':'выбыл'}];
+ const orows=useRows(base,fs,oviews,odefs,s=>s.name+' '+(s.directory_login??s.username??'')+' '+teamsOf(s.subject_id).map(t=>t.name).join(' '));
+ const list=[...orows.shown].sort((x,y)=>x.name.localeCompare(y.name,'ru'));
  const person=subjects.find(s=>s.subject_id===sel)??null;
  const [rename,setRename]=useState<string|null>(null);
- const cnt=(m:Record<string,number>|undefined,id:string)=>m?.[id]??0;
  const withLogin=people.filter(p=>p.login).length,admins=people.filter(p=>p.login?.role==='admin').length,otpWait=people.filter(p=>p.login?.password_change_required).length;
  const item=(key:string,label:string,count:number,sub=false)=><button key={key} className={'org-item'+(group===key?' on':'')+(sub?' sub':'')} onClick={()=>{setGroup(key);setSel(null)}}><span>{label}</span><span className="muted">{count}</span></button>;
  const loginCell=(s:Subject)=>s.kind==='team'?<span className="muted">нет входа</span>:s.login?<span><span className={'hdot h-'+(!s.login.enabled?'grey':s.login.password_change_required||s.login.role==='viewer'?'yellow':'green')}/> {loginRoleNames[s.login.role]}{s.login.enabled?'':' · вход запрещён'}{s.login.password_change_required?' · ждёт смены пароля':''}</span>:<span className="muted">—</span>;
@@ -156,19 +171,17 @@ export function OrgView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  if(tab==='directory')return <div className="mk org-mk">{title()}<DirectoryPeopleTab csrf={csrf} onExpired={onExpired} onChanged={refresh}/></div>;
  return <div className="mk org-mk">
   {title(<button className="btn" onClick={()=>{setAdding(true);setSel(null)}}>+ Добавить</button>)}
-  <div className="kpis"><button className={'kpi'+(group==='all'&&loginF==='any'?' on':'')} onClick={()=>{setGroup('all');setLoginF('any')}}><b>{people.length}</b>сотрудников</button><button className={'kpi'+(group==='login'?' on':'')} onClick={()=>{setGroup('login');setLoginF('any')}}><b>{withLogin}</b>входят в ТАКТ</button><span className="kpi"><b>{admins}</b>{admins===1?'администратор':admins<5?'администратора':'администраторов'}</span>{otpWait?<span className="kpi w"><b>{otpWait}</b>ещё не сменил разовый пароль</span>:null}</div>
+  <div className="kpis"><button className={'kpi'+(group==='all'&&fs.view==='all'?' on':'')} onClick={()=>{setGroup('all');fs.setView('all')}}><b>{people.length}</b>сотрудников</button><button className={'kpi'+(group==='login'?' on':'')} onClick={()=>{setGroup('login');fs.setView('all')}}><b>{withLogin}</b>входят в ТАКТ</button><span className="kpi"><b>{admins}</b>{admins===1?'администратор':admins<5?'администратора':'администраторов'}</span>{otpWait?<span className="kpi w"><b>{otpWait}</b>ещё не сменил разовый пароль</span>:null}</div>
   <div className="body org-body">
    <nav className="org-left" aria-label="Подразделения и команды">{item('all','Все сотрудники',people.length)}{item('login','С входом в ТАКТ',withLogin)}{item('none','Без команды',people.filter(p=>!inTeam.has(p.subject_id)).length)}
     {item('teams','Команды',teams.filter(t=>t.active).length)}{teams.filter(t=>t.active).map(t=>item(t.subject_id,t.name+(t.site_fallback?' · резерв':''),(members[t.subject_id]??[]).length,true))}
     <label className="org-inactive"><input type="checkbox" checked={inactive} onChange={e=>setInactive(e.target.checked)}/> показывать выбывших</label></nav>
    <div className="content">
     {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}{notice?<div className="notice" role="status">{notice}</div>:null}
-    <div className="toolbar"><input className="inp" style={{flex:'1 1 240px',width:'auto',maxWidth:480}} aria-label="Фильтр сотрудников" placeholder="Имя, логин, команда" value={q} onChange={e=>setQ(e.target.value)}/>
-     <Drop variant="chip" aria="Вход в ТАКТ" label={'Вход в ТАКТ: '+({any:'любой',yes:'разрешён',no:'нет входа',off:'запрещён'} as const)[loginF]} value={loginF} options={[['any','любой'],['yes','разрешён'],['no','нет входа'],['off','запрещён']]} onChange={setLoginF}/>
-     <div className="drop"><button type="button" className="chip d" aria-expanded={addF} onClick={()=>setAddF(!addF)}>+ Фильтр</button>{addF?<div className="pop" style={{left:0,top:'calc(100% + 4px)',width:240}}><label className="cb"><input type="checkbox" checked={inactive} onChange={e=>{setInactive(e.target.checked);setAddF(false)}}/> показывать выбывших</label></div>:null}</div></div>
+    <FilterBar fs={fs} views={orows.views} fields={orows.fields} placeholder="Имя, логин, команда" aria="Фильтр сотрудников" total={list.length}/>
     <div className="card"><table><thead><tr><th>Сотрудник / команда</th><th>Источник</th><th>Вход в ТАКТ (роль)</th><th style={{textAlign:'right'}}>Активов</th><th>Состояние</th></tr></thead><tbody>
      {list.map(s=><tr key={s.subject_id} className={'click'+(s.subject_id===sel?' sel':'')} onClick={()=>{setSel(s.subject_id);setAdding(false)}}><td><button className="row-name" onClick={e=>{e.stopPropagation();setSel(s.subject_id);setAdding(false)}}>{s.name}</button>{s.site_fallback?<span className="plat-tag" style={{marginLeft:6}}>резерв площадки</span>:null}</td><td>{s.kind==='team'?'команда':s.origin==='ldap'?'AD':'локальная'}</td><td>{loginCell(s)}</td><td style={{textAlign:'right'}}>{cnt(org?.assets,s.subject_id)}</td><td>{s.active?'действует':<span className="muted">выбыл</span>}</td></tr>)}
-    </tbody></table>{!list.length?<p className="muted pad13">Никого нет.</p>:null}</div>
+    </tbody></table>{!list.length?<p className="muted pad13">{base.length?'Совпадений нет — измените представление, поиск или фильтры':'Никого нет.'}</p>:null}</div>
    </div>
   </div>
   {person?<div className="side-r slide" role="complementary" aria-label={'Карточка: '+person.name} style={{width:520}}>

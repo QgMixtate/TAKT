@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {FilterBar,useFilter,useRows,type FDef,type FView} from './filters';
 import {api,errorMessage,type Label,type LabelColor,type LabelObjectKind,type LabelRef} from './api';
 
 // C57.04 — метки организации: плашки, выбор меток на объекте, справочник (ведёт администратор).
@@ -40,6 +41,11 @@ export function LabelsView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  const [items,setItems]=useState<Label[]>([]),[error,setError]=useState<unknown>(null),[name,setName]=useState(''),[color,setColor]=useState<LabelColor>('blue'),[busy,setBusy]=useState(false),[edit,setEdit]=useState<string|null>(null),[editName,setEditName]=useState(''),[editColor,setEditColor]=useState<LabelColor>('blue');
  const load=()=>{api.labels().then(p=>{cache={at:Date.now(),items:p.items};setItems(p.items)}).catch(e=>{setError(e);if((e as {status?:number}).status===401)onExpired()})};
  useEffect(load,[]);
+ const fs=useFilter('labels');
+ const used=(l:Label)=>l.counts.system+l.counts.component+l.counts.host;
+ const views:FView<Label>[]=[['all','Все метки',null],['user','Метки организации',l=>l.kind==='user'],['platform','Метки платформ',l=>l.kind==='platform'],['unused','Нигде не стоят',l=>used(l)===0]];
+ const defs:FDef<Label>[]=[{key:'color',label:'Цвет',get:l=>l.color,name:v=>labelColors.find(c=>c.value===v)?.name??v},{key:'kind',label:'Вид',get:l=>l.kind,name:v=>v==='platform'?'платформа':'организация'},{key:'on',label:'Стоит на',get:l=>[l.counts.system?'system':'',l.counts.component?'component':'',l.counts.host?'host':''],name:v=>({system:'системах',component:'компонентах',host:'хостах'} as Record<string,string>)[v]??v}];
+ const {shown,fields,views:vs}=useRows(items,fs,views,defs,l=>l.name);
  const act=(p:Promise<unknown>)=>{setBusy(true);setError(null);p.then(()=>{setEdit(null);load()}).catch(setError).finally(()=>setBusy(false))};
  return <div className="stack">{error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
   <div className="table-panel"><div className="table-toolbar"><h2>Метки <span>{items.length}</span></h2></div>
@@ -47,8 +53,9 @@ export function LabelsView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
     <input aria-label="Название метки" placeholder="Новая метка, например «КИИ»" value={name} maxLength={64} onChange={e=>setName(e.target.value)}/>
     <span role="radiogroup" aria-label="Цвет" className="label-swatches">{labelColors.map(c=><span key={c.value} role="radio" aria-checked={color===c.value} aria-label={c.name} tabIndex={0} className={'label-swatch sw-'+c.value+(color===c.value?' on':'')} onClick={()=>setColor(c.value)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter')setColor(c.value)}}/>)}</span>
     <button className="button primary" disabled={busy||!name.trim()}>Добавить</button></form>
+   {items.length?<div style={{padding:'0 16px'}}><FilterBar fs={fs} views={vs} fields={fields} placeholder="Название метки" aria="Поиск меток" total={shown.length}/></div>:null}
    {items.length===0?<div className="empty"><h3>Меток пока нет</h3><p>Метки ставятся на системы, компоненты и хосты; по ним фильтруют «Системы» и «Хосты». Метки платформ (◆) появляются сами.</p></div>:
-   <table><thead><tr><th>Метка</th><th>Систем</th><th>Компонентов</th><th>Хостов</th><th/></tr></thead><tbody>{items.map(l=><tr key={l.label_id}>
+   <table><thead><tr><th>Метка</th><th>Систем</th><th>Компонентов</th><th>Хостов</th><th/></tr></thead><tbody>{!shown.length?<tr><td colSpan={5} className="muted">Совпадений нет — измените представление, поиск или фильтры</td></tr>:null}{shown.map(l=><tr key={l.label_id}>
     <td>{edit===l.label_id?<span className="label-swatches"><input aria-label="Новое название" value={editName} maxLength={64} onChange={e=>setEditName(e.target.value)} disabled={l.kind==='platform'}/>{labelColors.map(c=><span key={c.value} aria-label={c.name} className={'label-swatch sw-'+c.value+(editColor===c.value?' on':'')} onClick={()=>setEditColor(c.value)}/>)}</span>:<span className={'label-chip c-'+l.color+(l.kind==='platform'?' platform':'')}>{l.name}</span>}{l.kind==='platform'?<small className="muted"> ставится автоматически по платформе</small>:null}</td>
     <td>{l.counts.system}</td><td>{l.counts.component}</td><td>{l.counts.host}</td>
     <td className="actions">{edit===l.label_id?<><button className="text-link" disabled={busy} onClick={()=>act(api.patchLabel(l.label_id,csrf,{revision:l.revision,...(l.kind==='user'&&editName.trim()!==l.name?{name:editName.trim()}:{}),...(editColor!==l.color?{color:editColor}:{})}))}>Сохранить</button><button className="text-link" onClick={()=>setEdit(null)}>Отмена</button></>:<>

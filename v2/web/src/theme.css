@@ -1517,3 +1517,13 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk.pa details.cmds summary{cursor:pointer;color:var(--blue);font-size:12.5px}.mk.pa pre.cmd{white-space:pre-wrap;word-break:break-all;background:var(--panel);padding:8px 10px;border-radius:6px;font-size:12px}
 @media (max-width:1100px){.mk.pa .pa-steps,.mk.pa .pa-grid,.mk.pa .pa-two{grid-template-columns:1fr 1fr}.mk.pa .pa-grid>*{grid-column:auto!important}}
 @media (max-width:700px){.mk.pa .pa-steps,.mk.pa .pa-grid,.mk.pa .pa-two{grid-template-columns:1fr}}
+/* Шаблон фильтров 19 — общий компонент filters.tsx (полоса внутри любого экрана) */
+.mk.fbar{min-height:0;background:none;display:flex;flex-direction:column;gap:7px;margin:0 0 10px}
+.mk .content>.mk.fbar{margin:0}
+.mk .fcat-l,.mk .fcat-r{display:flex;flex-direction:column;padding:4px;max-height:340px;overflow:auto}
+.mk .fcat-l{width:170px;flex:none;border-right:1px solid var(--line-2)}
+.mk .fcat-r{flex:1;min-width:0}
+.mk .fcat button{display:flex;justify-content:space-between;gap:8px;border:0;background:none;text-align:left;padding:6px 10px;border-radius:5px;font-size:13px;color:var(--text);white-space:nowrap}
+.mk .fcat button span{color:var(--muted);font-size:12px}
+.mk .fcat button:hover,.mk .fcat button.on{background:#EEF5FB}
+.mk .fcat-r button{overflow:hidden;text-overflow:ellipsis}

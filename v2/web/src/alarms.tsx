@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {api,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type RSMComponentRow,type Threshold} from './api';
 import {Err,Panel,useLoad,when} from './ui';
 import {Acts,Drop} from './mk';
+import {FilterBar,useFilter,useRows,type FDef,type FView} from './filters';
 
 // C55.02 (макеты 18–19): «Работа → Тревоги» — список, карточка тревоги справа, подтвердить/заглушить;
 // «Администрирование → Мониторинг» — пороги и правило «тревога → инцидент»; тревоги хоста — во вкладке «Мониторинг».
@@ -121,6 +122,11 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
  const edit=(t:Threshold)=>{setForm({metric:t.metric,scope:t.scope_kind,scope_id:t.scope_id??'',warn:t.warn_value==null?'':String(t.warn_value),warn_min:String(t.warn_minutes),crit:t.crit_value==null?'':String(t.crit_value),crit_min:String(t.crit_minutes)});setFormOpen(true)};
  const critWord:Record<string,string>={any:'все хосты с адресом',low:'системы: критичность низкая и выше',medium:'системы: критичность средняя и выше',high:'системы: критичность высокая и выше',critical:'системы: критичность критичная'};
  const sources:[string,string,string,string][]=[['Агенты','ЦП, память, диски, сеть, службы эталона','все хосты с агентом Linux','5 мин'],...(s?.probe_enabled?[['Доступность ping/TCP','ping + TCP 22/80/443/445/3389',critWord[s.probe_min_criticality],'1 мин'] as [string,string,string,string]]:[])];
+ const tfs=useFilter('monitoring.thresholds');
+ const scopeName=(t:Threshold)=>t.scope_kind==='default'?'по умолчанию':(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»';
+ const tviews:FView<Threshold>[]=[['all','Все пороги',null],['default','По умолчанию',t=>t.scope_kind==='default'],['override','Переопределения',t=>t.scope_kind!=='default'],['changed','Изменённые',t=>!t.built_in]];
+ const tdefs:FDef<Threshold>[]=[{key:'metric',label:'Метрика',get:t=>t.metric,name:v=>metricName[v as AlarmMetric]??v},{key:'scope',label:'Область',get:t=>t.scope_kind,name:v=>({default:'по умолчанию',component:'компонент',label:'метка'} as Record<string,string>)[v]??v}];
+ const tr=useRows(data?.items??[],tfs,tviews,tdefs,t=>metricName[t.metric]+' '+scopeName(t));
  const alarmHooks=(hooks?.items??[]).filter(h=>h.active&&h.event_types.some(t=>String(t).startsWith('alarm')));
  return <div className="mk mon-admin">
   <div className="ttl"><h1>Мониторинг</h1></div>
@@ -130,8 +136,9 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
    <section className="card"><h3>Источники метрик<span className="sp"/><small className="muted">кого мониторить — фильтром источника</small></h3>
     <table className="src-table"><thead><tr><th>Источник</th><th>Фильтр — кого мониторить</th><th>Частота</th></tr></thead><tbody>{sources.map(([t,d,f,fr])=><tr key={t}><td className="wrap"><div>{t}</div><small className="muted">{d}</small></td><td><span className="chip">{f}</span></td><td>{fr}</td></tr>)}</tbody></table></section>
    <section className="card"><h3>Пороги<span className="sp"/><small className="muted">по умолчанию + переопределения на компонент или метку</small><button className="btn s" onClick={()=>{setForm({metric:'cpu_pct',scope:'component',scope_id:'',warn:'',warn_min:'0',crit:'',crit_min:'0'});setFormOpen(true)}}>+ Порог</button></h3>
+    <div style={{padding:'10px 12px 0'}}><FilterBar fs={tfs} views={tr.views} fields={tr.fields} placeholder="Метрика, компонент или метка" aria="Поиск порогов" total={tr.shown.length}/></div>
     <table className="panel-table"><thead><tr><th>Метрика</th><th>Внимание (жёлтый)</th><th>Авария (красный)</th><th>Область действия</th><th/></tr></thead><tbody>
-     {(data?.items??[]).map((t,i)=><tr key={(t.rule_id??'builtin')+i}><td>{metricName[t.metric]}</td><td className="amber-text">{thresholdText(t,'warn')}</td><td className="problem-text">{thresholdText(t,'crit')}</td>
+     {data&&!tr.shown.length?<tr><td colSpan={5} className="muted">Совпадений нет — измените представление, поиск или фильтры</td></tr>:null}{tr.shown.map((t,i)=><tr key={(t.rule_id??'builtin')+i}><td>{metricName[t.metric]}</td><td className="amber-text">{thresholdText(t,'warn')}</td><td className="problem-text">{thresholdText(t,'crit')}</td>
       <td>{t.scope_kind==='default'?'по умолчанию'+(t.built_in?'':' (изменено)'):(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»'}</td>
       <td style={{textAlign:'right',whiteSpace:'nowrap'}}><button className="a" onClick={()=>edit(t)}>Изменить</button>{t.rule_id?<> · <button className="a" disabled={busy} onClick={()=>act(api.retireThreshold(t.rule_id!,csrf),t.scope_kind==='default'?'Порог возвращён к встроенному.':'Переопределение убрано.')}>{t.scope_kind==='default'?'Сбросить':'Убрать'}</button></>:null}</td></tr>)}
     </tbody></table>

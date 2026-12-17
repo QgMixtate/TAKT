@@ -58,10 +58,10 @@ try{
  checks.push('C53.07 new-system wizard creates system, environments, component with role and rule through the real API');
  // C53.06: «Состояние» — дерево направление → система → среда → компонент → хост с причинами цвета; разрез по площадкам
  // итоговый макет 01: площадка → система → … → хост → метрика, одна колонка «Объект», справа — путь цвета и действия
-await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await expect(page.getByRole('heading',{name:/Компания:/})).toBeVisible();await page.getByRole('button',{name:'Все',exact:true}).click();
+await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await expect(page.getByRole('heading',{name:/Компания:/})).toBeVisible();await page.getByRole('button',{name:'Представление'}).click();await page.getByRole('option',{name:/^Все/}).click();
  {const site=page.getByRole('button',{name:/^Развернуть площадка/}).first();if(await site.count())await site.click();}await expect(page.locator('.st-table')).toContainText('CRM Web');
  await page.locator('.st-table tr.click',{hasText:'CRM Web'}).first().click();{const side=page.getByRole('complementary',{name:/система CRM Web/});await expect(side).toContainText('Распространение состояния');await expect(side.getByRole('button',{name:'Карточка системы'})).toBeVisible();await side.getByRole('button',{name:'Закрыть'}).click()}
- await page.getByRole('button',{name:'Фильтр',exact:true}).click();await page.getByRole('option',{name:'Разрез: по направлениям'}).click();await expect(page.locator('.st-table')).toContainText('направление');await page.screenshot({path:'../.local/c53-health.png'});
+ await page.getByRole('button',{name:'+ Фильтр'}).click();await page.getByRole('dialog',{name:'Добавить фильтр'}).getByRole('option',{name:/^Разрез/}).click();await page.getByRole('dialog',{name:'Добавить фильтр'}).getByRole('option',{name:'по направлениям'}).click();await expect(page.locator('.st-table')).toContainText('направление');await page.screenshot({path:'../.local/c53-health.png'});
  checks.push('C53.06 health tree (final mockup 01): site and direction views down to hosts and reasons, side panel with colour path');
  // C53.05/C58.09: «Схема сети» — уровни, подсеть на схеме → паспорт подсети с аномалиями в панели справа
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Схема сети/}).click();await page.getByRole('button',{name:/\d+\.\d+\.\d+\.\d+\/\d+$/}).first().click();await expect(page.locator('.net-panel')).toContainText('Аномалии');
@@ -84,7 +84,7 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await page.locator('.panel-table').first().getByRole('button',{name:'Изменить'}).first().click();await page.getByLabel('Внимание, %').fill('70');await page.getByLabel('Внимание дольше, мин').fill('15');await page.getByLabel('Авария, %').fill('85');await page.getByLabel('Авария дольше, мин').fill('15');
  await page.getByRole('button',{name:'Сохранить порог'}).click();await expect(page.getByRole('status').filter({hasText:'Порог сохранён'})).toBeVisible();
  await expect(page.locator('.panel-table').first()).toContainText('по умолчанию (изменено)');await expect(page.locator('.panel-table').first()).toContainText('> 85 % 15 мин');
- await page.getByRole('button',{name:'Сбросить'}).first().click();await expect(page.getByRole('status').filter({hasText:'возвращён к встроенному'})).toBeVisible();
+ await page.locator('.panel-table').first().getByRole('button',{name:'Сбросить'}).first().click();await expect(page.getByRole('status').filter({hasText:'возвращён к встроенному'})).toBeVisible();
  await page.getByRole('button',{name:'Изменить правило'}).click();await page.getByRole('button',{name:'Сохранить правило'}).click();await expect(page.getByRole('status').filter({hasText:'Правило сохранено'})).toBeVisible();
  await page.screenshot({path:'../.local/c55-02-monitoring-admin.png',fullPage:true});
  checks.push('C55.02 alarms list and monitoring admin: threshold saved and reset, incident rule saved');

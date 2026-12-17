@@ -1,3 +1,4 @@
+import {FilterBar,filterRows,useFilter,useRows,type FDef,type FField} from './filters';
 import {createContext,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type Alarm,type HostMetrics,type InfraCard,type InfraNode,type RSMColor,type RSMOverview,type RSMReason,type RSMSystemDetail,type RSMSystemState} from './api';
 import {reasonText} from './rsm';
@@ -162,7 +163,9 @@ function Side({sel,company,csrf,canWrite,nav,onClose,onRules}:{sel:Sel;company:R
 type Slice='site'|'direction';
 export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenAsset,onExpired,onOpenRules,onOpenAlarms}:{csrf:string;canWrite:boolean;onOpenRules?:()=>void;onOpenAlarms?:()=>void}&Nav){
  const nav:Nav={onOpenSystem,onOpenComponent,onOpenAsset,onExpired};
- const [axis,setAxis]=useState<'systems'|'infra'>('systems'),[slice,setSlice]=useState<Slice>('site'),[onlyBad,setOnlyBad]=useState(true),[crit,setCrit]=useState(false),[q,setQ]=useState(''),[sel,setSel]=useState<Sel|null>(null);
+ const [axis,setAxis]=useState<'systems'|'infra'>('systems'),[sel,setSel]=useState<Sel|null>(null);
+ // Шаблон 19: «Представление» — только не зелёные / все; чипы — разрез, критичность, направление, цвет.
+ const fs=useFilter('state','bad'),onlyBad=fs.view!=='all',slice:Slice=fs.vals.slice==='direction'?'direction':'site',q=fs.q;
  const [ov]=useLoad<RSMOverview>(()=>api.rsmOverview(),[],onExpired);
  const [systems,setSystems]=useState<RSMSystemState[]|null>(null);
  useEffect(()=>{let live=true;(async()=>{const all:RSMSystemState[]=[];for(let off=0;off<10000;off+=500){const p=await api.rsmSystems({limit:500,offset:off});all.push(...p.items);if(p.next_offset==null)break}if(live)setSystems(all)})().catch(e=>{if(e instanceof ApiError&&e.status===401)onExpired()});return()=>{live=false}},[]);
@@ -171,7 +174,14 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const company:RSMColor=ov?.state?.color??'grey';
  const byUid=useMemo(()=>new Map((systems??[]).map(s=>[s.service_uid,s])),[systems]);
  const ql=q.trim().toLowerCase();
- const okSys=(s:RSMSystemState)=>(!ql||s.name.toLowerCase().includes(ql))&&(!crit||s.criticality==='high'||s.criticality==='critical');
+ const critOf=(s:RSMSystemState)=>s.criticality==='high'||s.criticality==='critical'?'high':'low';
+ const sdefs:FDef<RSMSystemState>[]=[{key:'crit',label:'Критичность',get:critOf,name:v=>v==='high'?'высокая и выше':'ниже высокой'},{key:'dir',label:'Направление',get:x=>x.direction_uid||'-',name:v=>v==='-'?'без направления':(ov?.directions??[]).find(d=>d.direction_uid===v)?.name??v},
+  {key:'color',label:'Цвет',get:x=>x.state.color,name:v=>({green:'зелёный',yellow:'жёлтый',red:'красный',grey:'нет данных'} as Record<string,string>)[v]??v}];
+ const sr=useRows(systems??[],{...fs,q:''},[['all','Все',null],['bad','Только не зелёные',x=>x.state.color!=='green']],sdefs,()=>'');
+ const crit=!!fs.vals.crit||!!fs.vals.dir||!!fs.vals.color;
+ const okSet=useMemo(()=>new Set(filterRows(systems??[],{...fs,q:''},[],sdefs,()=>'').map(x=>x.service_uid)),[systems,fs.vals,ov]);
+ const okSys=(s:RSMSystemState)=>(!ql||s.name.toLowerCase().includes(ql))&&okSet.has(s.service_uid);
+ const fields:FField[]=[{key:'slice',label:'Разрез',options:[['site','по площадкам'],['direction','по направлениям']]},...sr.fields];
  // №78/№90: на площадке система не «краснее», чем по правилам РСМ
  const capped=(s:RSMSystemState,c?:Counts):RSMColor=>{const own=c?colorOf(c):s.state.color;return c&&own!=='grey'&&rank[own]>rank[s.state.color]&&s.state.color!=='grey'?s.state.color:own};
  const siteRows=(sites?.items??[]).map(st=>{const list=st.systems.map(x=>({x,full:byUid.get(x.service_uid)})).filter(v=>v.full&&okSys(v.full)) as {x:typeof st.systems[number];full:RSMSystemState}[];
@@ -197,20 +207,14 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
   </div>:<div className="hdr" style={{paddingBottom:0}}><h1>Состояние<span className="acts">{axisSeg}</span></h1>
    <div className="kpis" style={{padding:'4px 0 0',border:0}}><span className="kpi"><b>{n(cnt.green)}</b>систем в норме</span><span className="kpi w"><b>{n(cnt.yellow)}</b>с предупреждением</span><span className="kpi m"><b>{n(cnt.red)}</b>в аварии</span></div></div>}
   {axis==='infra'?<InfraAxis csrf={csrf} canWrite={canWrite} nav={nav} onOpenSystems={()=>setAxis('systems')} onOpenAlarms={onOpenAlarms}/>:<div className="body"><div className="content">
-   <div className="toolbar">
-    <div className="seg" role="group" aria-label="Показывать"><button className={onlyBad?'on':''} aria-pressed={onlyBad} onClick={()=>setOnlyBad(true)}>Только не зелёные</button><button className={onlyBad?'':'on'} aria-pressed={!onlyBad} onClick={()=>setOnlyBad(false)}>Все</button></div>
-    <input className="inp" style={{width:330}} aria-label="Поиск в дереве состояния" placeholder="Система, хост, метрика" value={q} onChange={e=>setQ(e.target.value)}/>
-    {slice==='direction'?<span className="chip">Разрез: направления<button className="chip-x" aria-label="Убрать разрез" onClick={()=>setSlice('site')}>×</button></span>:null}
-    {crit?<span className="chip">Критичность: высокая и выше<button className="chip-x" aria-label="Убрать фильтр критичности" onClick={()=>setCrit(false)}>×</button></span>:null}
-    <Drop variant="chip" aria="Фильтр" label="+ Фильтр" value="" options={[['direction','Разрез: по направлениям'],['site','Разрез: по площадкам'],['crit','Критичность: высокая и выше']]} onChange={v=>{if(v==='crit')setCrit(true);else setSlice(v as Slice)}}/>
-   </div>
+   <FilterBar fs={fs} views={sr.views} fields={fields} placeholder="Система, хост, метрика" aria="Поиск в дереве состояния"/>
    {sitesErr?<div className="err" role="alert">{errorMessage(sitesErr)}</div>:null}
    <div className="card" style={{overflow:'hidden'}}><table className="st-table"><thead><tr><th>Объект</th></tr></thead><tbody>
     {slice==='site'?<>{(onlyBad?badSites:siteRows).map(siteNode)}{onlyBad?<GreenGroup depth={0} level="площадки" count={goodSites.length} names={goodSites.map(v=>v.st.name).join(', ')}>{goodSites.map(siteNode)}</GreenGroup>:null}</>
      :<>{dirRows}{noDir.length?<TRow depth={0} level="направление" color={noDir.reduce((a,s)=>rank[s.state.color]>rank[a]?s.state.color:a,'grey' as RSMColor)} name="Без направления" sub={n(noDir.length)+' '+plural(noDir.length,'система','системы','систем')} trail={[]} extra={{reasons:[]}}>{sysList(noDir.map(s=>({full:s,color:s.state.color})),1,[{level:'направление',name:'Без направления',color:'grey'}])}</TRow>:null}</>}
     {systems&&!systems.length?<tr className="empty-row"><td>Систем пока нет — заведите первую в «Системах»</td></tr>:null}
     {systems&&slice==='site'&&sites&&!siteRows.length&&systems.length?<tr className="empty-row"><td>{ql||crit?'По фильтру ничего нет':'Площадок с системами нет'}</td></tr>:null}
-    {onlyBad&&slice==='site'&&sites&&siteRows.length&&!badSites.length?<tr className="empty-row"><td>Всё в норме — нажмите «Все», чтобы раскрыть дерево</td></tr>:null}
+    {onlyBad&&slice==='site'&&sites&&siteRows.length&&!badSites.length?<tr className="empty-row"><td>Всё в норме — выберите «Представление: Все», чтобы раскрыть дерево</td></tr>:null}
    </tbody></table></div>
   </div>{sel?<Side sel={sel} company={company} csrf={csrf} canWrite={canWrite} nav={nav} onClose={()=>setSel(null)} onRules={onOpenRules}/>:null}</div>}
  </div></Ctx.Provider>;
