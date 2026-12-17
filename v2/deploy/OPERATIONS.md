@@ -364,6 +364,8 @@ Linux и Windows) раз в минуту замеряет ЦП, память, д
    `ExecStart=/usr/local/bin/victoria-metrics-prod -storageDataPath=/var/lib/victoria-metrics -retentionPeriod=395d
    -httpListenAddr=127.0.0.1:8428 -dedup.minScrapeInterval=1m`. **Только loopback**: авторизации у single-node нет;
    наружу порт не открывать (правило iptables центра — как в §16).
+   Готовая служба — `surveyscan-victoriametrics.service` (в выпуске, `/usr/lib/systemd/system`; пользователь — из
+   sysusers `surveyscan.conf`): положить бинарник, `systemctl enable --now surveyscan-victoriametrics`.
 2. Центр: в `machine.json` — `"metrics_url": "http://127.0.0.1:8428"` (другой адрес центр не примет), перезапуск.
    Без `metrics_url` агенты получают «не настроено» и замолкают на час; во вкладке «Мониторинг» — «Мониторинг не настроен».
 3. Срок: 5-минутные точки хранятся **13 мес.** целиком (в открытой версии нет прореживания; ~1–2 байта на точку

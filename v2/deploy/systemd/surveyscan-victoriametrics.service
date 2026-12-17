@@ -1,0 +1,36 @@
+# C55.01 (OPERATIONS §19): VictoriaMetrics single-node рядом с центром — хранилище метрик хостов.
+# Только loopback: авторизации у single-node нет, пишет и читает только центр (machine.json: "metrics_url": "http://127.0.0.1:8428").
+# Бинарник: /usr/local/bin/victoria-metrics-prod из выпуска VictoriaMetrics (SHA-256 сверить с *_checksums.txt выпуска).
+[Unit]
+Description=VictoriaMetrics for SurveyScan center (loopback only)
+After=network.target
+
+[Service]
+Type=simple
+User=victoriametrics
+Group=victoriametrics
+StateDirectory=victoria-metrics
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/victoria-metrics-prod -storageDataPath=/var/lib/victoria-metrics -retentionPeriod=395d -httpListenAddr=127.0.0.1:8428 -dedup.minScrapeInterval=1m
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=60s
+LimitNOFILE=65536
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -54,3 +54,7 @@ operator unseal, replay pending, combined update и CLI/Web. Два fresh VM п�
 ## Агент
 Агент — только Rust (C52), ставится пакетом deb/rpm (`surveyscan-agent`, своя служба systemd и регистрация по коду) или
 MSI; в выпуск центра не входит. Go-агент и его unit выведены из поставки.
+
+`surveyscan-victoriametrics.service` (C55.01, OPERATIONS §19) — VictoriaMetrics single-node только на 127.0.0.1:8428,
+пользователь `victoriametrics` (sysusers), данные `/var/lib/victoria-metrics`; бинарник `/usr/local/bin/victoria-metrics-prod`
+в выпуск не входит — оператор кладёт его сам и сверяет SHA-256. Без `metrics_url` в machine.json центр её не использует.
