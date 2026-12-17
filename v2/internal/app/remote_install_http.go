@@ -106,6 +106,20 @@ func (r *Registry) remotePackages(component string) []agentinstall.Package {
 	return out
 }
 
+// winrmLikeTarget — №189: если на адрес есть WinRM-цель сбора с именем ПК (CA администратора/домена или Kerberos),
+// установка подключается так же (порт цели, имя ПК, CA, Kerberos), а не NTLM по IP с отпечатком.
+func winrmLikeTarget(ctx context.Context, tx pgx.Tx, tenant string, j *agentinstall.Job) error {
+	if j.Kind != "winrm" {
+		return nil
+	}
+	t, ok, e := sources.RemoteWinRMTrust(ctx, tx, tenant, j.IP)
+	if e != nil || !ok {
+		return e
+	}
+	j.Port, j.TLSServerName, j.CAPEM, j.Kerberos = t.Port, t.ServerName, t.CAPEM, t.Kerberos
+	return nil
+}
+
 func (r *Registry) remoteInstaller() *agentinstall.Manager {
 	m := agentinstall.Manager{DialSSH: agentinstall.SSHDial, FetchKey: agentinstall.SSHFetchKey, DialWinRM: agentinstall.WinRMDial, FetchCert: agentinstall.WinRMFetchCert,
 		ProbeCenter: agentinstall.ProbeCenterFrom(func(ctx context.Context, base, fp string) error {
@@ -232,8 +246,13 @@ func (r *Registry) startRemoteInstall(w http.ResponseWriter, req *http.Request) 
 		if batchID == "" {
 			batchID = job.ID
 		}
-		jobs = append(jobs, agentinstall.Direct{Job: agentinstall.Job{ID: job.ID, IP: job.Address, Kind: job.Kind, Port: job.Port, Username: job.Username, Code: job.Code, HostKey: job.HostKey, CertSHA256: job.CertSHA256},
-			Component: job.Component, RegisterURL: job.RegisterURL, Fingerprint: r.Machine.Fingerprint, Secret: secret, Packages: pkgs})
+		d := agentinstall.Direct{Job: agentinstall.Job{ID: job.ID, IP: job.Address, Kind: job.Kind, Port: job.Port, Username: job.Username, Code: job.Code, HostKey: job.HostKey, CertSHA256: job.CertSHA256},
+			Component: job.Component, RegisterURL: job.RegisterURL, Fingerprint: r.Machine.Fingerprint, Secret: secret, Packages: pkgs}
+		if e = winrmLikeTarget(ctx, tx, id.TenantID, &d.Job); e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		jobs = append(jobs, d)
 	}
 	if e = tx.Commit(ctx); e != nil {
 		cmdbError(w, req, e)
@@ -325,6 +344,9 @@ type RemoteCheck struct {
 	Problem string `json:"problem"`
 }
 
+// remoteCheckBudget — предельное время «Проверить доступ» для всего пакета адресов (меньше 60 с прокси Web).
+var remoteCheckBudget = 45 * time.Second
+
 // checkRemoteInstall — «Проверить доступ» (макет 49): без установки и записей, кроме аудита; учётка — только в памяти.
 func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) {
 	var b remoteInstallBody
@@ -366,6 +388,10 @@ func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) 
 		}
 		jobs[i] = agentinstall.Direct{Job: agentinstall.Job{ID: a, IP: a, Kind: b.Method, Port: b.Port, Username: b.Username, Code: "check", HostKey: hk, CertSHA256: cert},
 			Component: b.Component, RegisterURL: checkURL, Fingerprint: r.Machine.Fingerprint, Secret: secret, CheckOnly: true}
+		if e = winrmLikeTarget(ctx, tx, id.TenantID, &jobs[i].Job); e != nil {
+			cmdbError(w, req, e)
+			return
+		}
 	}
 	if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "source.remote_install_checked", "remote_install_check", identifier.New()); e == nil {
 		e = tx.Commit(ctx)
@@ -374,22 +400,48 @@ func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) 
 		cmdbError(w, req, e)
 		return
 	}
+	// №205: весь пакет проверок — не дольше remoteCheckBudget; ответ уходит раньше тайм-аутов HTTP центра и прокси Web
+	// (запись ответа продлевается на время проверки), незавершённые адреса — timeout.
+	deadline := time.Now().Add(remoteCheckBudget)
+	_ = http.NewResponseController(w).SetWriteDeadline(deadline.Add(15 * time.Second))
+	batchCtx, stop := context.WithDeadline(context.Background(), deadline)
+	defer stop()
 	out := make([]RemoteCheck, len(jobs))
-	sem, wg := make(chan struct{}, 8), sync.WaitGroup{}
 	for i := range jobs {
-		sem <- struct{}{}
-		wg.Add(1)
-		go func(i int) {
-			defer func() { <-sem; wg.Done() }()
-			work, done := context.WithTimeout(context.Background(), 90*time.Second)
-			defer done()
-			rep := r.remoteInstaller().RunDirect(work, jobs[i])
-			out[i] = RemoteCheck{Address: jobs[i].Job.IP, OK: rep.OK, Step: rep.Step, Problem: rep.Problem}
-		}(i)
+		out[i] = RemoteCheck{Address: jobs[i].Job.IP, Step: "check", Problem: "timeout"}
 	}
-	wg.Wait()
+	var mu sync.Mutex
+	sem, wg := make(chan struct{}, 32), sync.WaitGroup{}
+start:
+	for i, d := range jobs {
+		select {
+		case sem <- struct{}{}:
+		case <-batchCtx.Done():
+			break start
+		}
+		wg.Add(1)
+		go func(i int, d agentinstall.Direct) {
+			defer func() { <-sem; wg.Done() }()
+			rep := r.remoteInstaller().RunDirect(batchCtx, d)
+			if batchCtx.Err() != nil {
+				return // ответ по сроку — timeout
+			}
+			mu.Lock()
+			out[i] = RemoteCheck{Address: d.Job.IP, OK: rep.OK, Step: rep.Step, Problem: rep.Problem}
+			mu.Unlock()
+		}(i, d)
+	}
+	finished := make(chan struct{})
+	go func() { wg.Wait(); close(finished) }()
+	select {
+	case <-finished:
+	case <-batchCtx.Done():
+	}
+	mu.Lock()
+	res := append([]RemoteCheck(nil), out...) // опоздавшие проверки пишут в out, ответ — копия
+	mu.Unlock()
 	for i := range jobs {
 		jobs[i].Secret = agentinstall.Secret{}
 	}
-	registryJSON(w, map[string]any{"items": out})
+	registryJSON(w, map[string]any{"items": res})
 }

@@ -89,6 +89,7 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 
 	var mu sync.Mutex
 	stdins := []string{}
+	var winrmSeen []agentinstall.WinRMTarget
 	hold, hold2 := make(chan struct{}), make(chan struct{})
 	f.registry.RemoteInstaller = &agentinstall.Manager{
 		DialSSH: func(_ context.Context, addr, user, _ string, s agentinstall.Secret) (agentinstall.Shell, error) {
@@ -104,7 +105,14 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 			return remoteShell{&mu, &stdins, addr}, nil
 		},
 		FetchKey: func(context.Context, string) (string, error) { return "SHA256:" + strings.Repeat("Q", 43), nil },
-		Wait:     time.Second, Poll: 10 * time.Millisecond}
+		DialWinRM: func(_ context.Context, w agentinstall.WinRMTarget, _ agentinstall.Secret) (agentinstall.PowerShell, error) {
+			mu.Lock()
+			winrmSeen = append(winrmSeen, w)
+			mu.Unlock()
+			return truePS{}, nil
+		},
+		FetchCert: func(string, int) (string, error) { return strings.Repeat("ab", 32), nil },
+		Wait:      time.Second, Poll: 10 * time.Millisecond}
 
 	src, gen, collectorID := identifier.New(), identifier.New(), identifier.New()
 	if _, e := f.pool.Exec(ctx, "INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'collector',$3,'active',$4)", tenant, src, siteID, gen); e != nil {
@@ -271,6 +279,28 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 	if len(checks.Items) != 1 || checks.Items[0].OK || checks.Items[0].Problem != "auth_failed" {
 		t.Fatalf("check bad %+v", checks)
 	}
+	// №189: WinRM — как у цели сбора на тот же адрес (Kerberos по HTTP 5985 и полное имя ПК), без отпечатка
+	f.registry.Secrets = app.FileSecrets{Dir: t.TempDir()}
+	var wcred sources.CollectCredential
+	_ = json.Unmarshal(admin("POST", "/api/v1/discovery/credentials", `{"name":"Windows RO","kind":"winrm","username":"AWM\\scan","secret":{"password":"winrm-secret-189"}}`, 201), &wcred)
+	admin("POST", "/api/v1/discovery/targets", `{"collector_id":"`+src+`","address":"10.170.108.33","kind":"winrm","credential_id":"`+wcred.ID+`","winrm_transport":"http_kerberos","tls_server_name":"win-33.awm.local"}`, 201)
+	winBody := func(addr string) string {
+		return `{"component":"agent","site_id":"` + siteID + `","addresses":["` + addr + `"],"method":"winrm","port":5986,"username":"AWM\\adm","password":"` + pw + `"}`
+	}
+	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/check", winBody("10.170.108.33"), 200), &checks)
+	mu.Lock()
+	seen := append([]agentinstall.WinRMTarget(nil), winrmSeen...)
+	mu.Unlock()
+	if len(checks.Items) != 1 || !checks.Items[0].OK || len(seen) != 1 || !seen[0].Kerberos || seen[0].Port != 5985 || seen[0].ServerName != "win-33.awm.local" || seen[0].CertSHA256 != "" {
+		t.Fatalf("winrm like target %+v %+v", checks, seen)
+	}
+	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/check", winBody("10.170.108.34"), 200), &checks)
+	mu.Lock()
+	seen = append([]agentinstall.WinRMTarget(nil), winrmSeen...)
+	mu.Unlock()
+	if len(checks.Items) != 1 || !checks.Items[0].OK || len(seen) != 2 || seen[1].Kerberos || seen[1].Port != 5986 || seen[1].CertSHA256 == "" {
+		t.Fatalf("winrm pinned %+v %+v", checks, seen)
+	}
 
 	// макет 50: пакет — адреса и диапазоны, общий batch_id, по 4 одновременно; «Остановить» закрывает очередь
 	admin("POST", "/api/v1/sources/remote-installs/batch", batchBody(`"10.170.108.40-45"`, "root", `,"address":"10.170.108.46"`), 422)
@@ -351,3 +381,8 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 	f.registry.Installers = nil
 	admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.25", "root", ""), 409)
 }
+
+// truePS — Windows-узел для «Проверить доступ»: 64-битная ОС, администратор.
+type truePS struct{}
+
+func (truePS) RunPowerShell(context.Context, string, int) (string, error) { return "True\n", nil }

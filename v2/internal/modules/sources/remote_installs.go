@@ -267,3 +267,37 @@ WHERE i.tenant_id=$1 ORDER BY i.requested_at DESC,i.address,i.install_id LIMIT 3
 	}
 	return out, rows.Err()
 }
+
+// WinRMAccess — способ подключения WinRM цели сбора на тот же адрес (№189): удалённая установка подключается так же
+// (полное имя ПК, CA администратора или домена, Kerberos по HTTP), а не NTLM по IP с отпечатком.
+type WinRMAccess struct {
+	Port       int
+	ServerName string
+	CAPEM      []byte
+	Kerberos   bool
+}
+
+// RemoteWinRMTrust — способ WinRM цели сбора по адресу (последняя изменённая цель); false — цели нет.
+func RemoteWinRMTrust(ctx context.Context, tx pgx.Tx, tenant, address string) (WinRMAccess, bool, error) {
+	var t WinRMAccess
+	var name, ca, transport *string
+	e := tx.QueryRow(ctx, `SELECT t.port,t.tls_server_name,CASE WHEN t.tls_cert_origin='domain_ca' THEN (SELECT w.ca_pem FROM sources.winrm_trust w WHERE w.tenant_id=t.tenant_id) ELSE t.tls_ca_pem END,t.winrm_transport
+ FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.address=$2::inet AND t.kind='winrm' AND t.tls_server_name IS NOT NULL ORDER BY t.state='active' DESC,t.last_collected_at DESC NULLS LAST,t.created_at DESC LIMIT 1`, tenant, address).Scan(&t.Port, &name, &ca, &transport)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return t, false, nil
+	}
+	if e != nil {
+		return t, false, e
+	}
+	if name != nil {
+		t.ServerName = *name
+	}
+	if ca != nil {
+		t.CAPEM = []byte(*ca)
+	}
+	t.Kerberos = transport != nil && *transport == "http_kerberos"
+	if !t.Kerberos && len(t.CAPEM) == 0 {
+		return WinRMAccess{}, false, nil // https по отпечатку — как у установки (PinnedRemoteKeys)
+	}
+	return t, true, nil
+}

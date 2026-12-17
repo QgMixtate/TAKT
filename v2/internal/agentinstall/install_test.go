@@ -15,6 +15,8 @@ import (
 	"math/big"
 	"strings"
 	"testing"
+
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrminv"
 	"time"
 )
 
@@ -61,7 +63,7 @@ func manager(files map[string][]byte, sh *fakeShell, ps *fakePS) *Manager {
 		},
 		DialSSH:   func(context.Context, string, string, string, Secret) (Shell, error) { return sh, nil },
 		FetchKey:  func(context.Context, string) (string, error) { return "SHA256:" + strings.Repeat("A", 43), nil },
-		DialWinRM: func(context.Context, string, int, string, string, Secret) (PowerShell, error) { return ps, nil },
+		DialWinRM: func(context.Context, WinRMTarget, Secret) (PowerShell, error) { return ps, nil },
 		FetchCert: func(string, int) (string, error) { return strings.Repeat("ab", 32), nil },
 		Wait:      50 * time.Millisecond, Poll: 10 * time.Millisecond}
 }
@@ -415,5 +417,38 @@ func TestCollectorCenterCheck(t *testing.T) {
 	d := Direct{Job: Job{ID: "1", IP: "10.0.0.9", Kind: "ssh", Port: 22, Username: "root", Code: code}, Component: "agent", RegisterURL: "https://10.0.0.2:8443", Fingerprint: fp, CheckOnly: true}
 	if r := m.RunDirect(context.Background(), d); !r.OK || strings.Contains(strings.Join(sh.cmds, "\n"), "registration/ca") {
 		t.Fatalf("agent %+v %v", r, sh.cmds)
+	}
+}
+
+// №189: Windows — способ цели сбора (Kerberos по HTTP 5985 или CA и имя ПК) без отпечатка; отказ — точным кодом.
+func TestWindowsTrustLikeCollectTarget(t *testing.T) {
+	fp := strings.Repeat("ab", 32)
+	ps := &fakePS{answer: func(s string) (string, error) { return "True\n", nil }}
+	m := manager(nil, &fakeShell{}, ps)
+	var got WinRMTarget
+	m.DialWinRM = func(_ context.Context, w WinRMTarget, _ Secret) (PowerShell, error) { got = w; return ps, nil }
+	m.FetchCert = func(string, int) (string, error) { t.Fatal("fetch cert"); return "", nil }
+	d := Direct{Job: Job{ID: "1", IP: "10.0.0.10", Kind: "winrm", Port: 5985, Username: "DOM\\adm", Code: code, TLSServerName: "pc10.dom.local", Kerberos: true},
+		Component: "agent", RegisterURL: "https://10.0.0.2:8443", Fingerprint: fp, Secret: Secret{Password: "x"}, CheckOnly: true}
+	if r := m.RunDirect(context.Background(), d); !r.OK || !got.Kerberos || got.Port != 5985 || got.ServerName != "pc10.dom.local" || got.CertSHA256 != "" {
+		t.Fatalf("kerberos %+v %+v", r, got)
+	}
+	d.Job.Kerberos, d.Job.Port, d.Job.CAPEM = false, 5986, []byte("ca")
+	if r := m.RunDirect(context.Background(), d); !r.OK || got.Kerberos || string(got.CAPEM) != "ca" || got.CertSHA256 != "" {
+		t.Fatalf("ca %+v %+v", r, got)
+	}
+	d.Job.CAPEM, d.Job.Port = nil, 5985
+	if r := m.RunDirect(context.Background(), d); r.Problem != "winrm_https_required" {
+		t.Fatalf("http without kerberos %+v", r)
+	}
+	d.Job.Port = 5986
+	for e, want := range map[error]string{winrminv.ErrTLSName: "tls_name_mismatch", winrminv.ErrTLSUnknownCA: "tls_unknown_ca", winrminv.ErrAccess: "access_denied",
+		winrminv.ErrAuth: "auth_failed", winrminv.ErrNet: "host_unreachable", winrminv.ErrRun: "winrm_failed"} {
+		e := e
+		ps.answer = func(string) (string, error) { return "", e }
+		m.FetchCert = func(string, int) (string, error) { return fp, nil }
+		if r := m.RunDirect(context.Background(), d); r.Step != "connect" || r.Problem != want {
+			t.Fatalf("%v: %+v want %s", e, r, want)
+		}
 	}
 }

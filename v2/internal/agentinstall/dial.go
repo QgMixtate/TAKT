@@ -77,12 +77,13 @@ type memorySecret struct{ v string }
 
 func (m memorySecret) Read(context.Context, string) ([]byte, error) { return []byte(m.v), nil }
 
-// WinRMDial — NTLM поверх HTTPS 5986 с закреплённым отпечатком сертификата.
-func WinRMDial(ctx context.Context, host string, port int, user, certSHA string, s Secret) (PowerShell, error) {
+// WinRMDial — NTLM поверх HTTPS 5986 (закреплённый отпечаток или CA и имя ПК) либо Kerberos по HTTP — как у цели сбора (№189).
+func WinRMDial(ctx context.Context, t WinRMTarget, s Secret) (PowerShell, error) {
 	if s.Password == "" {
 		return nil, errors.New("winrm: password required")
 	}
-	return winrminv.Connect(ctx, memorySecret{s.Password}, winrminv.Target{Host: host, Port: port, User: user, PasswordAlias: "install", CertSHA256: certSHA}, winrminv.Policy{})
+	return winrminv.Connect(ctx, memorySecret{s.Password}, winrminv.Target{Host: t.Host, Port: t.Port, User: t.User, PasswordAlias: "install", CertSHA256: t.CertSHA256,
+		TLSServerName: t.ServerName, CAPEM: t.CAPEM, Kerberos: t.Kerberos}, winrminv.Policy{})
 }
 
 // WinRMFetchCert — отпечаток сертификата WinRM HTTPS при первом подключении.

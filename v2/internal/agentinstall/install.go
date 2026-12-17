@@ -20,6 +20,7 @@ import (
 
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/sshlinux"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrminv"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrmkrb"
 )
 
 // Job — задание центра (POST /api/v1/machine/agent-installs).
@@ -32,6 +33,19 @@ type Job struct {
 	Code       string  `json:"registration_code"`
 	HostKey    *string `json:"host_key_sha256"`
 	CertSHA256 *string `json:"tls_cert_sha256"`
+	// №189: способ цели сбора WinRM на тот же адрес (только прямая установка центром, в задание collector не входит):
+	// полное имя ПК в сертификате или SPN, CA администратора/домена, Kerberos по HTTP 5985.
+	TLSServerName string `json:"-"`
+	CAPEM         []byte `json:"-"`
+	Kerberos      bool   `json:"-"`
+}
+
+// WinRMTarget — параметры подключения WinRM удалённой установки.
+type WinRMTarget struct {
+	Host, User, CertSHA256, ServerName string
+	Port                               int
+	CAPEM                              []byte
+	Kerberos                           bool
 }
 
 type Secret struct {
@@ -92,7 +106,7 @@ type Manager struct {
 	LocalAddr func(target string) (string, error)
 	DialSSH   func(ctx context.Context, addr, user, hostKey string, s Secret) (Shell, error)
 	FetchKey  func(ctx context.Context, addr string) (string, error)
-	DialWinRM func(ctx context.Context, host string, port int, user, certSHA string, s Secret) (PowerShell, error)
+	DialWinRM func(ctx context.Context, t WinRMTarget, s Secret) (PowerShell, error)
 	FetchCert func(host string, port int) (string, error)
 	Wait      time.Duration // ожидание запуска службы (по умолчанию 2 мин)
 	// Progress — начало шага (connect, upload, install, verify) для хода установки в Web (макет 50); может быть nil
@@ -392,6 +406,31 @@ func (m *Manager) waitFor(ctx context.Context, ok func() bool) error {
 	}
 }
 
+// winrmProblem — №189: точный код отказа WinRM (как у цели сбора), а не host_unreachable на любую ошибку.
+func winrmProblem(e error) string {
+	switch {
+	case winrmkrb.Code(e) != "":
+		return winrmkrb.Code(e)
+	case errors.Is(e, winrminv.ErrAuth):
+		return "auth_failed"
+	case errors.Is(e, winrminv.ErrAccess):
+		return "access_denied"
+	case errors.Is(e, winrminv.ErrCertChanged):
+		return "tls_cert_changed"
+	case errors.Is(e, winrminv.ErrTLSUnknownCA):
+		return "tls_unknown_ca"
+	case errors.Is(e, winrminv.ErrTLSName):
+		return "tls_name_mismatch"
+	case errors.Is(e, winrminv.ErrTLSExpired):
+		return "tls_expired"
+	case errors.Is(e, winrminv.ErrTLS):
+		return "tls_failed"
+	case errors.Is(e, winrminv.ErrNet), errors.Is(e, context.DeadlineExceeded):
+		return "host_unreachable"
+	}
+	return "winrm_failed"
+}
+
 // psQuote — строка PowerShell в одинарных кавычках.
 func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
@@ -399,29 +438,29 @@ const chunk = 48 << 10
 
 func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collectorURL string, r *Report) error {
 	m.progress("connect")
-	if j.Port != 5986 {
+	kerb := j.Kerberos && j.TLSServerName != ""
+	if !kerb && j.Port != 5986 {
 		return fail{"connect", "winrm_https_required"}
 	}
 	cert := ""
-	if j.CertSHA256 != nil {
+	switch {
+	case kerb || len(j.CAPEM) > 0: // №189: как цель сбора — Kerberos или проверка по CA и имени ПК
+	case j.CertSHA256 != nil:
 		cert = *j.CertSHA256
-	} else {
+	default:
 		x, e := m.FetchCert(j.IP, j.Port)
 		if e != nil {
 			return fail{"connect", "host_unreachable"}
 		}
 		cert, r.CertSHA256 = x, x
 	}
-	ps, e := m.DialWinRM(ctx, j.IP, j.Port, j.Username, cert, c.Secret)
+	ps, e := m.DialWinRM(ctx, WinRMTarget{Host: j.IP, Port: j.Port, User: j.Username, CertSHA256: cert, ServerName: j.TLSServerName, CAPEM: j.CAPEM, Kerberos: kerb}, c.Secret)
 	if e != nil {
-		return fail{"connect", "host_unreachable"}
+		return fail{"connect", winrmProblem(e)}
 	}
 	out, e := ps.RunPowerShell(ctx, "[Environment]::Is64BitOperatingSystem", 1024)
 	if e != nil {
-		if errors.Is(e, winrminv.ErrAuth) {
-			return fail{"connect", "auth_failed"}
-		}
-		return fail{"connect", "host_unreachable"}
+		return fail{"connect", winrmProblem(e)}
 	}
 	if strings.TrimSpace(out) != "True" {
 		return fail{"check", "unsupported_platform"}

@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // №188: до копирования пакета collector — адрес центра (register_url) отвечает с целевого хоста и отдаёт УЦ с
@@ -35,6 +36,10 @@ func centerTarget(raw string) (host, port string, ok bool) {
 }
 
 // checkCenter — проверка адреса центра для компонента collector; run выполняет команду на узле.
+// centerCheckTimeout — №205: проверка адреса центра (с центра и с узла) укладывается в 8 с, чтобы «Проверить доступ»
+// успевал ответить раньше тайм-аутов HTTP центра и прокси Web.
+const centerCheckTimeout = 8 * time.Second
+
 func (m *Manager) checkCenter(ctx context.Context, sp spec, centerURL, fingerprint string, windows bool, run func(string) (string, error)) error {
 	if sp != collectorSpec {
 		return nil
@@ -45,7 +50,10 @@ func (m *Manager) checkCenter(ctx context.Context, sp spec, centerURL, fingerpri
 		return fail{"check", problemCenterURL}
 	}
 	if m.ProbeCenter != nil {
-		if p := m.ProbeCenter(ctx, centerURL, fingerprint); p != "" {
+		pctx, stop := context.WithTimeout(ctx, centerCheckTimeout)
+		p := m.ProbeCenter(pctx, centerURL, fingerprint)
+		stop()
+		if p != "" {
 			return fail{"check", p}
 		}
 	}
@@ -53,14 +61,15 @@ func (m *Manager) checkCenter(ctx context.Context, sp spec, centerURL, fingerpri
 	var cmd string
 	if windows {
 		cmd = "try{[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12;" +
-			"[Net.ServicePointManager]::ServerCertificateValidationCallback={$true};(New-Object Net.WebClient).DownloadString(" + psQuote(caURL) + ")}" +
+			"[Net.ServicePointManager]::ServerCertificateValidationCallback={$true};$q=[Net.WebRequest]::Create(" + psQuote(caURL) + ");$q.Timeout=8000;$q.ReadWriteTimeout=8000;" +
+			"$p=$q.GetResponse();try{(New-Object IO.StreamReader($p.GetResponseStream())).ReadToEnd()}finally{$p.Close()}}" +
 			"catch{$x=$_.Exception;while($x.InnerException){$x=$x.InnerException};if($x -is [Net.WebException] -and $x.Response){'HTTPERR'}else{'NOCONN'}}" +
 			"finally{[Net.ServicePointManager]::ServerCertificateValidationCallback=$null}"
 	} else {
 		tcp := "exec 3<>/dev/tcp/" + host + "/" + port
-		cmd = "u=" + shellQuote(caURL) + "; if command -v curl >/dev/null 2>&1; then curl -sk --max-time 15 --max-filesize 65536 \"$u\" || echo NOCONN; " +
-			"elif command -v wget >/dev/null 2>&1; then wget -q -T 15 --no-check-certificate -O - \"$u\" || echo NOCONN; " +
-			"elif timeout 15 bash -c " + shellQuote(tcp) + " 2>/dev/null; then echo TCPOK; else echo NOCONN; fi"
+		cmd = "u=" + shellQuote(caURL) + "; if command -v curl >/dev/null 2>&1; then curl -sk --connect-timeout 5 --max-time 8 --max-filesize 65536 \"$u\" || echo NOCONN; " +
+			"elif command -v wget >/dev/null 2>&1; then wget -q -T 8 -t 1 --no-check-certificate -O - \"$u\" || echo NOCONN; " +
+			"elif timeout 8 bash -c " + shellQuote(tcp) + " 2>/dev/null; then echo TCPOK; else echo NOCONN; fi"
 	}
 	out, e := run(cmd)
 	if e != nil {

@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Th,n} from './mk';
 import {api,ApiError,errorMessage,type InstallerList,type PortableScope,type RegistrationCode,type RemoteCheck,type RemoteInstall,type Source} from './api';
 import {Drawer} from './discovery';
-import {DownloadsPanel,InstallPanel,problemName} from './install';
+import {DownloadsPanel,InstallPanel,installProblem} from './install';
 
 // 16.12 (макеты 49–50, приняты пользователем): «Источники → Установка». Карточки «Установить удалённо» (последняя
 // установка, идёт сейчас) и «Файлы установки», таблица «Коды регистрации». Панель «Установить удалённо»: агент или
@@ -39,7 +39,7 @@ function progress(x:RemoteInstall):{segs:Seg[];text:string;cls:''|'ok'|'bad'|'mu
  const segs=(k:number,last:Seg):Seg[]=>[0,1,2,3,4].map(i=>i<k?'done':i===k?last:'');
  if(x.state==='done')return x.first_collect_at?{segs:segs(5,''),text:'установлен · первый сбор '+hm(x.first_collect_at),cls:'ok',group:'done'}:{segs:segs(4,'cur'),text:'установлен · ждём первый сбор',cls:'ok',group:'done'};
  if(x.state==='failed'){const p=x.problem??'failed';
-  const text=p==='host_unreachable'?'нет доступа по '+(x.kind==='winrm'?'WinRM':'SSH')+' ('+x.port+')':p==='not_admin'||p==='install_failed'&&x.kind==='ssh'?'недостаточно прав':p==='auth_failed'?'учётка отклонена':problemName[p]??p;
+  const text=p==='host_unreachable'?'нет доступа по '+(x.kind==='winrm'?'WinRM':'SSH')+' ('+x.port+')':p==='not_admin'||p==='install_failed'&&x.kind==='ssh'?'недостаточно прав':p==='auth_failed'?'учётка отклонена':installProblem(p);
   return {segs:p==='stopped'||p==='center_interrupted'&&x.step==='queued'?segs(-1,''):segs(stepIdx[x.step??'']??0,'bad'),text,cls:p==='stopped'?'muted':'bad',group:'failed'}}
  if(!x.step||x.step==='queued')return {segs:segs(-1,''),text:'в очереди',cls:'muted',group:'queued'};
  const k=stepIdx[x.step]??0;
@@ -116,7 +116,7 @@ function BatchView({b,csrf,onError,onBack,onRetry,onStopped}:{b:Batch;csrf:strin
   <div className="kpis" role="toolbar" aria-label="Состояние установок" style={{padding:0,background:'none',border:0}}>{pill('all','Все')}{pill('done','Установлено')}{pill('running','Идёт')}{pill('failed','Ошибка','var(--bad)')}{pill('queued','В очереди')}</div>
   <div className="card" style={{overflow:'hidden'}}><table aria-label="Ход установки"><thead><tr><Th k="addr" label="Адрес" {...{sort,desc,onSort}}/><Th k="host" label="Хост" {...{sort,desc,onSort}}/><Th label="Ход"/><Th k="state" label="Состояние" {...{sort,desc,onSort}}/></tr></thead><tbody>
    {shown.map(({x,p})=><tr key={x.install_id}><td className="mono">{x.address}</td><td>{x.host??'—'}</td><td><Bars s={p.segs}/></td>
-    <td title={x.problem?problemName[x.problem]??x.problem:undefined} style={{color:p.cls==='bad'?'var(--bad)':p.cls==='muted'?'var(--muted)':undefined}}>{p.cls==='ok'||p.cls==='bad'?<i className="dot" style={{background:p.cls==='ok'?'var(--ok)':'var(--bad)'}}/>:<i className="dot" style={{background:'transparent'}}/>}{p.text}</td></tr>)}
+    <td title={x.problem?installProblem(x.problem):undefined} style={{color:p.cls==='bad'?'var(--bad)':p.cls==='muted'?'var(--muted)':undefined}}>{p.cls==='ok'||p.cls==='bad'?<i className="dot" style={{background:p.cls==='ok'?'var(--ok)':'var(--bad)'}}/>:<i className="dot" style={{background:'transparent'}}/>}{p.text}</td></tr>)}
    {!shown.length?<tr className="empty-row"><td colSpan={4}>Нет установок с таким состоянием</td></tr>:null}
   </tbody></table></div>
   <div style={{display:'flex',gap:8}}>
@@ -168,7 +168,7 @@ function RemoteSide({init,csrf,sources,sites,items,onClose,onError,onStarted}:{i
    <button className="btn" disabled={busy||!list||!user.trim()||(useKey?!key.trim():!password)} onClick={()=>void go(async()=>{setChecks(null);const r=await api.checkRemoteInstall(csrf,body());setChecks(r.items)})}>{busy&&!checks?'Проверка…':'Проверить доступ'}</button>
   </div>
   {checks?<div className="card" aria-label="Проверка доступа"><h3>Проверка доступа<span className="r">{badCheck?n(badCheck)+' без доступа':'доступ есть на всех'}</span></h3><div className="lst">
-   {checks.map(c=><div key={c.address}><span className="mono">{c.address}</span><b style={{color:c.ok?'var(--ok)':'var(--bad)'}}>{c.ok?'доступ есть':c.problem==='host_unreachable'?'нет доступа по '+(kind==='winrm'?'WinRM (5986)':'SSH (22)'):c.problem==='not_admin'?'недостаточно прав':problemName[c.problem]??c.problem}</b></div>)}
+   {checks.map(c=><div key={c.address}><span className="mono">{c.address}</span><b style={{color:c.ok?'var(--ok)':'var(--bad)'}}>{c.ok?'доступ есть':c.problem==='host_unreachable'?'нет доступа по '+(kind==='winrm'?'WinRM (5986)':'SSH (22)'):c.problem==='not_admin'?'недостаточно прав':c.problem==='center_unreachable'?'центр '+(url.trim()||centerURL)+' не отвечает с хоста: машинный TLS-порт, брандмауэр':c.problem==='timeout'?'проверка не уложилась в 45 с':installProblem(c.problem)}</b></div>)}
   </div></div>:null}
  </div>;
 }
