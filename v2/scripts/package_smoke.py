@@ -48,7 +48,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         v1, v2 = Path(tmp, 'v1'), Path(tmp, 'v2')
         packages.build(o.version, ROOT / '.dist', v1, with_windows=False)
+        packages.SKIP_VERSION_CHECK = True  # №190: пакет-«обновление» .1 собирается из тех же бинарников — версия не совпадёт намеренно
         packages.build(o.version + '.1', ROOT / '.dist', v2, with_windows=False)
+        packages.SKIP_VERSION_CHECK = False
         for image, fmt in images.items():
             p = run_image(image, fmt, v1, v2)
             if p.returncode == 0 and p.stdout.strip().endswith('PASS'):

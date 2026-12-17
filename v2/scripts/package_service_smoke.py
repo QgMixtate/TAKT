@@ -75,7 +75,9 @@ def scenario(**s):
 
     files = Path(tempfile.mkdtemp(prefix='c52-pkg-'))
     packages.build(VERSION, ROOT / '.dist', files / 'v1', with_windows=False)
+    packages.SKIP_VERSION_CHECK = True  # №190: пакет-«обновление» .1 из тех же бинарников
     packages.build(VERSION + '.1', ROOT / '.dist', files / 'v2', with_windows=False)
+    packages.SKIP_VERSION_CHECK = False
     deb = lambda v, kind: next((files / v).glob(f'surveyscan-{kind}_*.deb')).relative_to(files)
     t = Target(files)
     try:
