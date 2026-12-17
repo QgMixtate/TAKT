@@ -31,6 +31,9 @@ func NormalizeFingerprint(v string) string {
 	return v
 }
 
+// ErrUnreachable — нет соединения с адресом (в отличие от подмены сервера или отпечатка).
+var ErrUnreachable = errors.New("нет связи")
+
 // FetchPinnedCA — сертификат УЦ центра по адресу (collector или центр): отпечаток совпадает с введённым, а сертификат
 // сервера этого же соединения выпущен этим УЦ. Иначе — отказ (подмена адреса или не тот центр).
 func FetchPinnedCA(ctx context.Context, base, fingerprint string) (*x509.Certificate, []byte, error) {
@@ -54,7 +57,7 @@ func FetchPinnedCA(ctx context.Context, base, fingerprint string) (*x509.Certifi
 	}
 	resp, e := client.Do(req)
 	if e != nil {
-		return nil, nil, fmt.Errorf("нет связи: %w", e)
+		return nil, nil, fmt.Errorf("%w: %w", ErrUnreachable, e)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 65536))

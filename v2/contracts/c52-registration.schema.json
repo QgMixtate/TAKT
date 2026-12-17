@@ -132,6 +132,19 @@
        "const": ""
       }
      ]
+    },
+    "center_url": {
+     "description": "№188: машинный адрес центра для установщиков collector (https://хост:порт); пусто — неизвестен",
+     "oneOf": [
+      {
+       "type": "string",
+       "pattern": "^https://[^/?#@\\s]+$",
+       "maxLength": 300
+      },
+      {
+       "const": ""
+      }
+     ]
     }
    },
    "required": [

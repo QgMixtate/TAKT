@@ -22,6 +22,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,8 @@ type MachineConfig struct {
 	CenterKeyID       string `json:"center_signing_key_id"`
 	DevMode           bool   `json:"dev_mode"`
 	Listen            string `json:"listen"`
+	// №188: машинный адрес центра для установщиков collector (https://хост:порт); пусто — из сертификата сервера и listen
+	PublicURL         string `json:"public_url,omitempty"`
 	CACertificate     string `json:"ca_certificate_file"`
 	CAKey             string `json:"ca_private_key_file"`
 	ServerCertificate string `json:"server_certificate_file"`
@@ -253,10 +256,45 @@ func ConfigureMachine(path string, r *Registry, auth *access.Service) (string, *
 	if remote != nil {
 		uploads.Signer = bao.Operation{Client: remote, Alias: "center"}
 	}
-	r.Machine = &MachineAPI{Sources: machine, Uploads: uploads, CA: ca, Fingerprint: CenterFingerprint(ca)}
+	centerURL, e := CenterPublicURL(cfg.PublicURL, cfg.Listen, pair.Certificate[0])
+	if e != nil {
+		return "", nil, e
+	}
+	r.Machine = &MachineAPI{Sources: machine, Uploads: uploads, CA: ca, Fingerprint: CenterFingerprint(ca), CenterURL: centerURL}
 	if remote != nil {
 		r.Machine.Maintain = remote.Maintain
 		r.Machine.Ready = remote.Check
 	}
 	return cfg.Listen, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven}, nil
+}
+
+// CenterPublicURL — машинный адрес центра (№188): public_url из конфига (https, без пути) или первый не-loopback адрес
+// из сертификата сервера (IP, затем DNS) и порт listen. Не вышло вывести — пусто (Web подставит свой адрес).
+func CenterPublicURL(public, listen string, leafDER []byte) (string, error) {
+	if public != "" {
+		u, e := url.Parse(public)
+		if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+			return "", errors.New("public_url must be https://host[:port]")
+		}
+		return "https://" + u.Host, nil
+	}
+	_, port, e := net.SplitHostPort(listen)
+	if e != nil || port == "" || port == "0" {
+		return "", nil
+	}
+	leaf, e := x509.ParseCertificate(leafDER)
+	if e != nil {
+		return "", nil
+	}
+	for _, ip := range leaf.IPAddresses {
+		if !ip.IsLoopback() && !ip.IsUnspecified() {
+			return "https://" + net.JoinHostPort(ip.String(), port), nil
+		}
+	}
+	for _, d := range leaf.DNSNames {
+		if d != "localhost" && !strings.HasPrefix(d, "*") && !strings.HasSuffix(d, ".localhost") {
+			return "https://" + net.JoinHostPort(d, port), nil
+		}
+	}
+	return "", nil
 }

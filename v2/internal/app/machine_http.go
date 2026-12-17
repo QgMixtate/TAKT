@@ -30,6 +30,8 @@ type MachineAPI struct {
 	// CA — сертификат УЦ центра; Fingerprint — его SHA-256 (установка по коду, C52.01)
 	CA          *x509.Certificate
 	Fingerprint string
+	// CenterURL — машинный адрес центра для установщиков collector (№188); пусто — неизвестен
+	CenterURL string
 }
 
 func (m *MachineAPI) decode(w http.ResponseWriter, r *http.Request, name string, out any) bool {

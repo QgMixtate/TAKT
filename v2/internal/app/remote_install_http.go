@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/agentinstall"
+	"github.com/QgMixtate/surveyscan/v2/internal/enrollpin"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
@@ -105,7 +107,11 @@ func (r *Registry) remotePackages(component string) []agentinstall.Package {
 }
 
 func (r *Registry) remoteInstaller() *agentinstall.Manager {
-	m := agentinstall.Manager{DialSSH: agentinstall.SSHDial, FetchKey: agentinstall.SSHFetchKey, DialWinRM: agentinstall.WinRMDial, FetchCert: agentinstall.WinRMFetchCert}
+	m := agentinstall.Manager{DialSSH: agentinstall.SSHDial, FetchKey: agentinstall.SSHFetchKey, DialWinRM: agentinstall.WinRMDial, FetchCert: agentinstall.WinRMFetchCert,
+		ProbeCenter: agentinstall.ProbeCenterFrom(func(ctx context.Context, base, fp string) error {
+			_, _, e := enrollpin.FetchPinnedCA(ctx, base, fp)
+			return e
+		}, func(e error) bool { return errors.Is(e, enrollpin.ErrUnreachable) })}
 	if r.RemoteInstaller != nil {
 		m = *r.RemoteInstaller
 	}
@@ -208,6 +214,9 @@ func (r *Registry) startRemoteInstall(w http.ResponseWriter, req *http.Request) 
 	batchID := ""
 	if batch {
 		batchID = identifier.New()
+	}
+	if b.Component == "collector" && strings.TrimSpace(b.RegisterURL) == "" {
+		b.RegisterURL = r.Machine.CenterURL // №188: машинный адрес центра по умолчанию
 	}
 	jobs := []agentinstall.Direct{}
 	for _, a := range addrs {
@@ -344,6 +353,10 @@ func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) 
 		return
 	}
 	defer tx.Rollback(ctx)
+	checkURL := strings.TrimRight(strings.TrimSpace(b.RegisterURL), "/") // №188: адрес центра для collector — тоже проверяется
+	if checkURL == "" && b.Component == "collector" {
+		checkURL = r.Machine.CenterURL
+	}
 	jobs := make([]agentinstall.Direct, len(addrs))
 	for i, a := range addrs {
 		hk, cert, e := sources.PinnedRemoteKeys(ctx, tx, id.TenantID, a)
@@ -352,7 +365,7 @@ func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) 
 			return
 		}
 		jobs[i] = agentinstall.Direct{Job: agentinstall.Job{ID: a, IP: a, Kind: b.Method, Port: b.Port, Username: b.Username, Code: "check", HostKey: hk, CertSHA256: cert},
-			Component: b.Component, Fingerprint: r.Machine.Fingerprint, Secret: secret, CheckOnly: true}
+			Component: b.Component, RegisterURL: checkURL, Fingerprint: r.Machine.Fingerprint, Secret: secret, CheckOnly: true}
 	}
 	if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "source.remote_install_checked", "remote_install_check", identifier.New()); e == nil {
 		e = tx.Commit(ctx)

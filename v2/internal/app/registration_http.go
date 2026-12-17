@@ -59,7 +59,7 @@ func (r *Registry) registrationHandlers() map[string]http.Handler {
 		}
 		r.registrationDo(w, req, 200, func(ctx context.Context, tx pgx.Tx, id accessport.Identity, m *sources.MachineService) (any, error) {
 			items, e := m.Codes(ctx, tx, id)
-			return map[string]any{"items": items, "center_fingerprint": r.Machine.Fingerprint}, e
+			return map[string]any{"items": items, "center_fingerprint": r.Machine.Fingerprint, "center_url": r.Machine.CenterURL}, e
 		})
 	})
 	h["POST /api/v1/registration-codes"] = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

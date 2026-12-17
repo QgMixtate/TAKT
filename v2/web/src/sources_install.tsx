@@ -134,7 +134,10 @@ function RemoteSide({init,csrf,sources,sites,items,onClose,onError,onStarted}:{i
  const collectors=sources.filter(s=>s.source_kind==='collector'&&s.state==='active'&&s.site_id===site);
  useEffect(()=>{setCollector(collectors[0]?.source_id??'')},[site,sources.length]);
  // адрес регистрации: агент — коллектор площадки (последний использованный), коллектор — этот центр
- useEffect(()=>{setUrl(component==='collector'?location.origin:items.find(x=>x.component==='agent'&&x.site_id===site)?.register_url??'https://collector:8443')},[component,site]);
+ // №188: центр отдаёт свой машинный адрес (сертификат и порт или public_url); Web может быть за прокси на другом порту
+ const [centerURL,setCenterURL]=useState('');
+ useEffect(()=>{api.registrationCodes().then(p=>setCenterURL(p.center_url??'')).catch(()=>{})},[]);
+ useEffect(()=>{setUrl(component==='collector'?centerURL||location.origin:items.find(x=>x.component==='agent'&&x.site_id===site)?.register_url??'https://collector:8443');setChecks(null)},[component,site,centerURL]);
  useEffect(()=>{if(kind==='winrm')setUseKey(false)},[kind]);
  const list=expand(addresses),count=list?.length??0;
  const body=()=>({component,site_id:site,collector_source_id:component==='agent'?collector:undefined,addresses:list??[],method:kind,port:kind==='winrm'?5986:22,username:user.trim(),...(useKey?{private_key:key}:{password}),register_url:url.trim()});
@@ -157,7 +160,7 @@ function RemoteSide({init,csrf,sources,sites,items,onClose,onError,onStarted}:{i
    {component==='agent'?<>
     {collectors.length>1?field('Коллектор',<select className="inp" aria-label="Коллектор" value={collector} onChange={e=>setCollector(e.target.value)}>{collectors.map(c=><option key={c.source_id} value={c.source_id}>{c.source_id.slice(0,8)}</option>)}</select>):null}
     {field('Адрес коллектора'+(collectors.length?'':' · на площадке нет активного коллектора'),<input className="inp mono" aria-label="Адрес коллектора" value={url} onChange={e=>setUrl(e.target.value)}/>)}
-   </>:null}
+   </>:field('Адрес центра для коллектора'+(centerURL?'':' · центр не знает свой адрес — укажите машинный (TLS) порт'),<input className="inp mono" aria-label="Адрес центра" value={url} onChange={e=>{setUrl(e.target.value);setChecks(null)}} placeholder="https://10.170.108.20:39345"/>)}
   </form>
   {err?<div className="err" role="alert">{err instanceof ApiError&&err.status===409?'На один из адресов установка уже идёт или в выпуске нет пакетов этого компонента.':errorMessage(err)}</div>:null}
   <div style={{display:'flex',gap:8}}>

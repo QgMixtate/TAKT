@@ -32,6 +32,7 @@ import (
 type remoteShell struct {
 	mu     *sync.Mutex
 	stdins *[]string
+	addr   string
 }
 
 func (s remoteShell) Run(_ context.Context, cmd string, stdin []byte) (string, error) {
@@ -45,6 +46,11 @@ func (s remoteShell) Run(_ context.Context, cmd string, stdin []byte) (string, e
 		return "deb\n", nil
 	case strings.HasPrefix(cmd, "systemctl is-active "):
 		return "active\n", nil
+	case strings.Contains(cmd, "/api/v1/registration/ca"): // №188: адрес центра с узла
+		if strings.HasPrefix(s.addr, "10.170.108.32:") {
+			return "NOCONN\n", nil
+		}
+		return "TCPOK\n", nil
 	}
 	return "", nil
 }
@@ -56,7 +62,7 @@ func (remoteShell) Close() {}
 func TestRemoteInstallAgentAndCollector(t *testing.T) {
 	f := registrySetup(t)
 	machine, _ := machineService(t, f)
-	f.registry.Machine = &app.MachineAPI{Sources: machine, Fingerprint: strings.Repeat("ab", 32)}
+	f.registry.Machine = &app.MachineAPI{Sources: machine, Fingerprint: strings.Repeat("ab", 32), CenterURL: "https://10.170.108.2:39345"}
 	ctx := f.ctx
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "installers"), 0o755)
@@ -95,7 +101,7 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 			if strings.HasPrefix(addr, "10.170.108.4") {
 				<-hold2
 			}
-			return remoteShell{&mu, &stdins}, nil
+			return remoteShell{&mu, &stdins, addr}, nil
 		},
 		FetchKey: func(context.Context, string) (string, error) { return "SHA256:" + strings.Repeat("Q", 43), nil },
 		Wait:     time.Second, Poll: 10 * time.Millisecond}
@@ -186,6 +192,23 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 		t.Fatal("collector env / sudo password not passed")
 	}
 
+	// №188: центр знает свой машинный адрес — в Web (коды регистрации) и по умолчанию для collector
+	var codes struct {
+		CenterURL string `json:"center_url"`
+	}
+	if _ = json.Unmarshal(admin("GET", "/api/v1/registration-codes", "", 200), &codes); codes.CenterURL != "https://10.170.108.2:39345" {
+		t.Fatalf("center_url %+v", codes)
+	}
+	idc := started(admin("POST", "/api/v1/sources/remote-installs", strings.Replace(body("collector", "10.170.108.26", "admin", ""), `"https://center.example/"`, `""`, 1), 202))
+	if x = wait(idc); x.State != "done" || x.RegisterURL != "https://10.170.108.2:39345" {
+		t.Fatalf("collector default center %+v", x)
+	}
+	// адрес центра не отвечает с узла — отказ на шаге check до копирования пакета, код отозван
+	idu := started(admin("POST", "/api/v1/sources/remote-installs", body("collector", "10.170.108.32", "admin", ""), 202))
+	if x = wait(idu); x.State != "failed" || *x.Step != "check" || x.Problem == nil || *x.Problem != "center_unreachable" {
+		t.Fatalf("center unreachable %+v", x)
+	}
+
 	// агент — только через активный collector площадки
 	admin("POST", "/api/v1/sources/remote-installs", body("agent", "10.170.108.21", "root", ""), 422)
 	admin("POST", "/api/v1/sources/remote-installs", body("agent", "10.170.108.21", "root", `,"collector_source_id":"`+identifier.New()+`"`), 422)
@@ -239,6 +262,10 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/check", batchBody(`"10.170.108.30-31"`, "root", ""), 200), &checks)
 	if len(checks.Items) != 2 || !checks.Items[0].OK || checks.Items[1].Address != "10.170.108.31" || checks.Items[1].Step != "checked" || len(list()) != before {
 		t.Fatalf("check %+v", checks)
+	}
+	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/check", batchBody(`"10.170.108.32"`, "root", ""), 200), &checks)
+	if len(checks.Items) != 1 || checks.Items[0].OK || checks.Items[0].Step != "check" || checks.Items[0].Problem != "center_unreachable" {
+		t.Fatalf("check center %+v", checks)
 	}
 	_ = json.Unmarshal(admin("POST", "/api/v1/sources/remote-installs/check", batchBody(`"10.170.108.30"`, "bad", ""), 200), &checks)
 	if len(checks.Items) != 1 || checks.Items[0].OK || checks.Items[0].Problem != "auth_failed" {

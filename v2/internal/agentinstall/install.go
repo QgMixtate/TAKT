@@ -98,6 +98,8 @@ type Manager struct {
 	// Progress — начало шага (connect, upload, install, verify) для хода установки в Web (макет 50); может быть nil
 	Progress func(step string)
 	Poll     time.Duration
+	// ProbeCenter — проверка адреса центра с самого центра (№188): код проблемы или ""; может быть nil
+	ProbeCenter func(ctx context.Context, url, fingerprint string) string
 }
 
 // Tick — взять одно задание и выполнить (центр без C58.05 — 404, тихо).
@@ -299,6 +301,9 @@ func (m *Manager) linux(ctx context.Context, j Job, c claim, sp spec, collectorU
 	if e != nil || format != "deb" && format != "rpm" {
 		return fail{"check", "no_package_manager"}
 	}
+	if e = m.checkCenter(ctx, sp, collectorURL, c.Fingerprint, false, func(cmd string) (string, error) { return sh.Run(ctx, cmd, nil) }); e != nil {
+		return e
+	}
 	if c.checkOnly {
 		cmd, stdin := asRoot(j.Username, c.Secret, "true")
 		if _, e = sh.Run(ctx, cmd, stdin); e != nil {
@@ -420,6 +425,9 @@ func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collecto
 	}
 	if strings.TrimSpace(out) != "True" {
 		return fail{"check", "unsupported_platform"}
+	}
+	if e = m.checkCenter(ctx, sp, collectorURL, c.Fingerprint, true, func(s string) (string, error) { return ps.RunPowerShell(ctx, s, 65536) }); e != nil {
+		return e
 	}
 	if c.checkOnly {
 		out, e = ps.RunPowerShell(ctx, "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)", 1024)

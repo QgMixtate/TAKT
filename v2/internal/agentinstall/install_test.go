@@ -2,10 +2,17 @@ package agentinstall
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -253,10 +260,13 @@ func TestDirectCollectorInstall(t *testing.T) {
 			return "deb\n", nil
 		case cmd == "systemctl is-active surveyscan-collector":
 			return "active\n", nil
+		case strings.Contains(cmd, "/api/v1/registration/ca"):
+			return "TCPOK\n", nil // на узле нет curl/wget — только соединение
 		}
 		return "", nil
 	}
 	pd, pm := pkg("linux", "deb", deb), pkg("windows", "msi", msi)
+	caJSON, fp := testCA(t)
 	ps := &fakePS{}
 	ps.answer = func(s string) (string, error) {
 		switch {
@@ -268,12 +278,14 @@ func TestDirectCollectorInstall(t *testing.T) {
 			return "0", nil
 		case strings.Contains(s, "Get-Service -Name SurveyscanCollector"):
 			return "Running", nil
+		case strings.Contains(s, "/api/v1/registration/ca"):
+			return caJSON, nil
 		}
 		return "", nil
 	}
 	m := manager(map[string][]byte{pd.Name: deb, pm.Name: msi}, sh, ps)
 	d := Direct{Job: Job{ID: "11111111-1111-4111-8111-111111111111", IP: "10.0.0.9", Kind: "ssh", Port: 22, Username: "root", Code: code},
-		Component: "collector", RegisterURL: "https://center.example", Fingerprint: strings.Repeat("f", 64), Secret: Secret{Password: "x"}, Packages: []Package{pd, pm}}
+		Component: "collector", RegisterURL: "https://center.example", Fingerprint: fp, Secret: Secret{Password: "x"}, Packages: []Package{pd, pm}}
 	if r := m.RunDirect(context.Background(), d); !r.OK || r.Step != "verified" {
 		t.Fatalf("linux %+v", r)
 	}
@@ -294,5 +306,114 @@ func TestDirectCollectorInstall(t *testing.T) {
 	d.Component = "portable"
 	if r := m.RunDirect(context.Background(), d); r.OK || r.Problem != "invalid_job" {
 		t.Fatalf("unknown component %+v", r)
+	}
+}
+
+func testCA(t *testing.T) (string, string) {
+	t.Helper()
+	k, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if e != nil {
+		t.Fatal(e)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test center CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, e := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
+	if e != nil {
+		t.Fatal(e)
+	}
+	sum := sha256.Sum256(der)
+	raw, _ := json.Marshal(map[string]string{"ca_pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))})
+	return string(raw), hex.EncodeToString(sum[:])
+}
+
+// №188: адрес центра для collector проверяется с узла до копирования пакета (и в «Проверить доступ»): нет связи —
+// center_unreachable, не центр или другой УЦ — center_fingerprint_mismatch; проверка с центра (прокси Web со своим
+// сертификатом) — тоже до установки.
+func TestCollectorCenterCheck(t *testing.T) {
+	caJSON, fp := testCA(t)
+	other, _ := testCA(t)
+	for _, tc := range []struct {
+		name, linux, win, url, probe, want string
+		checkOnly                          bool
+	}{
+		{name: "ok", linux: caJSON, win: caJSON, url: "https://10.0.0.1:39345", want: ""},
+		{name: "ok check", linux: caJSON, win: caJSON, url: "https://10.0.0.1:39345", want: "", checkOnly: true},
+		{name: "unreachable", linux: "NOCONN\n", win: "NOCONN", url: "https://10.0.0.1:39345", want: "center_unreachable"},
+		{name: "unreachable check", linux: "NOCONN\n", win: "NOCONN", url: "https://10.0.0.1:39345", want: "center_unreachable", checkOnly: true},
+		{name: "other CA", linux: other, win: other, url: "https://10.0.0.1:39345", want: "center_fingerprint_mismatch"},
+		{name: "proxy page", linux: "<html>login</html>", win: "HTTPERR", url: "https://10.0.0.1:8090", want: "center_fingerprint_mismatch"},
+		{name: "probe from center", linux: caJSON, win: caJSON, url: "https://10.0.0.1:8090", probe: "center_fingerprint_mismatch", want: "center_fingerprint_mismatch"},
+		{name: "bad url", linux: caJSON, win: caJSON, url: "https://10.0.0.1:39345/x?y", want: "center_url_invalid"},
+		{name: "bad url shell", linux: caJSON, win: caJSON, url: "https://10.0.0.1;id", want: "center_url_invalid"},
+	} {
+		sh := &fakeShell{stdins: map[string][]byte{}}
+		sh.answer = func(cmd string) (string, error) {
+			switch {
+			case cmd == "uname -m":
+				return "x86_64\n", nil
+			case strings.HasPrefix(cmd, "if command -v dpkg"):
+				return "deb\n", nil
+			case cmd == "systemctl is-active surveyscan-collector":
+				return "active\n", nil
+			case strings.Contains(cmd, "/api/v1/registration/ca"):
+				return tc.linux, nil
+			}
+			return "", nil
+		}
+		ps := &fakePS{}
+		ps.answer = func(s string) (string, error) {
+			switch {
+			case strings.Contains(s, "Is64BitOperatingSystem"), strings.Contains(s, "IsInRole"):
+				return "True", nil
+			case strings.Contains(s, "/api/v1/registration/ca"):
+				return tc.win, nil
+			case strings.Contains(s, "Get-FileHash"):
+				return "", nil
+			}
+			return "", nil
+		}
+		pd := pkg("linux", "deb", []byte("d"))
+		m := manager(map[string][]byte{pd.Name: []byte("d")}, sh, ps)
+		probed := ""
+		m.ProbeCenter = func(_ context.Context, u, f string) string { probed = u; return tc.probe }
+		for _, kind := range []string{"ssh", "winrm"} {
+			d := Direct{Job: Job{ID: "11111111-1111-4111-8111-111111111111", IP: "10.0.0.9", Kind: kind, Port: 22, Username: "root", Code: code},
+				Component: "collector", RegisterURL: tc.url, Fingerprint: fp, Packages: []Package{pd}, CheckOnly: tc.checkOnly}
+			if kind == "winrm" {
+				d.Job.Port = 5986
+			}
+			sh.cmds, ps.scripts = nil, nil
+			r := m.RunDirect(context.Background(), d)
+			if tc.want == "" {
+				if tc.checkOnly && (!r.OK || r.Step != "checked") || !tc.checkOnly && r.Problem != "" && r.Step == "check" {
+					t.Fatalf("%s %s: %+v", tc.name, kind, r)
+				}
+				continue
+			}
+			if r.OK || r.Step != "check" || r.Problem != tc.want {
+				t.Fatalf("%s %s: %+v", tc.name, kind, r)
+			}
+			all := strings.Join(append(sh.cmds, ps.scripts...), "\n")
+			if strings.Contains(all, "cat > ") || strings.Contains(all, "FromBase64String") {
+				t.Fatalf("%s %s: пакет копировался до проверки центра", tc.name, kind)
+			}
+			if tc.want != "center_url_invalid" && probed != strings.TrimRight(tc.url, "/") {
+				t.Fatalf("%s: probe %q", tc.name, probed)
+			}
+		}
+	}
+	// агент: адрес — collector площадки, проверка центра не выполняется
+	sh := &fakeShell{stdins: map[string][]byte{}, answer: func(cmd string) (string, error) {
+		if cmd == "uname -m" {
+			return "x86_64\n", nil
+		}
+		if strings.HasPrefix(cmd, "if command -v dpkg") {
+			return "deb\n", nil
+		}
+		return "", nil
+	}}
+	m := manager(nil, sh, &fakePS{})
+	d := Direct{Job: Job{ID: "1", IP: "10.0.0.9", Kind: "ssh", Port: 22, Username: "root", Code: code}, Component: "agent", RegisterURL: "https://10.0.0.2:8443", Fingerprint: fp, CheckOnly: true}
+	if r := m.RunDirect(context.Background(), d); !r.OK || strings.Contains(strings.Join(sh.cmds, "\n"), "registration/ca") {
+		t.Fatalf("agent %+v %v", r, sh.cmds)
 	}
 }
