@@ -360,6 +360,38 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM audit.audit_events WHERE tenant_id=$1 AND action LIKE 'discovery.%'", tenant).Scan(&audits); err != nil || audits != 12 {
 		t.Fatal("audit of network creation and runs", audits, err)
 	}
+	// №207: сегмент с узлами — сеть не меняется и не удаляется (только отключить); пустой — меняется, удаляется,
+	// идущее обследование останавливается, а поздний результат по нему не принимается в учёт
+	if raw := call("admin", "PATCH", "/api/v1/discovery/networks/"+n.ID, fmt.Sprintf(`{"revision":%q,"cidr":"10.51.1.0/24"}`, n.Revision), 409); !strings.Contains(string(raw), "SEGMENT_HAS_HOSTS") {
+		t.Fatalf("cidr change with hosts: %s", raw)
+	}
+	if raw := call("admin", "DELETE", "/api/v1/discovery/networks/"+n.ID, "", 409); !strings.Contains(string(raw), "SEGMENT_HAS_HOSTS") {
+		t.Fatalf("delete with hosts: %s", raw)
+	}
+	var empty sources.DiscoveryNetwork
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/networks", net51("10.52.0.0/24", ""), 201), &empty)
+	call("admin", "PATCH", "/api/v1/discovery/networks/"+empty.ID, fmt.Sprintf(`{"revision":%q,"cidr":"10.52.0.0/21"}`, empty.Revision), 422)
+	_ = json.Unmarshal(call("admin", "PATCH", "/api/v1/discovery/networks/"+empty.ID, fmt.Sprintf(`{"revision":%q,"cidr":"10.52.4.0/24","name":"Склад"}`, empty.Revision), 200), &empty)
+	if empty.CIDR != "10.52.4.0/24" || empty.Name != "Склад" {
+		t.Fatalf("patched network %+v", empty)
+	}
+	var going struct {
+		Run string `json:"run_id"`
+	}
+	_ = json.Unmarshal(call("op51", "POST", "/api/v1/discovery/networks/"+empty.ID+"/runs", "{}", 202), &going)
+	if code, raw := post("/api/v1/machine/discovery-jobs", []byte("{}")); code != 200 || !strings.Contains(string(raw), going.Run) {
+		t.Fatalf("claim for the new segment: %d %s", code, raw)
+	}
+	call("admin", "PATCH", "/api/v1/discovery/networks/"+empty.ID, fmt.Sprintf(`{"revision":%q,"cidr":"10.52.5.0/24"}`, empty.Revision), 409)
+	call("admin", "DELETE", "/api/v1/discovery/networks/"+empty.ID, "", 409)
+	call("op51", "POST", "/api/v1/discovery/networks/"+empty.ID+"/runs/"+going.Run+"/cancel", "{}", 200)
+	run.Run = going.Run
+	if code, raw := submit([]sources.FoundHost{{IP: "10.52.4.7", Ports: []int{22}}}, nil, signKey); code != 200 {
+		t.Fatalf("late result of a cancelled run: %d %s", code, raw)
+	}
+	call("op51", "DELETE", "/api/v1/discovery/networks/"+empty.ID, "", 403)
+	call("admin", "DELETE", "/api/v1/discovery/networks/"+empty.ID, "", 200)
+	call("admin", "DELETE", "/api/v1/discovery/networks/"+empty.ID, "", 404)
 	// C51.03 шаг B: цель сбора из найденного узла — учётка, отпечаток ключа хоста, регистрация агента цели через grant
 	f.registry.Secrets = app.FileSecrets{Dir: t.TempDir()}
 	// здесь — ручные цели: без автосбора сегмента (иначе сохранение учётки сразу заводит автоцель, C58.15)

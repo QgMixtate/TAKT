@@ -46,6 +46,10 @@ func (r *Registry) discoveryDo(w http.ResponseWriter, req *http.Request, status 
 		access.APIError(w, 409, "TARGET_EXISTS")
 		return
 	}
+	if errors.Is(e, sources.ErrSegmentHasHosts) { // №207: сменить сеть или удалить можно только сегмент без узлов
+		access.APIError(w, 409, "SEGMENT_HAS_HOSTS")
+		return
+	}
 	if errors.Is(e, sources.ErrSegmentBusy) { // C58.02/03: у сегмента уже идёт или ждёт обнаружение
 		access.APIError(w, 409, "SEGMENT_DISCOVERY_RUNNING")
 		return
@@ -104,6 +108,16 @@ func (r *Registry) discoveryHandlers() map[string]route51 {
 					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.network_changed", "discovery_network", n.ID)
 				}
 				return n, e
+			})
+		})},
+		// №207: удалить сегмент без узлов, целей и установок (с узлами — только отключить)
+		"DELETE /api/v1/discovery/networks/{network_id}": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.discoveryDo(w, req, http.StatusOK, "sources:admin", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
+				nid := req.PathValue("network_id")
+				if e := src51.DeleteDiscoveryNetwork(ctx, tx, id.TenantID, nid); e != nil {
+					return nil, e
+				}
+				return map[string]bool{"deleted": true}, r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.network_deleted", "discovery_network", nid)
 			})
 		})},
 		// стенд №14: обследование, которое не взял collector (площадка недоступна), можно снять из очереди

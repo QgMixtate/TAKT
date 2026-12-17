@@ -2,6 +2,7 @@ import {Fragment,useEffect,useMemo,useState} from 'react';
 import {api,ApiError,UserError,c58,errorMessage,type C58Collector,type CollectorNetworks,type InfraTree,type Segment,type SegmentProposal,type Site,type SiteEvent,type SiteSchedule,type SiteSystem,type Subject,type QualityField} from './api';
 import {useLoad} from './ui';
 import {Drop,Th,hm,n,plural,seen,since,useOutside} from './mk';
+import {PartsDialog} from './segment_parts';
 
 // C58.07 — «Площадки» точно по итоговому макету 13 (decisions/final-mockups/13-ploshchadki.png): слева список площадок
 // (поиск по имени, коду, адресу; «Состояние ▾», «Ответственный ▾», «без коллектора»; сортировка по площадке и хостам),
@@ -26,7 +27,7 @@ export function schedLabel(s?:SiteSchedule){
  return s.schedule_minutes===60?'каждый час':s.schedule_minutes%1440===0?(s.schedule_minutes===1440?'ежедневно':'еженедельно'):'каждые '+s.schedule_minutes/60+' ч';
 }
 
-export function SitesView({csrf,isAdmin,canRun,onExpired,onOpenInstall,onOpenSystem,onOpenDiscovery,onCrumbs}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenInstall?:()=>void;onOpenSystem?:(uid:string)=>void;onOpenDiscovery?:()=>void;onCrumbs?:(c:string[])=>void}){
+export function SitesView({csrf,isAdmin,canRun,onExpired,onOpenInstall,onOpenSystem,onOpenDiscovery,onCrumbs}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenInstall?:(site:string)=>void;onOpenSystem?:(uid:string)=>void;onOpenDiscovery?:()=>void;onCrumbs?:(c:string[])=>void}){
  const [cardTab,setCardTab]=useState<CardTab>('segments');
  const [ver,setVer]=useState(0),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[state,setState]=useState(''),[fallback,setFallback]=useState(''),[noCollector,setNoCollector]=useState(false);
  const [sort,setSort]=useState('assets'),[desc,setDesc]=useState(true),[open,setOpen]=useState('');
@@ -102,7 +103,7 @@ function SiteForm({csrf,site,onClose,onSaved,onDeleted,onExpired,style}:{csrf:st
 
 type CardTab='segments'|'quality'|'rooms'|'systems'|'history';
 
-function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,form,onForm,onSaved,onDeleted,onOpenInstall,onOpenSystem,onOpenDiscovery,onPickSite,tab,setTab,onExpired}:{onOpenDiscovery?:()=>void;onPickSite?:(id:string)=>void;tab:CardTab;setTab:(t:CardTab)=>void;onDeleted:(name:string)=>void;csrf:string;site:Site;isAdmin:boolean;canRun:boolean;busy:boolean;ver:number;collectors:C58Collector[];act:(fn:()=>Promise<string>)=>Promise<void>;note:string;err:unknown;form:boolean;onForm:(v:boolean)=>void;onSaved:(s:Site)=>void;onOpenInstall?:()=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
+function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,form,onForm,onSaved,onDeleted,onOpenInstall,onOpenSystem,onOpenDiscovery,onPickSite,tab,setTab,onExpired}:{onOpenDiscovery?:()=>void;onPickSite?:(id:string)=>void;tab:CardTab;setTab:(t:CardTab)=>void;onDeleted:(name:string)=>void;csrf:string;site:Site;isAdmin:boolean;canRun:boolean;busy:boolean;ver:number;collectors:C58Collector[];act:(fn:()=>Promise<string>)=>Promise<void>;note:string;err:unknown;form:boolean;onForm:(v:boolean)=>void;onSaved:(s:Site)=>void;onOpenInstall?:(site:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
  const [byArea,setByArea]=useState(true);
  const online=collectors.filter(c=>c.online).length,total=collectors.length;
  const colFact=!total?'нет':total+' · '+(online===total?(total===1?'в сети':total===2?'оба в сети':'все в сети'):'без связи: '+(total-online));
@@ -113,7 +114,7 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,for
    <h1>{site.name} <span className={'tag '+cls}>{t}</span>
     <span className="acts" style={{position:'relative'}}>
      {isAdmin?<button className="btn" aria-expanded={form} onClick={()=>onForm(!form)}>Переименовать</button>:null}
-     {isAdmin&&onOpenInstall?<button className="btn" onClick={onOpenInstall}>Установить коллектор…</button>:null}
+     {isAdmin&&onOpenInstall?<button className="btn" onClick={()=>onOpenInstall(site.site_id)}>Установить коллектор…</button>:null}
      {canRun?<button className="btn p" disabled={busy||!site.networks} onClick={()=>void act(async()=>{const r=await c58.scanAll(csrf,{site_id:site.site_id});return 'Обнаружение на площадке: сегментов в очереди '+r.queued+(r.busy?', уже идёт: '+r.busy:'')})}>Обнаружить на площадке</button>:null}
      {form?<SiteForm csrf={csrf} site={site} onClose={()=>onForm(false)} onSaved={onSaved} onDeleted={onDeleted} onExpired={onExpired} style={{right:0,top:40,fontFamily:'Inter',fontSize:13,fontWeight:400}}/>:null}
     </span></h1>
@@ -142,7 +143,7 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,for
 
 function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpired}:{csrf:string;site:Site;isAdmin:boolean;canRun:boolean;busy:boolean;ver:number;collectors:C58Collector[];act:(fn:()=>Promise<string>)=>Promise<void>;onExpired:()=>void}){
  const [collector,setCollector]=useState(''),[cred,setCred]=useState(''),[onlyNew,setOnlyNew]=useState(false),[filter,setFilter]=useState(''),[sort,setSort]=useState('new'),[desc,setDesc]=useState(true);
- const [closed,setClosed]=useState<Record<string,boolean>>({}),[cut,setCut]=useState(false),[adding,setAdding]=useState(false);
+ const [closed,setClosed]=useState<Record<string,boolean>>({}),[cut,setCut]=useState(false),[adding,setAdding]=useState(false),[hideOff,setHideOff]=useState(true),[edit,setEdit]=useState<Segment|null>(null);
  const [segs]=useLoad(()=>c58.segments({site:site.site_id,credential:cred||undefined}),[site.site_id,cred,ver],onExpired);
  const [props]=useLoad(()=>c58.proposals({site:site.site_id}),[site.site_id,ver],onExpired);
  const [sched]=useLoad<{items:SiteSchedule[]}>(()=>c58.siteSchedules(site.site_id),[site.site_id,ver],onExpired);
@@ -150,7 +151,7 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
  useEffect(()=>{for(const c of collectors)if(!(c.collector_id in nets))c58.collectorNetworks(c.collector_id).then(x=>setNets(m=>({...m,[c.collector_id]:x}))).catch(()=>setNets(m=>({...m,[c.collector_id]:null})))},[collectors.map(c=>c.collector_id).join()]);
  const when=schedLabel(sched?.items[0]);
  const onSort=(k:string)=>{if(sort===k)setDesc(!desc);else{setSort(k);setDesc(k==='new'||k==='devices')}};
- const match=(g:Segment)=>(!filter||(g.name+' '+g.cidr).toLowerCase().includes(filter.toLowerCase()))&&(!onlyNew||g.new_hosts>0)&&g.active;
+ const match=(g:Segment)=>(!filter||(g.name+' '+g.cidr).toLowerCase().includes(filter.toLowerCase()))&&(!onlyNew||g.new_hosts>0)&&(g.active||!hideOff);
  const key=(g:{name:string;cidr?:string;devices:number;fresh:number})=>sort==='name'?g.name.toLowerCase():sort==='cidr'?(g.cidr??'').split(/[./]/).map(x=>x.padStart(3,'0')).join('.'):sort==='devices'?g.devices:g.fresh;
  const cmp=(a:ReturnType<typeof key>,b:ReturnType<typeof key>)=>(a<b?-1:a>b?1:0)*(desc?-1:1);
  const groups=collectors.filter(c=>!collector||c.collector_id===collector).map(c=>{
@@ -158,11 +159,19 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
   return {c,own,devices:own.reduce((x,s)=>x+s.devices,0),fresh:own.reduce((x,s)=>x+s.fresh,0),name:c.name}}).sort((a,b)=>sort==='cidr'?0:cmp(key(a),key(b)));
  const ignored=Object.values(nets).flatMap(x=>x?.ignored??[]);
  const ignoredText=(x:{cidr:string;interface:string;reason:string})=>x.reason==='loopback'||x.reason==='virtual_interface'||x.reason==='down'?(x.interface||x.cidr):x.cidr+(x.reason==='too_wide'?' (шире /22)':x.reason==='link_local'?' (link-local)':x.reason==='ipv6'?' (IPv6)':x.reason==='default_route'?' (маршрут по умолчанию)':'');
- const decide=(p:SegmentProposal,accept:boolean)=>act(async()=>{if(accept){let parts:string[]|undefined;if(p.reason==='too_wide'){const v=window.prompt('Сеть '+p.cidr+' шире /22. Какие части включить (через запятую, каждая не шире /22)?','');if(!v)return 'Отменено';parts=v.split(',').map(x=>x.trim()).filter(Boolean)}await c58.acceptProposal(csrf,p.proposal_id,p.revision,parts);return 'Сеть '+p.cidr+' включена'}await c58.rejectProposal(csrf,p.proposal_id,p.revision);return 'Сеть '+p.cidr+' не сканируется'});
+ const [wide,setWide]=useState<SegmentProposal|null>(null);
+ // №207: остановить идущее/ожидающее обнаружение, отключить/включить, удалить сегмент без узлов
+ const stop=(g:Segment)=>act(async()=>{const r=(await api.discoveryRuns(g.network_id)).items.find(x=>x.state==='queued'||x.state==='running');if(!r)return 'Обнаружение по «'+g.name+'» уже закончилось';await api.cancelDiscovery(g.network_id,r.run_id,csrf);return 'Обнаружение по «'+g.name+'» остановлено'+(r.state==='running'?': коллектор доработает текущий проход, результат центр не примет':'')});
+ const toggle=(g:Segment)=>act(async()=>{await api.patchDiscoveryNetwork(g.network_id,csrf,{revision:g.revision,active:!g.active});return 'Сегмент «'+g.name+'» '+(g.active?'отключён: не обследуется, узлы сохранены':'включён')});
+ const drop=(g:Segment)=>{if(g.present_hosts+g.missing_hosts>0)return;void act(async()=>{await api.deleteDiscoveryNetwork(g.network_id,csrf);return 'Сегмент «'+g.name+'» ('+g.cidr+') удалён'})};
+ const decide=(p:SegmentProposal,accept:boolean)=>{if(accept&&p.reason==='too_wide'){setWide(p);return Promise.resolve()}return act(async()=>{if(accept){await c58.acceptProposal(csrf,p.proposal_id,p.revision);return 'Сеть '+p.cidr+' включена'}await c58.rejectProposal(csrf,p.proposal_id,p.revision);return 'Сеть '+p.cidr+' не сканируется'})};
  return <div className="card" style={{overflow:'hidden'}}>
+  {edit?<SegmentEdit csrf={csrf} seg={edit} onClose={()=>setEdit(null)} onSaved={t=>{setEdit(null);void act(async()=>t)}}/>:null}
+  {wide?<PartsDialog p={wide} onClose={()=>setWide(null)} onAccept={async parts=>{await c58.acceptProposal(csrf,wide.proposal_id,wide.revision,parts);setWide(null);void act(async()=>'Включено: '+parts.join(', '))}}/>:null}
   <h3>Коллекторы → сегменты<span className="r" style={{display:'flex',gap:6,alignItems:'center'}}>
    <Drop variant="chip-sm" aria="Коллектор" label={collector?'Коллектор: '+(collectors.find(c=>c.collector_id===collector)?.name??'…'):'Коллектор'} value={collector} options={[['','все'],...collectors.map(c=>[c.collector_id,c.name] as [string,string])]} onChange={setCollector}/>
    <Drop variant="chip-sm" aria="Учётные данные" label={cred?'Учётные данные: '+(cred==='none'?'нет':credName[cred]):'Учётные данные'} value={cred} options={[['','любые'],['ssh','SSH'],['winrm','WinRM'],['snmp','SNMPv3'],['none','нет учёток']]} onChange={setCred}/>
+   <button className="chip sm" aria-pressed={!hideOff} style={!hideOff?{background:'#E6F1F8',fontWeight:600}:undefined} onClick={()=>setHideOff(!hideOff)}>отключённые</button>
    <button className="chip sm" aria-pressed={onlyNew} style={onlyNew?{background:'#E6F1F8',fontWeight:600}:undefined} onClick={()=>setOnlyNew(!onlyNew)}>с новыми</button>
    <input className="chip sm" aria-label="Поиск сегмента" placeholder="Поиск: сеть, имя" value={filter} onChange={e=>setFilter(e.target.value)} style={{width:filter?140:118,outline:'none'}}/>
    {isAdmin&&(segs?.items??[]).some(g=>g.active)?(()=>{const act_=(segs?.items??[]).filter(g=>g.active),on=act_.filter(g=>g.auto_collect).length;
@@ -177,7 +186,9 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
     <tr className="grp"><td><button className="a" style={{color:'var(--text)',fontWeight:600}} aria-expanded={!shut} onClick={()=>setClosed(x=>({...x,[c.collector_id]:!shut}))}>{shut?'▸':'▾'}</button> <span className={'dot '+(c.online?'ok':'ba')}/>{c.name} <span>· {[c.address,c.os_name??(c.platform==='windows'?'Windows':c.platform==='linux'?'Linux':null)].filter(Boolean).join(' · ')}</span>{c.online?null:<span style={{color:'var(--bad)'}}> · нет связи {since(c.last_contact_at)}</span>}</td>
      <td/><td className="mono">{n(devices)}</td><td className="mono" style={fresh?{color:'var(--bad)'}:undefined}>{n(fresh)}</td><td style={{fontWeight:400}}>{c.credentials}</td>
      <td style={{fontWeight:400}}>{canRun&&c.segments?<button className="a" disabled={busy} onClick={()=>void act(async()=>{const r=await c58.scanAll(csrf,{collector_id:c.collector_id});return c.name+': сегментов в очереди '+r.queued+(r.busy?', уже идёт: '+r.busy:'')})}>Сканировать</button>:<span className="muted">{c.segments?'':'сегментов нет'}</span>}</td></tr>
-    {shut?null:own.map(({g})=><tr key={g.network_id}><td style={{paddingLeft:30}} title={g.stale?'коллектор больше не сообщает эту сеть':undefined}>{g.name}{g.stale?<span style={{color:'#86600A'}}> · не сообщается</span>:null}</td><td className="mono">{g.cidr}</td><td className="mono">{n(g.present_hosts)}</td><td className="mono" style={g.new_hosts?{color:'var(--bad)'}:undefined}>{n(g.new_hosts)}</td><td>{credList(g.credentials)}</td><td className="t2">{g.last_run_state==='running'||g.last_run_state==='queued'?'идёт':when}{g.auto_collect?null:<span style={{color:'#86600A'}}> · без автосбора</span>}</td></tr>)}
+    {shut?null:own.map(({g})=>{const going=g.last_run_state==='running'||g.last_run_state==='queued',empty=g.present_hosts+g.missing_hosts===0;return <tr key={g.network_id} style={g.active?undefined:{opacity:.6}}><td style={{paddingLeft:30}} title={g.stale?'коллектор больше не сообщает эту сеть':undefined}>{g.name}{g.active?null:<span className="t2"> · отключён</span>}{g.stale?<span style={{color:'#86600A'}}> · не сообщается</span>:null}</td><td className="mono">{g.cidr}</td><td className="mono">{n(g.present_hosts)}</td><td className="mono" style={g.new_hosts?{color:'var(--bad)'}:undefined}>{n(g.new_hosts)}</td><td>{credList(g.credentials)}</td><td className="t2">{!g.active?'не обследуется':going?(g.last_run_state==='queued'?'в очереди':'идёт'):g.schedule_minutes?'каждые '+g.schedule_minutes+' мин':when}{g.auto_collect?null:<span style={{color:'#86600A'}}> · без автосбора</span>}
+     {going&&canRun?<> · <button className="a" disabled={busy} onClick={()=>void stop(g)}>Остановить</button></>:null}
+     {isAdmin?<div style={{display:'flex',gap:10,marginTop:2}}><button className="a" disabled={busy} onClick={()=>setEdit(g)}>Изменить</button><button className="a" disabled={busy} onClick={()=>void toggle(g)}>{g.active?'Отключить':'Включить'}</button><button className="a" disabled={busy||!empty||going} title={!empty?'В сегменте есть найденные узлы — удалить нельзя, только отключить':going?'Сначала остановите обнаружение':undefined} onClick={()=>drop(g)}>Удалить</button></div>:null}</td></tr>})}
     {shut?null:ps.map(p=>{const arp=ARP(nets[c.collector_id],p.cidr);return <tr key={p.proposal_id} style={{background:'#FFFBEF'}}><td style={{paddingLeft:30,color:'#86600A'}}>{reasonName[p.reason]}</td><td className="mono">{p.cidr}</td><td className="muted" colSpan={2}>{[p.via?'через '+p.via:'',arp?arp+' ARP':''].filter(Boolean).join(' · ')}</td>
      <td colSpan={2}>{isAdmin?<><button className="btn s o" disabled={busy} onClick={()=>void decide(p,true)}>Включить</button> <button className="btn s" disabled={busy} onClick={()=>void decide(p,false)}>Не сканировать</button></>:<span className="muted">решает администратор</span>}</td></tr>})}
    </Fragment>})}
@@ -193,14 +204,37 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
 function SegmentForm({csrf,site,collectors,onClose,onSaved}:{csrf:string;site:Site;collectors:C58Collector[];onClose:()=>void;onSaved:(t:string)=>void}){
  const ref=useOutside(true,onClose);
  const [name,setName]=useState(''),[cidr,setCidr]=useState(''),[collector,setCollector]=useState(collectors[0]?.collector_id??''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ // №204: почему «Добавить» неактивна — пишется под полями
+ const mask=/^\s*\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})\s*$/.exec(cidr);
+ const why=!name.trim()?'Укажите название сегмента':!cidr.trim()?'Укажите сеть, например 10.10.20.0/24':!mask?'Сеть — адрес IPv4 с маской, например 10.10.20.0/24':Number(mask[1])<22?'Сеть шире /22: заведите её несколькими сегментами /22 или уже':!collector?'Выберите коллектор':'';
  async function save(){const m=/^\s*\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})\s*$/.exec(cidr);if(!m){setErr(new UserError('Сеть — адрес IPv4 с маской, например 10.10.20.0/24'));return}if(Number(m[1])<22){setErr(new UserError('Сеть шире /22: заведите её несколькими сегментами /22 или уже'));return}setBusy(true);setErr(null);try{const x=await api.createDiscoveryNetwork(csrf,{site_id:site.site_id,collector_id:collector,name:name.trim(),cidr:cidr.trim(),probes:['tcp','arp','icmp'],schedule_minutes:null});onSaved('Сегмент «'+x.name+'» ('+x.cidr+') заведён')}catch(e){setErr(e)}finally{setBusy(false)}}
  return <div className="pop" ref={ref} role="dialog" aria-label="Новый сегмент" style={{position:'fixed',left:'50%',top:'18vh',transform:'translateX(-50%)',zIndex:60,width:340,fontWeight:400,color:'var(--text)',fontSize:13,boxShadow:'0 12px 40px rgba(16,24,40,.18)'}}>
   <b style={{fontSize:13.5}}>Сегмент вручную</b>
   <div><div className="lbl">Название</div><input className="inp" aria-label="Название сегмента" value={name} maxLength={128} onChange={e=>setName(e.target.value)} placeholder="Офис, 2 этаж"/></div>
   <div style={{display:'flex',gap:8}}><div style={{flex:1}}><div className="lbl">Сеть (не шире /22)</div><input className="inp" aria-label="Сеть" value={cidr} onChange={e=>setCidr(e.target.value)} placeholder="10.10.20.0/24"/></div>
    <div style={{flex:1,minWidth:0}}><div className="lbl">Коллектор</div><Drop block variant="inp" aria="Коллектор сегмента" label={collectors.find(c=>c.collector_id===collector)?.name??'…'} value={collector} options={collectors.map(c=>[c.collector_id,c.name] as [string,string])} onChange={setCollector}/></div></div>
-  {err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
-  <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}><button className="btn s" onClick={onClose}>Отмена</button><button className="btn s p" disabled={busy||!name.trim()||!cidr.trim()||!collector} onClick={()=>void save()}>Добавить</button></div>
+  {err?<div className="err" role="alert">{errorMessage(err)}</div>:why&&(name||cidr)?<div className="t2" role="status">{why}</div>:null}
+  <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}><button className="btn s" onClick={onClose}>Отмена</button><button className="btn s p" disabled={busy||!!why} title={why||undefined} onClick={()=>void save()}>Добавить</button></div>
+ </div>;
+}
+
+// №207: изменить название, сеть (только у сегмента без узлов и без идущего обнаружения) и своё расписание сегмента
+function SegmentEdit({csrf,seg,onClose,onSaved}:{csrf:string;seg:Segment;onClose:()=>void;onSaved:(t:string)=>void}){
+ const ref=useOutside(true,onClose);
+ const [name,setName]=useState(seg.name),[cidr,setCidr]=useState(seg.cidr),[mins,setMins]=useState(seg.schedule_minutes?String(seg.schedule_minutes):''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ const empty=seg.present_hosts+seg.missing_hosts===0,going=seg.last_run_state==='running'||seg.last_run_state==='queued';
+ const mask=/^\s*\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})\s*$/.exec(cidr),m=Number(mins.trim()),cidrChanged=cidr.trim()!==seg.cidr;
+ const why=!name.trim()?'Укажите название':!mask?'Сеть — адрес IPv4 с маской, например 10.10.20.0/24':Number(mask[1])<22?'Сеть шире /22: заведите несколькими сегментами':cidrChanged&&!empty?'В сегменте есть найденные узлы — сеть менять нельзя: заведите новый сегмент, этот отключите':cidrChanged&&going?'Идёт обнаружение — сначала остановите его':mins.trim()!==''&&(!Number.isInteger(m)||m<60||m>10080)?'Расписание — от 60 до 10080 мин или пусто (по расписанию площадки)':'';
+ async function save(){setBusy(true);setErr(null);try{const body:{revision:string;name?:string;cidr?:string;schedule_minutes?:number}={revision:seg.revision};
+  if(name.trim()!==seg.name)body.name=name.trim();if(cidrChanged)body.cidr=cidr.trim();const sm=mins.trim()===''?0:m;if(sm!==(seg.schedule_minutes??0))body.schedule_minutes=sm;
+  const x=await api.patchDiscoveryNetwork(seg.network_id,csrf,body);onSaved('Сегмент «'+x.name+'» ('+x.cidr+') изменён')}catch(e){setErr(e)}finally{setBusy(false)}}
+ return <div className="pop" ref={ref} role="dialog" aria-label="Изменить сегмент" style={{position:'fixed',left:'50%',top:'18vh',transform:'translateX(-50%)',zIndex:60,width:360,fontWeight:400,color:'var(--text)',fontSize:13,boxShadow:'0 12px 40px rgba(16,24,40,.18)'}}>
+  <b style={{fontSize:13.5}}>Сегмент «{seg.name}»</b>
+  <div><div className="lbl">Название</div><input className="inp" aria-label="Название сегмента" value={name} maxLength={128} onChange={e=>setName(e.target.value)}/></div>
+  <div style={{display:'flex',gap:8}}><div style={{flex:1}}><div className="lbl">Сеть (не шире /22)</div><input className="inp" aria-label="Сеть" value={cidr} disabled={!empty} title={empty?undefined:'В сегменте есть узлы — сеть не меняется'} onChange={e=>setCidr(e.target.value)}/></div>
+   <div style={{flex:1}}><div className="lbl">Своё расписание, мин</div><input className="inp" aria-label="Расписание, мин" type="number" min={60} max={10080} value={mins} placeholder="как у площадки" onChange={e=>setMins(e.target.value)}/></div></div>
+  {err?<div className="err" role="alert">{errorMessage(err)}</div>:why?<div className="t2" role="status">{why}</div>:!empty?<div className="t2">Сеть не меняется: в сегменте есть узлы.</div>:null}
+  <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}><button className="btn s" onClick={onClose}>Отмена</button><button className="btn s p" disabled={busy||!!why} title={why||undefined} onClick={()=>void save()}>Сохранить</button></div>
  </div>;
 }
 

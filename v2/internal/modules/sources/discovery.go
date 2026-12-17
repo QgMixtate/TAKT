@@ -67,7 +67,11 @@ type DiscoveryNetworkPatch struct {
 	Schedule *int      `json:"schedule_minutes,omitempty"` // 0 — снять расписание
 	Active   *bool     `json:"active,omitempty"`
 	Auto     *bool     `json:"auto_collect,omitempty"` // C58.15
+	CIDR     *string   `json:"cidr,omitempty"`         // №207: сменить сеть — только у сегмента без узлов и без идущего обнаружения
 }
+
+// ErrSegmentHasHosts — №207: у сегмента есть найденные узлы (сменить сеть или удалить нельзя — только отключить).
+var ErrSegmentHasHosts = fmt.Errorf("sources: segment has discovered hosts: %w", domain.Conflict)
 
 type DiscoveryRun struct {
 	ID          string     `json:"run_id"`
@@ -208,7 +212,7 @@ func discoveryConflict(e error) error {
 	if errors.As(e, &pg) && pg.Code == "23505" && pg.ConstraintName == "remote_target_once" {
 		return ErrTargetExists
 	}
-	if errors.As(e, &pg) && pg.Code == "23505" {
+	if errors.As(e, &pg) && (pg.Code == "23505" || pg.Code == "23P01") {
 		return domain.Conflict
 	}
 	if errors.As(e, &pg) && (pg.Code == "23503" || pg.Code == "23514") {
@@ -258,9 +262,21 @@ func (Store) PatchDiscoveryNetwork(ctx context.Context, tx pgx.Tx, tenant, id st
 	if in.Probes != nil {
 		probes = *in.Probes
 	}
-	tag, e := tx.Exec(ctx, `UPDATE sources.discovery_networks SET name=COALESCE($4,name),probes=COALESCE($5,probes),
+	var cidr *string
+	if in.CIDR != nil {
+		p, ok := parseNetwork(*in.CIDR)
+		if !ok {
+			return DiscoveryNetwork{}, domain.Invalid
+		}
+		c := p.String()
+		cidr = &c
+		if e := segmentFree(ctx, tx, tenant, id); e != nil {
+			return DiscoveryNetwork{}, e
+		}
+	}
+	tag, e := tx.Exec(ctx, `UPDATE sources.discovery_networks SET name=COALESCE($4,name),cidr=COALESCE($9::cidr,cidr),probes=COALESCE($5,probes),
 schedule_minutes=CASE WHEN $6::int IS NULL THEN schedule_minutes WHEN $6=0 THEN NULL ELSE $6 END,active=COALESCE($7,active),auto_collect=COALESCE($8,auto_collect),revision=revision+1
-WHERE tenant_id=$1 AND network_id=$2 AND revision::text=$3`, tenant, id, in.Revision, name, probes, in.Schedule, in.Active, in.Auto)
+WHERE tenant_id=$1 AND network_id=$2 AND revision::text=$3`, tenant, id, in.Revision, name, probes, in.Schedule, in.Active, in.Auto, cidr)
 	if e != nil {
 		return DiscoveryNetwork{}, discoveryConflict(e)
 	}
@@ -395,10 +411,52 @@ func (Store) DiscoveryHostEvents(ctx context.Context, tx pgx.Tx, tenant, network
 	return out, rows.Err()
 }
 
-// CancelDiscovery снимает из очереди обследование, которое collector ещё не взял (state queued → failed с ошибкой
-// cancelled). Пропусков узлам это не засчитывает. Взятое (running) или завершённое — Conflict.
+// segmentFree — №207: у сегмента нет найденных узлов и незавершённого обследования (блокирует строку сегмента).
+func segmentFree(ctx context.Context, tx pgx.Tx, tenant, id string) error {
+	var hosts, open bool
+	e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sources.discovery_hosts h WHERE h.tenant_id=n.tenant_id AND h.network_id=n.network_id),
+ EXISTS(SELECT 1 FROM sources.discovery_runs r WHERE r.tenant_id=n.tenant_id AND r.network_id=n.network_id AND r.state IN ('queued','running'))
+FROM sources.discovery_networks n WHERE n.tenant_id=$1 AND n.network_id=$2 FOR UPDATE OF n`, tenant, id).Scan(&hosts, &open)
+	switch {
+	case errors.Is(e, pgx.ErrNoRows):
+		return domain.NotFound
+	case e != nil:
+		return e
+	case hosts:
+		return ErrSegmentHasHosts
+	case open:
+		return ErrSegmentBusy
+	}
+	return nil
+}
+
+// DeleteDiscoveryNetwork — №207: удалить сегмент без найденных узлов, целей сбора и установок (с историей запусков).
+// Сегмент с узлами — только отключить (active=false).
+func (Store) DeleteDiscoveryNetwork(ctx context.Context, tx pgx.Tx, tenant, id string) error {
+	if !identifier.Valid(id) {
+		return domain.NotFound
+	}
+	if e := segmentFree(ctx, tx, tenant, id); e != nil {
+		return e
+	}
+	if _, e := tx.Exec(ctx, "DELETE FROM sources.discovery_runs WHERE tenant_id=$1 AND network_id=$2", tenant, id); e != nil {
+		return e
+	}
+	if _, e := tx.Exec(ctx, "DELETE FROM sources.discovery_networks WHERE tenant_id=$1 AND network_id=$2", tenant, id); e != nil {
+		var pg *pgconn.PgError
+		if errors.As(e, &pg) && pg.Code == "23503" { // цели сбора или установки агента на этом сегменте
+			return ErrSegmentHasHosts
+		}
+		return e
+	}
+	return nil
+}
+
+// CancelDiscovery — снять из очереди или остановить идущее (№207): центр закрывает запуск как failed/cancelled,
+// результат collector по нему больше не принимается (409, collector его отбрасывает), сегмент свободен для нового.
+// Пропусков узлам это не засчитывает. Завершённое — Conflict.
 func (Store) CancelDiscovery(ctx context.Context, tx pgx.Tx, tenant, network, run string) error {
-	tag, e := tx.Exec(ctx, "UPDATE sources.discovery_runs SET state='failed',finished_at=now(),errors=ARRAY['cancelled'] WHERE tenant_id=$1 AND network_id=$2 AND run_id=$3 AND state='queued'", tenant, network, run)
+	tag, e := tx.Exec(ctx, "UPDATE sources.discovery_runs SET state='failed',finished_at=now(),errors=ARRAY['cancelled'] WHERE tenant_id=$1 AND network_id=$2 AND run_id=$3 AND state IN ('queued','running')", tenant, network, run)
 	if e != nil {
 		return e
 	}

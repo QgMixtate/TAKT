@@ -120,7 +120,7 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  // C58.11 (макет 25): «Качество данных» площадки — три показателя, поля, сегменты, «По площадкам»
  await page.getByRole('tab',{name:'Качество данных'}).click();await expect(page.getByText('Полнота по полям')).toBeVisible();await expect(page.getByRole('complementary',{name:'По площадкам'})).toBeVisible();await page.getByRole('complementary',{name:'По площадкам'}).getByRole('button',{name:'Закрыть'}).click();await page.getByRole('tab',{name:'Коллекторы и сегменты'}).click();
  await page.getByRole('button',{name:'+ Сегмент вручную'}).click();let drawer=page.getByRole('dialog',{name:'Новый сегмент'});
- await drawer.getByLabel('Название сегмента').fill('Loopback');await drawer.getByLabel('Сеть',{exact:true}).fill('10.0.0.0/16');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer.getByRole('alert')).toBeVisible();
+ await drawer.getByLabel('Название сегмента').fill('Loopback');await drawer.getByLabel('Сеть',{exact:true}).fill('10.0.0.0/16');await expect(drawer.getByRole('button',{name:'Добавить'})).toBeDisabled();await expect(drawer.getByRole('status')).toContainText('шире /22');
  await drawer.getByLabel('Сеть',{exact:true}).fill('127.0.0.0/30');await drawer.getByRole('button',{name:'Добавить'}).click();await expect(drawer).toBeHidden();
  await expect(page.locator('.mk table').last()).toContainText('127.0.0.0/30');
  // «Сканировать» у коллектора ставит в очередь все его сегменты (и его /24 из отчёта сетей — долго); здесь — только адрес

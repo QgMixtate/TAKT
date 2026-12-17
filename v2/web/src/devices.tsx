@@ -2,6 +2,7 @@ import {Fragment,useEffect,useMemo,useState} from 'react';
 import {api,ApiError,c58,errorMessage,type C58Collector,type CollectCredential,type Device,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComposition,type Segment,type SegmentProposal,type SiteSchedule} from './api';
 import {useLoad} from './ui';
 import {Cb,Drop,Th,hm,n,plural,seen,since,span,useOutside} from './mk';
+import {PartsDialog} from './segment_parts';
 import {schedLabel} from './sites';
 
 // C58.07 — «Обнаружение» точно по итоговому макету 14 (decisions/final-mockups/14-obnaruzhenie.png): заголовок и полоса
@@ -229,10 +230,12 @@ function CollectorsDrawer({csrf,isAdmin,collectors,segments,proposals,network,on
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[]);
  const sites=useMemo(()=>{const m=new Map<string,{name:string;cols:C58Collector[]}>();for(const c of collectors){const s=m.get(c.site_id)??{name:c.site_name,cols:[]};s.cols.push(c);m.set(c.site_id,s)}return [...m.entries()]},[collectors]);
  const [open,setOpen]=useState<Record<string,boolean>>({}),[rest,setRest]=useState(false);
- async function decide(p:SegmentProposal,accept:boolean){try{if(accept){let parts:string[]|undefined;if(p.reason==='too_wide'){const v=window.prompt('Сеть '+p.cidr+' шире /22. Какие части включить (через запятую, каждая не шире /22)?','');if(!v)return;parts=v.split(',').map(x=>x.trim()).filter(Boolean)}await c58.acceptProposal(csrf,p.proposal_id,p.revision,parts);onChanged('Сеть '+p.cidr+' включена')}else{await c58.rejectProposal(csrf,p.proposal_id,p.revision);onChanged('Сеть '+p.cidr+' не сканируется')}}catch(e){onError(e)}}
+ const [wide,setWide]=useState<SegmentProposal|null>(null);
+ async function decide(p:SegmentProposal,accept:boolean){if(accept&&p.reason==='too_wide'){setWide(p);return}try{if(accept){await c58.acceptProposal(csrf,p.proposal_id,p.revision);onChanged('Сеть '+p.cidr+' включена')}else{await c58.rejectProposal(csrf,p.proposal_id,p.revision);onChanged('Сеть '+p.cidr+' не сканируется')}}catch(e){onError(e)}}
  const shown=rest?sites:sites.slice(0,2),hidden=rest?[]:sites.slice(2);
  const hiddenCols=hidden.reduce((x,[,s])=>x+s.cols.length,0);
  return <div className="side-r slide" role="complementary" aria-label="Коллекторы и сегменты">
+  {wide?<PartsDialog p={wide} onClose={()=>setWide(null)} onAccept={async parts=>{await c58.acceptProposal(csrf,wide.proposal_id,wide.revision,parts);setWide(null);onChanged('Включено: '+parts.join(', '))}}/>:null}
   <button className="drawer-x" aria-label="Закрыть" onClick={onClose}>×</button>
   <div style={{display:'flex',alignItems:'center'}}><b style={{fontSize:14}}>Коллекторы и сегменты</b>{onOpenSites?<button className="a" style={{marginLeft:'auto',fontSize:12.5}} onClick={onOpenSites}>Все площадки →</button>:null}</div>
   {!collectors.length?<p className="note">Коллекторов нет. Установите коллектор на площадке («Источники» → «Установка»): он сам сообщит свои сети.</p>:null}
