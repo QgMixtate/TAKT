@@ -1,4 +1,4 @@
-import {Fragment,useMemo,useRef,useState,type ReactNode} from 'react';
+import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {api,ApiError,c58,type Alarm,type RegistryHost,type Segment,type Topology,type TopologyLink,type TopologyNode,type TopologySwitch,type TopologyUnlinked,type UnlinkedReason} from './api';
 import {collectorLabel,useLoad} from './ui';
 import {Drop,n as fmt,plural,since} from './mk';
@@ -52,6 +52,14 @@ function elbow(a:Pt,b:Pt,ya:number,yb:number,yMid:number):{d:string;mid:Pt;verti
 export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onSelect,selected,unlinked=0,onUnlinked}:{topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];site:string;siteName:string;collector:string;q:string;onSelect:(p:Place|null,host?:TopologyNode)=>void;selected:string;unlinked?:number;onUnlinked?:()=>void}){
  const [load,setLoad]=useState(()=>topo.links.some(l=>!!l.load)) /* №199: «Загрузка» сразу — только когда есть счётчики портов */,[tip,setTip]=useState<{x:number;y:number;text:ReactNode}|null>(null);
  const box=useRef<HTMLDivElement>(null);
+ // №238: колесо над схемой масштабирует схему (не страницу), точка под курсором остаётся на месте; перетаскивание — сдвиг
+ const [z,setZ]=useState(1);const anchor=useRef<{fx:number;fy:number;cx:number;cy:number}|null>(null);const drag=useRef<{x:number;y:number;l:number;t:number;moved:boolean}|null>(null);
+ const zoomTo=(nz:number,cx?:number,cy?:number)=>{const el=box.current;if(!el)return;const r=el.getBoundingClientRect();const px=cx??r.width/2,py=cy??r.height/2;
+  anchor.current={fx:(el.scrollLeft+px)/Math.max(1,el.scrollWidth),fy:(el.scrollTop+py)/Math.max(1,el.scrollHeight),cx:px,cy:py};setZ(Math.min(4,Math.max(1,Math.round(nz*100)/100)))};
+ useEffect(()=>{const el=box.current;if(!el)return;const h=(e:WheelEvent)=>{e.preventDefault();const r=el.getBoundingClientRect();setZ(cur=>{const nz=Math.min(4,Math.max(1,Math.round(cur*Math.exp(-e.deltaY*0.0015)*100)/100));
+   anchor.current={fx:(el.scrollLeft+e.clientX-r.left)/Math.max(1,el.scrollWidth),fy:(el.scrollTop+e.clientY-r.top)/Math.max(1,el.scrollHeight),cx:e.clientX-r.left,cy:e.clientY-r.top};return nz})};
+  el.addEventListener('wheel',h,{passive:false});return ()=>el.removeEventListener('wheel',h)},[]);
+ useLayoutEffect(()=>{const el=box.current,a=anchor.current;if(!el||!a)return;anchor.current=null;el.scrollLeft=a.fx*el.scrollWidth-a.cx;el.scrollTop=a.fy*el.scrollHeight-a.cy},[z]);
  const model=useMemo(()=>build(topo,hosts,alarms,segments,site),[topo,hosts,alarms,segments,site]);
  const {places,wires,W,H,total,counters}=model;
  const fq=q.trim().toLowerCase();
@@ -61,8 +69,11 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
    {ld?<span>{(w.ab?'→ ':'← ')+fmt(Math.round(w.ab?ld.ab_pct:ld.ba_pct))+' % ('+bps(w.ab?ld.ab_bps:ld.ba_bps)+') · '+(w.ab?'← ':'→ ')+fmt(Math.round(w.ab?ld.ba_pct:ld.ab_pct))+' % ('+bps(w.ab?ld.ba_bps:ld.ab_bps)+')'}</span>:<span>загрузки нет — счётчики порта ещё не собраны</span>}
    {ld?<span className="muted-w">за {since(new Date(Date.now()-ld.window_seconds*1000).toISOString())} · {new Date(ld.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span>:null}</>};
  const titleW=siteName.length*8.4+20;
- return <div className="cv" ref={box} onMouseLeave={()=>setTip(null)}>
-  <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
+ return <div className="cv-wrap"><div className={'cv'+(z>1?' zoomed':'')} ref={box} onMouseLeave={()=>{setTip(null);drag.current=null}}
+  onMouseDown={e=>{if(z>1&&e.button===0){const el=box.current!;drag.current={x:e.clientX,y:e.clientY,l:el.scrollLeft,t:el.scrollTop,moved:false}}}}
+  onMouseMove={e=>{const d=drag.current;if(!d)return;const el=box.current!;if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)d.moved=true;el.scrollLeft=d.l-(e.clientX-d.x);el.scrollTop=d.t-(e.clientY-d.y)}}
+  onMouseUp={()=>{setTimeout(()=>{drag.current=null},0)}} onClickCapture={e=>{if(drag.current?.moved){e.stopPropagation();e.preventDefault()}}}>
+  <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={z>1?{width:W*z,height:H*z,maxWidth:'none'}:undefined} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
    <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+collectorLabel(collector):''}</text>
    {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
@@ -77,7 +88,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
     const both=!ld||Math.min(ld.ab_pct,ld.ba_pct)*3>=Math.max(ld.ab_pct,ld.ba_pct);const fwd=!ld||ld.ab_pct>=ld.ba_pct;
     const ang=w.vertical?(fwd===w.ab?90:-90):(fwd===w.ab?0:180);
     const pctW=ld&&Math.round(ld.pct)>=10?36:30;
-    return <g key={i} className="lk" onMouseMove={e=>{const r=box.current!.getBoundingClientRect();const t=tipFor(w);if(t)setTip({x:e.clientX-r.left+12,y:e.clientY-r.top+12,text:t})}} onMouseLeave={()=>setTip(null)}>
+    return <g key={i} className="lk" onMouseMove={e=>{const r=box.current!.getBoundingClientRect();const t=tipFor(w);if(t)setTip({x:e.clientX-r.left+box.current!.scrollLeft+12,y:e.clientY-r.top+box.current!.scrollTop+12,text:t})}} onMouseLeave={()=>setTip(null)}>
      <path d={w.path} fill="none" stroke="transparent" strokeWidth="14"/>
      {w.link?.lacp&&!w.vertical&&Math.abs(w.a.y-w.b.y)<1?<path d={`M${Math.min(w.a.x,w.b.x)+25} ${w.a.y-2.5}H${Math.max(w.a.x,w.b.x)-25}M${Math.min(w.a.x,w.b.x)+25} ${w.a.y+2.5}H${Math.max(w.a.x,w.b.x)-25}`} fill="none" stroke={color} strokeWidth="1.6"/>
       :<path d={w.path} fill="none" stroke={color} strokeWidth={w.link?.lacp?sw+.8:sw} strokeDasharray={w.dashed?'6 4':undefined}/>}
@@ -97,6 +108,8 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
    {!places.length?<text x={W/2} y={H/2} textAnchor="middle" style={{fontSize:12,fill:C.muted}}>На площадке нет устройств с сетевыми данными</text>:null}
   </svg>
   {tip?<div className="tip" style={{left:tip.x,top:tip.y,flexDirection:'column',alignItems:'flex-start',maxWidth:360}}>{tip.text}</div>:null}
+ </div>
+ <div className="map-zoom" role="group" aria-label="Масштаб схемы"><button type="button" aria-label="Приблизить" disabled={z>=4} onClick={()=>zoomTo(z*1.25)}>+</button><button type="button" aria-label="Отдалить" disabled={z<=1} onClick={()=>zoomTo(z/1.25)}>−</button><button type="button" aria-label="По размеру окна" disabled={z===1} onClick={()=>zoomTo(1)}>{Math.round(z*100)} %</button></div>
  </div>;
 }
 

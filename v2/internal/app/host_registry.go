@@ -193,6 +193,9 @@ FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id A
 		}
 		if t, ok := platformSeen[a.UID]; ok && (a.LastInventory == nil || t.After(*a.LastInventory)) {
 			a.LastInventory = &t
+			if a.Freshness == "stale" && time.Since(t) <= 24*time.Hour {
+				a.Freshness = "fresh" // №227: свежий сбор платформы (ESXi) важнее давнего сбора агентом
+			}
 		}
 		row := cmdb.HostRegistryRow{AssetUID: a.UID, Name: name, IP: ips[a.UID], SiteID: a.SiteID, SiteName: p.site, Segment: p.segment, Freshness: a.Freshness,
 			LastInventory: a.LastInventory, CreatedAt: p.created, ComputedAt: now, Sources: sources[a.UID], Class: "unknown"}

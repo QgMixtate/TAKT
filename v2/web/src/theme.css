@@ -1544,3 +1544,11 @@ button.chip{cursor:pointer}
 .mk .side-r .menu-item{white-space:normal}
 .mk .side-r{overflow-x:hidden}
 .mk .side-r .kv2>div>span:last-child,.mk .side-r .kv>div>b{min-width:0;overflow-wrap:anywhere}
+/* №229: «Обнаружение» и др. сводки при 125 % (CSS-ширина ~1024): счётчики не переносятся по словам, кнопки справа уходят на свою строку */
+@media(max-width:1280px){.mk .kpis{flex-wrap:wrap;column-gap:18px;row-gap:0}.mk .kpis>.kpi{white-space:nowrap}.mk .kpis>div[style*="margin-left"]{flex-wrap:wrap}}
+/* №238: масштаб схемы колесом — схема в своей области, кнопки +/− поверх */
+.mk .cv-wrap{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.mk .cv.zoomed{cursor:grab}.mk .cv.zoomed:active{cursor:grabbing}
+.map-zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:0;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 8px #0F1A2B14;z-index:3}
+.map-zoom button{border:0;background:none;padding:4px 10px;font:600 13px Inter,sans-serif;color:var(--text-2);cursor:pointer;min-width:30px}
+.map-zoom button+button{border-left:1px solid var(--line)}.map-zoom button:disabled{color:var(--muted);cursor:default}

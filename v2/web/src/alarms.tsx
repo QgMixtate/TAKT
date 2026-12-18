@@ -61,6 +61,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{
  const kpis:[string,number|undefined,string,string,boolean,()=>void][]=[['open',c?.open,'открыты','m',q.state==='open'&&!q.severity&&!q.view,view('open')],['crit',c?.crit,'в аварии','m',q.severity==='crit',view('open',{severity:'crit'})],['warn',c?.warn,'предупреждения','w',q.severity==='warn',view('open',{severity:'warn'})],['inc',c?.with_incident,'с инцидентом','',q.view==='incident',view('open',{view:'incident'})],['sup',c?.suppressed,'подавлены окном обслуживания','',q.view==='suppressed',view('open',{view:'suppressed'})],['closed',c?.closed_24h,'закрыты за 24 ч','',q.state==='closed',view('closed')]];
  const tl=text.trim().toLowerCase();
  const items=(page?.items??[]).filter(a=>!tl||(alarmTitle(a)+' '+a.host_name+' '+a.systems.map(x=>x.system_name+' '+x.component_name).join(' ')).toLowerCase().includes(tl));
+ const chipF=!!(q.criticality||q.severity||q.view); // №230: строка «Показаны N из M · по фильтру» и при фильтре-чипе
  const critLabel:Record<string,string>={medium:'средняя и выше',high:'высокая и выше',critical:'критичная'};
  return <div className="mk alarms-mk">
   <div className="ttl"><h1>Тревоги <small>{c?c.open:''}</small></h1></div>
@@ -82,7 +83,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{
      <td>{a.incident?<span className="a">{a.incident.number}</span>:'—'}</td>
      <td className={a.state==='open'&&!a.acknowledged_at&&!a.suppressed_by?'problem-text':'muted'}>{alarmState(a)}</td></tr>)}
     </tbody></table>}</div>
-   {page&&(page.total>page.items.length||items.length<page.items.length)?<p className="muted">Показаны {items.length} из {page.total}{items.length<page.items.length?" · по поиску":""}.</p>:null}
+   {page&&(page.total>page.items.length||items.length<page.items.length||chipF)?<p className="muted">Показаны {items.length} из {chipF&&q.state==='open'&&c?Math.max(c.open,page.total):page.total}{chipF?' · по фильтру':''}{items.length<page.items.length?' · по поиску':''}.</p>:null}
   </div></div>
   {open?<AlarmSide key={open} id={open} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onOpenTickets={onOpenTickets} onClose={()=>setOpen(null)} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:null}
  </div>;

@@ -27,7 +27,7 @@ const firstAddr=(t:string)=>{const m=t.trim().match(/^(\d+\.\d+\.\d+\.\d+)/);ret
 const utcAt=(at:number)=>{const d=new Date();d.setUTCHours(Math.floor(at/60),at%60,0,0);return d.toISOString()};
 const ALL_LIMIT=5000;
 
-export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpenSites}:{csrf:string;isAdmin:boolean;canRun:boolean;head?:React.ReactNode;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void}){
+export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpenSites,onInstallAgent}:{csrf:string;isAdmin:boolean;canRun:boolean;head?:React.ReactNode;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
  const [saved,setSaved]=useState<View[]>(loadSaved);
  const [view,setView]=useState('new'),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[group,setGroup]=useState('network');
  const [site,setSite]=useState(''),[kind,setKind]=useState<DeviceKind|''>(''),[since7,setSince]=useState(''),[port,setPort]=useState(''),[network,setNetwork]=useState('');
@@ -109,6 +109,10 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
      {bind?<BindPop isAdmin={isAdmin} count={count} newCount={allSel?undefined:items.filter(d=>isSel(d)&&!d.asset_uid).length} onClose={()=>setBind(false)} onExpired={onExpired}
       onBind={(component,detail)=>act(async()=>{const list=await refs();const r=await batched('bind',list,{component_id:component});let t='Привязка: '+summary(r);if(detail)t+=' · собрать подробно: '+summary(await batched('collect',list));setBind(false);setSel([]);setAllSel(false);return t})}/>:null}</span>
     {isAdmin?<button className="btn s" disabled={busy} onClick={()=>void device('collect')}>Собрать подробно</button>:null}
+    {isAdmin&&onInstallAgent&&!allSel?<button className="btn s" disabled={busy} title="Источники → Установка → «Установить удалённо» с адресами выбранных; способ — по найденным портам" onClick={()=>{
+     // №233: способ по портам (5985/5986 — WinRM, 22 — SSH), площадка — первого выбранного
+     const ds=items.filter(isSel);const win=ds.filter(d=>d.ports.includes(5985)||d.ports.includes(5986)).length,ssh=ds.filter(d=>d.ports.includes(22)).length;
+     onInstallAgent({addresses:ds.map(d=>d.ip).join('\n'),kind:win>ssh?'winrm':ssh?'ssh':'winrm',site:ds[0]?.site_id??''})}}>Установить агент</button>:null}
     <MoreMenu open={more} setOpen={setMore} isAdmin={isAdmin} count={count} onIgnore={r=>void device('ignore',{reason:r})} onUnignore={()=>void device('unignore')} onInstall={()=>void device('install')}/>
    </div>:null}
    <div className="card" style={{overflow:'hidden'}}>
@@ -205,7 +209,7 @@ function MoreMenu({open,setOpen,isAdmin,count,onIgnore,onUnignore,onInstall}:{op
  return <div className="drop" ref={ref}><button type="button" className="btn s" aria-expanded={open} onClick={()=>setOpen(!open)}>Ещё ▾</button>
   {open?<div className="menu" role="menu"><button role="menuitem" onClick={()=>{const r=window.prompt('Причина «не учитывать» (видна в представлении «Не учитывать»)')?.trim();setOpen(false);if(r)onIgnore(r)}}>Не учитывать…</button>
    <button role="menuitem" onClick={()=>{setOpen(false);onUnignore()}}>Вернуть в «не в учёте»</button>
-   {isAdmin?<><div className="sep"/><button role="menuitem" onClick={()=>{setOpen(false);if(window.confirm('Установить агент на '+n(count)+' устройств(а) с коллектора учётными данными «для установки»?'))onInstall()}}>Установить агент…</button></>:null}</div>:null}</div>;
+   {isAdmin?<><div className="sep"/><button role="menuitem" onClick={()=>{setOpen(false);if(window.confirm('Установить агент на '+n(count)+' устройств(а) с коллектора учётными данными «для установки»?'))onInstall()}}>Установить агент учёткой сегмента…</button></>:null}</div>:null}</div>;
 }
 
 // «Привязать N устройств»: система → среда → компонент; «сначала взять в учёт» (новые — после наблюдения коллектора),

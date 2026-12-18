@@ -10,6 +10,7 @@ import (
 
 // Итоговые макеты 22–23 «Хосты → Поддержка»: срок поддержки ОС по встроенному справочнику производителей
 // (окончание основной/расширенной поддержки, публичные даты). ОС без известного срока — «unknown», дата не выдумывается.
+// №228: локализованное «Майкрософт Windows 10 Pro» и «Microsoft Windows …» — те же сроки, что «Windows …».
 
 type osLifecycle struct {
 	pattern string // регулярное выражение по строке ОС реестра (без учёта регистра)
@@ -17,9 +18,9 @@ type osLifecycle struct {
 }
 
 var osLifecycles = []osLifecycle{
-	{`^windows server 2008`, "2020-01-14"}, {`^windows server 2012`, "2023-10-10"}, {`^windows server 2016`, "2027-01-12"},
-	{`^windows server 2019`, "2029-01-09"}, {`^windows server 2022`, "2031-10-14"}, {`^windows server 2025`, "2034-10-10"},
-	{`^windows 7\y`, "2020-01-14"}, {`^windows 8\.1`, "2023-01-10"}, {`^windows 10\y`, "2025-10-14"},
+	{`^((microsoft|[мМ]айкрософт) )?windows server 2008`, "2020-01-14"}, {`^((microsoft|[мМ]айкрософт) )?windows server 2012`, "2023-10-10"}, {`^((microsoft|[мМ]айкрософт) )?windows server 2016`, "2027-01-12"},
+	{`^((microsoft|[мМ]айкрософт) )?windows server 2019`, "2029-01-09"}, {`^((microsoft|[мМ]айкрософт) )?windows server 2022`, "2031-10-14"}, {`^((microsoft|[мМ]айкрософт) )?windows server 2025`, "2034-10-10"},
+	{`^((microsoft|[мМ]айкрософт) )?windows 7\y`, "2020-01-14"}, {`^((microsoft|[мМ]айкрософт) )?windows 8\.1`, "2023-01-10"}, {`^((microsoft|[мМ]айкрософт) )?windows 10\y`, "2025-10-14"},
 	{`^ubuntu 16\.04`, "2021-04-30"}, {`^ubuntu 18\.04`, "2023-05-31"}, {`^ubuntu 20\.04`, "2025-05-31"}, {`^ubuntu 22\.04`, "2027-06-01"}, {`^ubuntu 24\.04`, "2029-05-31"},
 	{`^debian( gnu/linux)? 9\y`, "2022-06-30"}, {`^debian( gnu/linux)? 10\y`, "2024-06-30"}, {`^debian( gnu/linux)? 11\y`, "2026-08-31"}, {`^debian( gnu/linux)? 12\y`, "2028-06-30"},
 	{`^centos( linux)? 6\y`, "2020-11-30"}, {`^centos( linux)? 7\y`, "2024-06-30"}, {`^centos( linux)? 8\y`, "2021-12-31"},

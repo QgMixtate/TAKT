@@ -22,7 +22,7 @@ const schedName=(m:number|null)=>!m?'вручную':m%1440===0?(m===1440?'ра�
 
 // C58.07 (итоговый макет 14, решение пользователя 09.12): «Обнаружение» — только экран обнаруженных устройств;
 // сегменты — в «Площадках», «Цели сбора» и «Учётные данные» — вкладками в «Источниках» (ниже экспортируются туда).
-export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void}){
+export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites,onInstallAgent}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
  // C58.08 (макет 32): вкладки «Устройства · Сертификаты» под заголовком «Обнаружение N»
  const [tab,setTab]=useState<'devices'|'certs'>('devices'),[total,setTotal]=useState<number|null>(null);
  useEffect(()=>{c58.devices({limit:1}).then(p=>setTotal(p.total)).catch(()=>{})},[tab]);
@@ -30,7 +30,7 @@ export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenS
   <h1>Обнаружение <span className="muted" style={{fontSize:13,fontFamily:'Inter',fontWeight:400}}>{total==null?'':total.toLocaleString('ru-RU')}</span></h1>
   <div className="tabs" role="tablist" aria-label="Разделы обнаружения" style={{borderBottom:'1px solid var(--line)'}}>{([['devices','Устройства'],['certs','Сертификаты']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
  </div>;
- return tab==='devices'?<DevicesTab head={head} csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset} onOpenSites={onOpenSites}/>
+ return tab==='devices'?<DevicesTab head={head} csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset} onOpenSites={onOpenSites} onInstallAgent={onInstallAgent}/>
   :<CertificatesTab head={head} csrf={csrf} canWrite={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset}/>;
 }
 

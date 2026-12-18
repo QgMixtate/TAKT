@@ -35,3 +35,15 @@ export const classRuleOptions:[string,string][]=[['server','сервер (люб
 
 // №199: имя коллектора с видом один раз — «коллектор b5991763», а не «коллектор коллектор b5991763» (\b в JS не видит кириллицу)
 export const collectorLabel=(name:string)=>{const n=name.trim();return /^(коллектор|collector)(\s|$)/i.test(n)?n:'коллектор '+n};
+
+// №226: всплывающее меню «⋯» не выходит за край панели/окна — после открытия сдвигаем его к той стороне кнопки, где помещается.
+export function fitPopover(d:HTMLDetailsElement){
+ const p=d.querySelector(':scope>.popover') as HTMLElement|null;if(!p||!d.open)return;
+ p.style.left='';p.style.right='';
+ const box=(d.closest('.side-r,.modal')??document.documentElement).getBoundingClientRect(),r=p.getBoundingClientRect(),b=d.getBoundingClientRect();
+ const lo=Math.max(box.left,0)+4,hi=Math.min(box.right,window.innerWidth)-4;
+ if(r.left<lo){p.style.right='auto';p.style.left=Math.max(0,lo-b.left)+'px';}
+ else if(r.right>hi){p.style.left='auto';p.style.right=Math.max(0,b.right-hi)+'px';}
+ const r2=p.getBoundingClientRect();if(r2.left<lo){p.style.right='auto';p.style.left=(lo-b.left)+'px'}
+}
+if(typeof document!=='undefined')document.addEventListener('toggle',e=>{const t=e.target;if(t instanceof HTMLDetailsElement&&t.classList.contains('more-menu'))fitPopover(t)},true);

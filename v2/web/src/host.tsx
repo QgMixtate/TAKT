@@ -76,7 +76,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
  const g=d?.digest;
  // №184: hardware с сервера уже несёт «N CPU · N ГБ» из записей оборудования; когда есть сводка (логические CPU, память) — берём из hardware только модель
  const hwModel=(h:string|null|undefined)=>!h?'':g?.cpus||g?.memory_mb?h.split(' · ').filter(p=>!/^\d+ (CPU|ГБ)$/.test(p)).join(' · '):h;
- const isStale=!!(stale||a.freshness==='stale'||ago!==null&&ago>=1);
+ const isStale=!!(stale||a.freshness==='stale'||ago!==null&&ago>=1); // №227: свежесть считает сервер по последнему сбору любого источника
  const resources=[d?.placement.vm?'ВМ '+(platformName[d.placement.vm.platform]??d.placement.vm.platform):d&&d.placement.vms_total>0?'гипервизор · '+d.placement.vms_total+' ВМ':hwModel(d?.hardware),g?.cpus?(d?.placement.vm?g.cpus+' vCPU':g.cpus+' CPU'):'',g?.memory_mb?Math.round(g.memory_mb/1024)+' ГБ':''].filter(Boolean).join(' · ');
  const sep=<span className="muted"> › </span>;
  const redWhy=why.filter(w=>w.color==='red');
@@ -97,7 +97,7 @@ export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsse
   <header className="card-header">
    <small className="kicker">Хост{hv?<> · {hv.service_uid?<button className="link plain" onClick={()=>onOpenSystem(hv.service_uid!)}>{hv.system_name??hv.instance_name}</button>:hv.instance_name}{hv.cluster?<> / кластер {hv.cluster}</>:null}</>:vm&&primary?<> · <button className="link plain" onClick={()=>onOpenSystem(primary.service_uid)}>{primary.system_name}</button> / {primary.environment_name.toLowerCase()} / <button className="link plain" onClick={()=>onOpenComponent(primary.binding.component_id,primary.service_uid)}>{primary.component_name}</button></>:null}</small>
    <div className="card-title"><h1 id="card-title">{name}</h1>
-    {isStale?<span className="state-pill st-red">данные устарели{ago!==null?' '+ago+' дн':''}</span>:lastInv&&a.freshness==='unknown'?<span className="state-pill" title="Источник (автономный аудит, разовый сбор) не подтверждает актуальность данных">актуальность не подтверждена</span>:lastInv?<span className="state-pill st-green">данные актуальны</span>:<span className="state-pill">нет инвентаризации</span>}
+    {isStale?<span className="state-pill st-red">данные устарели{ago!==null&&ago>=1?' '+ago+' дн':''}</span>:lastInv&&a.freshness==='unknown'?<span className="state-pill" title="Источник (автономный аудит, разовый сбор) не подтверждает актуальность данных">актуальность не подтверждена</span>:lastInv?<span className="state-pill st-green">данные актуальны</span>:<span className="state-pill">нет инвентаризации</span>}
     {vm?<span className="plat-tag">ВМ {platformName[vm.platform]??vm.platform} · на {vm.hypervisor}</span>:null}
     {isHv?<span className="plat-tag">гипервизор {platformName[hv?.platform??'']??''} · {fmt(d!.placement.vms_total)} ВМ</span>:null}
     {topAlarm?<span className={'state-pill '+(topAlarm.severity==='crit'?'st-red':'st-yellow')}>{alarmShort[topAlarm.metric]??topAlarm.metric}{topAlarm.metric.endsWith('_pct')?' '+Math.round(topAlarm.last_value)+'\u00a0%':''} · {(()=>{const m=Math.max(1,Math.round((Date.now()-Date.parse(topAlarm.opened_at))/60000));return m<120?m+' мин':m<2880?Math.round(m/60)+' ч':Math.round(m/1440)+' дн'})()}</span>:null}

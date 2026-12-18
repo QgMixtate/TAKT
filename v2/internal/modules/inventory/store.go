@@ -424,6 +424,13 @@ func enrich12Many(ctx context.Context, tx pgx.Tx, tenant string, list []*contrac
 			return e
 		}
 	}
+	// №227: последний сбор 1.2 (SSH/WinRM, run12) учитывается и при старом сборе 1.0 — иначе хост со свежим
+	// SSH-сбором и давним агентом показывал «данные устарели 0 дн».
+	for _, a := range list {
+		if a.LastInventory != nil {
+			last = append(last, a.UID)
+		}
+	}
 	if len(last) > 0 {
 		rows, e := tx.Query(ctx, `SELECT DISTINCT ON (r.asset_uid) r.asset_uid::text,s.collected_at,o.clock_quality,bool_or(r.clock_uncertain) OVER (PARTITION BY r.asset_uid) FROM inventory.record_section_state12 r JOIN inventory.observations o ON o.tenant_id=r.tenant_id AND o.observation_id=r.last_attempt_id JOIN inventory.observation_sections s ON s.tenant_id=r.tenant_id AND s.observation_id=r.last_attempt_id AND s.section_name=r.section_name WHERE r.tenant_id=$1 AND r.asset_uid=ANY($2::uuid[]) AND r.last_status='partial' ORDER BY r.asset_uid,s.collected_at DESC`, tenant, last)
 		if e != nil {
@@ -438,11 +445,11 @@ func enrich12Many(ctx context.Context, tx pgx.Tx, tenant string, list []*contrac
 				rows.Close()
 				return e
 			}
-			if at != nil {
+			if prev := by[uid].LastInventory; at != nil && (prev == nil || at.After(*prev)) {
 				utc := at.UTC()
 				by[uid].LastInventory = &utc
 				trusted[uid] = clock != nil && *clock == "trusted"
-				uncertain[uid] = uncertain[uid] || anyUncertain
+				uncertain[uid] = anyUncertain || prev == nil && uncertain[uid]
 			}
 		}
 		rows.Close()

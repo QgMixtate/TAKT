@@ -50,11 +50,11 @@ const Bars=({s}:{s:Seg[]})=><span style={{display:'inline-flex',gap:6}} aria-hid
 
 const fileRows:[string,(f:InstallerList['files'][number])=>boolean][]=[['Агент Windows',f=>f.component==='agent'&&f.os==='windows'],['Агент Linux',f=>f.component==='agent'&&f.os==='linux'],['Коллектор',f=>f.component==='collector'],['Автономный аудит',f=>f.component==='portable']];
 
-export function InstallPage({tabs,csrf,sources,seed,onExpired}:{tabs:React.ReactNode;csrf:string;sources:Source[];seed?:{site:string;n:number}|null;onExpired:()=>void}){
+export function InstallPage({tabs,csrf,sources,seed,onSeedUsed,onExpired}:{tabs:React.ReactNode;csrf:string;sources:Source[];seed?:{site:string;n:number;addresses?:string;kind?:'ssh'|'winrm'}|null;onSeedUsed?:()=>void;onExpired:()=>void}){
  const [items,setItems]=useState<RemoteInstall[]|null>(null),[codes,setCodes]=useState<RegistrationCode[]>([]),[files,setFiles]=useState<InstallerList|null>(null),[sites,setSites]=useState<PortableScope[]>([]);
  const [error,setError]=useState<unknown>(null),[tick,setTick]=useState(0),[panel,setPanel]=useState<{addresses:string;component?:RemoteInstall['component'];kind?:RemoteInstall['kind'];site?:string}|null>(null),[open,setOpen]=useState(''),[drawer,setDrawer]=useState<''|'files'|'codes'>(''),[note,setNote]=useState('');
  const fail=(e:unknown)=>{setError(e);if(e instanceof ApiError&&e.status===401)onExpired()};
- useEffect(()=>{if(seed)setPanel({addresses:'',component:'collector',site:seed.site})},[seed?.n]);
+ useEffect(()=>{if(seed){setPanel({addresses:seed.addresses??'',component:seed.addresses?'agent':'collector',kind:seed.kind,site:seed.site});onSeedUsed?.()}},[seed?.n]); // №233: из «Обнаружения» — агент на выбранные адреса; семя одноразовое
  useEffect(()=>{api.remoteInstalls().then(p=>{setItems(p.items);setError(null)}).catch(fail)},[tick]);
  useEffect(()=>{api.registrationCodes().then(p=>setCodes(p.items)).catch(fail);api.installers().then(setFiles).catch(()=>undefined);api.portableScopes().then(p=>setSites([...new Map(p.items.map(s=>[s.site_id,s])).values()])).catch(()=>undefined)},[tick===0,drawer]);
  const list=useMemo(()=>batches(items??[]),[items]);
@@ -90,7 +90,7 @@ export function InstallPage({tabs,csrf,sources,seed,onExpired}:{tabs:React.React
     </tbody></table>
    </div></>}
   </div></div>
-  {panel?<RemoteSide key={panel.addresses+panel.site} init={panel} csrf={csrf} sources={sources} sites={sites} items={items??[]} onClose={()=>setPanel(null)} onError={fail} onStarted={(id,count)=>{setPanel(null);setNote('Установка запущена: '+n(count)+' '+plural(count,'адрес','адреса','адресов')+'. Пароль в центре не сохранён.');setOpen(id);setTick(x=>x+1)}}/>:null}
+  {panel?<RemoteSide key={panel.addresses+panel.site+(panel.kind??'')} init={panel} csrf={csrf} sources={sources} sites={sites} items={items??[]} onClose={()=>setPanel(null)} onError={fail} onStarted={(id,count)=>{setPanel(null);setNote('Установка запущена: '+n(count)+' '+plural(count,'адрес','адреса','адресов')+'. Пароль в центре не сохранён.');setOpen(id);setTick(x=>x+1)}}/>:null}
   {drawer==='files'?<Drawer eyebrow="Установка" title="Файлы установки" onClose={()=>setDrawer('')}><DownloadsPanel onExpired={onExpired}/></Drawer>:null}
   {drawer==='codes'?<Drawer eyebrow="Установка" title="Коды регистрации" onClose={()=>setDrawer('')}><InstallPanel embedded csrf={csrf} sources={sources} onExpired={onExpired}/></Drawer>:null}
  </div>;
