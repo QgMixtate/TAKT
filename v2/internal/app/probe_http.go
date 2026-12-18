@@ -85,8 +85,12 @@ func (r *Registry) ProbeTargets(ctx context.Context, fp string) (contracts.Probe
 	if e != nil {
 		return out, e
 	}
+	scope, e := r.Machine.Sources.ProbeScope(ctx, tx, actor.Tenant, actor.Source)
+	if e != nil {
+		return out, e
+	}
 	for _, t := range list {
-		if a, err := netip.ParseAddr(t.Address); err == nil && !a.IsLoopback() && !a.IsUnspecified() {
+		if a, err := netip.ParseAddr(t.Address); err == nil && !a.IsLoopback() && !a.IsUnspecified() && sources.InProbeScope(scope, a) {
 			out.Items = append(out.Items, contracts.ProbeTarget{AssetUID: t.AssetUID, Address: a.String()})
 		}
 	}
@@ -121,9 +125,18 @@ func (r *Registry) SubmitProbes(ctx context.Context, fp string, raw []byte, now 
 		if e != nil {
 			return out, e
 		}
-		for _, t := range list {
-			allowed[t.AssetUID] = true
+		scope, e := r.Machine.Sources.ProbeScope(ctx, tx, actor.Tenant, actor.Source)
+		if e != nil {
+			return out, e
 		}
+		for _, t := range list {
+			if a, err := netip.ParseAddr(t.Address); err == nil && sources.InProbeScope(scope, a) {
+				allowed[t.AssetUID] = true
+			}
+		}
+	}
+	if _, e = r.Monitoring.CloseStaleUnreachable(ctx, tx, actor.Tenant, now.Add(-15*time.Minute)); e != nil {
+		return out, e
 	}
 	samples := []tsdb.Sample{}
 	for _, res := range b.Results {

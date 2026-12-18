@@ -184,7 +184,7 @@ export function ComponentsScreen({onOpen,onOpenSystem,onExpired}:{onOpen:(id:str
    {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
    <div className="table-panel dense">{page&&page.items.length===0?<div className="empty"><h3>Компонентов нет</h3><p>{filter||q||fs.active()?'Нет компонентов по фильтру.':'Компоненты заводятся в карточке системы (вкладка «Состав») или импортом.'}</p></div>:
     <div className="table-scroll"><table className="systems-table"><thead><tr><th>Компонент</th><th>Система / среда</th><th>Роль</th><th>Критичность</th><th className="num">Хостов</th><th>Эталон</th><th className="num">Отклонений</th><th>Данные актуальны</th><th>Проблемы</th></tr></thead><tbody>{rows}</tbody></table></div>}</div>
-   <div className="systems-footer">Показаны {fmt(page?.items.length??0)} из {fmt(page?.total??0)}{page?.next_offset!=null?<> · <button className="link" onClick={()=>setOffset(page.next_offset!)}>следующие 100</button></>:null}{offset>0?<> · <button className="link" onClick={()=>setOffset(Math.max(0,offset-100))}>предыдущие</button></>:null} · клик по компоненту — карточка компонента, по системе — карточка системы</div>
+   <div className="systems-footer">Показаны {fmt(cr.shown.length)} из {fmt(page?.total??0)}{page&&cr.shown.length<page.items.length?' · по фильтру':''}{page?.next_offset!=null?<> · <button className="link" onClick={()=>setOffset(page.next_offset!)}>следующие 100</button></>:null}{offset>0?<> · <button className="link" onClick={()=>setOffset(Math.max(0,offset-100))}>предыдущие</button></>:null} · клик по компоненту — карточка компонента, по системе — карточка системы</div>
   </div>
  </div>;
 }

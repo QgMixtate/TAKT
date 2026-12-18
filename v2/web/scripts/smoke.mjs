@@ -265,6 +265,19 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
   await expect(page.getByRole('heading',{name:'Смена разового пароля'})).toBeVisible();await page.getByLabel('Новый пароль (не короче 16 символов)').fill('пароль сотрудника стенда 2026');await page.getByLabel('Повторите пароль').fill('пароль сотрудника стенда 2026');
   await page.getByRole('button',{name:'Сохранить и войти'}).click();await expect(page.getByRole('button',{name:'Выйти',exact:true})).toBeVisible();await expect(page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Оргструктура/})).toHaveCount(0);
   checks.push('№159: admin grants a local login with a one-time password shown once; the employee signs in with it, must set an own password and gets the viewer role')}
+ // №218: панель фильтров (шаблон 19) переносится без наложений на 1280/1600/1920; №220: раздел и карточка — в адресе, F5 возвращает туда же
+ {const sections=['Компоненты','Хосты','Тревоги','Обнаружение','Источники'];const nav=page.getByRole('navigation',{name:'Разделы'});const bad=[];
+  for(const [w,z] of [[1280,1],[1600,1],[1920,1],[1280,1.25],[1600,0.9]]){await page.setViewportSize({width:w,height:900});await page.evaluate(z=>{document.body.style.zoom=String(z)},z);
+   for(const name of sections){await nav.getByRole('button',{name:new RegExp('^'+name)}).first().click();await page.waitForTimeout(400);
+    const hits=await page.evaluate(()=>{const out=[];for(const bar of document.querySelectorAll('.fbar .toolbar,.mk .toolbar')){const r=[...bar.children].filter(e=>e instanceof HTMLElement&&e.offsetParent).map(e=>[e,e.getBoundingClientRect()]);
+     for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++){const a=r[i][1],b=r[j][1];if(a.width&&b.width&&a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1)out.push((r[i][0].textContent||r[i][0].className).slice(0,30)+' × '+(r[j][0].textContent||r[j][0].className).slice(0,30))}
+     for(const [e,a] of r){const p=bar.getBoundingClientRect();if(a.right>p.right+1)out.push('выходит за край: '+(e.textContent||e.className).slice(0,30))}}return out});
+    for(const h of hits)bad.push(w+'@'+z+' '+name+': '+h)}}
+  await page.evaluate(()=>{document.body.style.zoom=''});await page.setViewportSize({width:1440,height:900});if(bad.length)throw new Error('filter bar overlap: '+bad.join('; '));checks.push('filter bars wrap without overlap at 1280/1600/1920 and zoom 90–125%');
+  await nav.getByRole('button',{name:/^Компоненты/}).first().click();await expect(page).toHaveURL(/#\/components$/);await page.reload();
+  await expect(nav.getByRole('button',{name:/^Компоненты/}).first()).toHaveAttribute('aria-current','page');
+  await nav.getByRole('button',{name:/^Тревоги/}).first().click();await expect(page).toHaveURL(/#\/alarms$/);await page.goBack();await expect(nav.getByRole('button',{name:/^Компоненты/}).first()).toHaveAttribute('aria-current','page');
+  checks.push('section survives F5 and Back via URL hash')}
  await page.getByRole('button',{name:'Выйти',exact:true}).click();await expect(page.getByRole('heading',{name:'Вход',exact:true})).toBeVisible();checks.push('real logout revokes browser session');
  await page.route('**/contracts/c09.openapi.json',route=>route.fulfill({status:404,body:'not found'}));await page.reload();await expect(page.getByRole('alert')).toContainText('несовместимы');checks.push('new UI rejects old API deployment without C09 extension');await page.unroute('**/contracts/c09.openapi.json');
  await page.route('**/version.json',route=>route.fulfill({json:{wire:{major:99,minor:0},openapi_sha256:'invalid'}}));await page.reload();await expect(page.getByRole('alert')).toContainText('несовместимы');await expect(page.getByRole('button',{name:'Войти',exact:true})).toHaveCount(0);checks.push('version mismatch blocks login before API usage');

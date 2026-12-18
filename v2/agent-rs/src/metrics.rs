@@ -2,11 +2,14 @@
 //! памяти, последние значения дисков, скорость сети по счётчикам за окно). Пакет подписывается ключом агента с
 //! префиксом SURVEYSCAN-METRICS-V1 и уходит тем же путём, что heartbeat (collector площадки). При недоступности
 //! копится не больше 24 окон (2 ч) в памяти; отказ по содержимому (4xx) — окна отбрасываются; центр без
-//! VictoriaMetrics («not_configured») — час не слать. Выключение — SURVEYSCAN_AGENT_METRICS=0.
+//! VictoriaMetrics («not_configured») — 5 мин не слать (№214: было 1 ч — после включения metrics_url агенты молчали до часа). Выключение — SURVEYSCAN_AGENT_METRICS=0.
 
 use crate::{canonical, client::Client, sign, state};
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+
+/// №214: пауза после ответа «хранилище не настроено» — центр могут включить в любой момент; запрос раз в 5 мин дёшев.
+pub const NOT_CONFIGURED_PAUSE: i64 = 300;
 
 pub const METRICS_DOMAIN: &[u8] = b"SURVEYSCAN-METRICS-V1\n";
 
@@ -200,7 +203,7 @@ impl Metrics {
                     Sent::NoAsset => "metrics_no_asset",
                     Sent::Rejected => "metrics_rejected",
                     Sent::NotConfigured => {
-                        self.quiet_until = now + 3600;
+                        self.quiet_until = now + NOT_CONFIGURED_PAUSE;
                         "metrics_not_configured"
                     }
                 }
@@ -469,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn queue_keeps_24_and_quiet_hour() {
+    fn queue_keeps_24_and_quiet_pause() {
         let mut m = Metrics::with(Box::new(|| Sample { cpu: Some(1.0), ..Default::default() }), 60, 0);
         let mut calls = 0;
         let mut fail = |_: &[Value]| -> Result<Sent, String> { Err("down".into()) };
@@ -487,11 +490,18 @@ mod tests {
             code = m.tick(t, &mut nc).or(code);
         }
         assert_eq!(code, Some("metrics_not_configured"));
-        let mut never = |_: &[Value]| -> Result<Sent, String> { panic!("quiet hour") };
-        for t in (60 * 31 + 10..60 * 60).step_by(10) {
+        let mut never = |_: &[Value]| -> Result<Sent, String> { panic!("quiet pause") };
+        for t in (60 * 31 + 10..60 * 31 + NOT_CONFIGURED_PAUSE).step_by(10) {
             m.tick(t, &mut never);
         }
         assert_eq!(calls, 1);
+        // №214: после паузы 5 мин агент снова пробует — центр мог получить metrics_url
+        let mut stored = 0;
+        let mut ok = |_: &[Value]| -> Result<Sent, String> { stored += 1; Ok(Sent::Stored) };
+        for t in (60 * 31 + NOT_CONFIGURED_PAUSE..=60 * 31 + NOT_CONFIGURED_PAUSE + 120).step_by(10) {
+            m.tick(t, &mut ok);
+        }
+        assert!(stored >= 1);
     }
 
     #[test]

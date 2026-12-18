@@ -82,7 +82,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{
      <td>{a.incident?<span className="a">{a.incident.number}</span>:'—'}</td>
      <td className={a.state==='open'&&!a.acknowledged_at&&!a.suppressed_by?'problem-text':'muted'}>{alarmState(a)}</td></tr>)}
     </tbody></table>}</div>
-   {page&&page.total>page.items.length?<p className="muted">Показаны {page.items.length} из {page.total}.</p>:null}
+   {page&&(page.total>page.items.length||items.length<page.items.length)?<p className="muted">Показаны {items.length} из {page.total}{items.length<page.items.length?" · по поиску":""}.</p>:null}
   </div></div>
   {open?<AlarmSide key={open} id={open} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onOpenTickets={onOpenTickets} onClose={()=>setOpen(null)} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:null}
  </div>;
@@ -121,7 +121,7 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
   warn_value:state?null:num(form.warn),warn_minutes:state?0:Number(form.warn_min)||0,crit_value:state?1:num(form.crit),crit_minutes:Number(form.crit_min)||0}),'Порог сохранён.',()=>setFormOpen(false));
  const edit=(t:Threshold)=>{setForm({metric:t.metric,scope:t.scope_kind,scope_id:t.scope_id??'',warn:t.warn_value==null?'':String(t.warn_value),warn_min:String(t.warn_minutes),crit:t.crit_value==null?'':String(t.crit_value),crit_min:String(t.crit_minutes)});setFormOpen(true)};
  const critWord:Record<string,string>={any:'все хосты с адресом',low:'системы: критичность низкая и выше',medium:'системы: критичность средняя и выше',high:'системы: критичность высокая и выше',critical:'системы: критичность критичная'};
- const sources:[string,string,string,string][]=[['Агенты','ЦП, память, диски, сеть, службы эталона','все хосты с агентом Linux','5 мин'],...(s?.probe_enabled?[['Доступность ping/TCP','ping + TCP 22/80/443/445/3389',critWord[s.probe_min_criticality],'1 мин'] as [string,string,string,string]]:[])];
+ const sources:[string,string,string,string][]=[['Агенты','ЦП, память, диски, сеть, службы эталона','все хосты с агентом Linux','5 мин'],...(s?[['Доступность ping/TCP','ping + TCP 22/80/443/445/3389',s.probe_enabled?critWord[s.probe_min_criticality]:'выключено','1 мин'] as [string,string,string,string]]:[])];
  const tfs=useFilter('monitoring.thresholds');
  const scopeName=(t:Threshold)=>t.scope_kind==='default'?'по умолчанию':(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»';
  const tviews:FView<Threshold>[]=[['all','Все пороги',null],['default','По умолчанию',t=>t.scope_kind==='default'],['override','Переопределения',t=>t.scope_kind!=='default'],['changed','Изменённые',t=>!t.built_in]];
@@ -130,11 +130,11 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
  const alarmHooks=(hooks?.items??[]).filter(h=>h.active&&h.event_types.some(t=>String(t).startsWith('alarm')));
  return <div className="mk mon-admin">
   <div className="ttl"><h1>Мониторинг</h1></div>
-  <div className="kpis"><span className="kpi on"><b>{sources.length}</b>{sources.length===1?'источник':'источника'}</span><span className="kpi"><b>{(data?.items??[]).length}</b>порогов</span>{data?.metrics_configured?<span className="kpi"><b>VictoriaMetrics</b>· хранение рядом с центром</span>:data?<span className="kpi w"><b>Хранилище</b>не настроено — metrics_url, OPERATIONS §19</span>:null}</div>
+  <div className="kpis"><span className="kpi on"><b>{sources.filter(x=>x[2]!=='выключено').length}</b>{sources.filter(x=>x[2]!=='выключено').length===1?'источник':'источника'}</span><span className="kpi"><b>{(data?.items??[]).length}</b>порогов</span>{data?.metrics_configured?<span className="kpi"><b>VictoriaMetrics</b>· хранение рядом с центром</span>:data?<span className="kpi w"><b>Хранилище</b>не настроено — metrics_url, OPERATIONS §19</span>:null}</div>
   <div className="body"><div className="content">
    <Err e={lerr}/><Err e={error}/>{saved?<p className="ok-t" role="status">{saved}</p>:null}
    <section className="card"><h3>Источники метрик<span className="sp"/><small className="muted">кого мониторить — фильтром источника</small></h3>
-    <table className="src-table"><thead><tr><th>Источник</th><th>Фильтр — кого мониторить</th><th>Частота</th></tr></thead><tbody>{sources.map(([t,d,f,fr])=><tr key={t}><td className="wrap"><div>{t}</div><small className="muted">{d}</small></td><td><span className="chip">{f}</span></td><td>{fr}</td></tr>)}</tbody></table></section>
+    <table className="src-table"><thead><tr><th>Источник</th><th>Фильтр — кого мониторить</th><th>Частота</th></tr></thead><tbody>{sources.map(([t,d,f,fr])=><tr key={t}><td className="wrap"><div>{t}</div><small className="muted">{d}</small></td><td>{t.startsWith('Доступность')?<button type="button" className="chip" title="Изменить, кого проверять" aria-label={'Кого проверять: '+f} onClick={()=>{setRuleEdit(true);window.setTimeout(()=>document.querySelector<HTMLSelectElement>('select[aria-label="Кого проверять"]')?.focus(),0)}}>{f} ▾</button>:<span className="chip">{f}</span>}</td><td>{fr}</td></tr>)}</tbody></table></section>
    <section className="card"><h3>Пороги<span className="sp"/><small className="muted">по умолчанию + переопределения на компонент или метку</small><button className="btn s" onClick={()=>{setForm({metric:'cpu_pct',scope:'component',scope_id:'',warn:'',warn_min:'0',crit:'',crit_min:'0'});setFormOpen(true)}}>+ Порог</button></h3>
     <div style={{padding:'10px 12px 0'}}><FilterBar fs={tfs} views={tr.views} fields={tr.fields} placeholder="Метрика, компонент или метка" aria="Поиск порогов" total={tr.shown.length}/></div>
     <table className="panel-table"><thead><tr><th>Метрика</th><th>Внимание (жёлтый)</th><th>Авария (красный)</th><th>Область действия</th><th/></tr></thead><tbody>
@@ -167,11 +167,11 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
      <div><span className="muted">Закрыть тревогу</span><span>— инцидент получает комментарий, не закрывается сам</span></div>
      <div><span className="muted">Доступность</span><span>{s.probe_enabled?'ping/TCP раз в минуту — '+critWord[s.probe_min_criticality]:'не проверяется'}</span></div>
     </div>:<form className="pad13 rule-form" onSubmit={e=>{e.preventDefault();act(api.saveMonitoringSettings(csrf,s),'Правило сохранено.',()=>setRuleEdit(false))}}>
-     <label className="cb"><input type="checkbox" checked={s.incident_enabled} onChange={e=>setSettings({...s,incident_enabled:e.target.checked})}/> Создавать инцидент по аварии</label>
+     <label className="chk-line"><input type="checkbox" checked={s.incident_enabled} onChange={e=>setSettings({...s,incident_enabled:e.target.checked})}/> Создавать инцидент по аварии</label>
      <label>Критичность системы не ниже<select className="inp" value={s.incident_min_criticality} onChange={e=>setSettings({...s,incident_min_criticality:e.target.value as MonitoringSettings['incident_min_criticality']})}><option value="medium">средняя</option><option value="high">высокая</option><option value="critical">критичная</option></select></label>
      <label>Авария держится, мин<input className="inp" type="number" min={0} max={1440} value={s.incident_hold_minutes} onChange={e=>setSettings({...s,incident_hold_minutes:Number(e.target.value)})}/></label>
      <label>Влияние / срочность<span style={{display:'flex',gap:8}}><select className="inp" aria-label="Влияние" value={s.incident_impact} onChange={e=>setSettings({...s,incident_impact:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select><select className="inp" aria-label="Срочность" value={s.incident_urgency} onChange={e=>setSettings({...s,incident_urgency:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select></span></label>
-     <label className="cb"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Доступность ping/TCP раз в минуту с коллектора площадки</label>
+     <label className="chk-line"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Доступность ping/TCP раз в минуту с коллектора площадки</label>
      <label>Кого проверять<select className="inp" aria-label="Кого проверять" value={s.probe_min_criticality} onChange={e=>setSettings({...s,probe_min_criticality:e.target.value as MonitoringSettings['probe_min_criticality']})}><option value="any">все хосты с адресом</option><option value="low">системы: критичность низкая и выше</option><option value="medium">системы: средняя и выше</option><option value="high">системы: высокая и выше</option><option value="critical">системы: критичная</option></select></label>
      <span style={{display:'flex',gap:8}}><button className="btn p" disabled={busy}>Сохранить правило</button><button type="button" className="btn" onClick={()=>{setSettings(null);setRuleEdit(false)}}>Отмена</button></span>
     </form>}</section>:null}

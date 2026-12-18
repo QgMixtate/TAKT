@@ -59,6 +59,11 @@ func TestC55ProbesAvailability(t *testing.T) {
 	exec("INSERT INTO sources.machine_identities(fingerprint,tenant_id,source_id,generation_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')", fp, tenant, collectorSource, collectorGen)
 	exec("INSERT INTO sources.ingest_bindings(tenant_id,source_id,generation_id,key_id,namespace,scope_id,public_key) VALUES($1,$2,$3,$4,'host',$5,$6)", tenant, collectorSource, collectorGen, keyID, scopeID, []byte(pub))
 	targets, e := f.registry.ProbeTargets(ctx, fp)
+	if e != nil || len(targets.Items) != 0 { // №225: хост вне сегментов и целей collector не проверяется
+		t.Fatalf("out of scope targets %+v %v", targets, e)
+	}
+	exec("INSERT INTO sources.discovery_networks(tenant_id,network_id,site_id,collector_id,name,cidr,probes) VALUES($1,$2,$3,$4,'eth0','192.0.2.0/24',ARRAY['tcp'])", tenant, identifier.New(), siteID, collectorSource)
+	targets, e = f.registry.ProbeTargets(ctx, fp)
 	if e != nil || len(targets.Items) != 1 || targets.Items[0].AssetUID != asset || targets.Items[0].Address != "192.0.2.1" || targets.IntervalSeconds != 60 {
 		t.Fatalf("targets %+v %v", targets, e)
 	}
@@ -101,6 +106,12 @@ func TestC55ProbesAvailability(t *testing.T) {
 	}
 	if _, e = f.registry.SubmitProbes(ctx, fp, sign(batch(now.Add(-time.Minute), true), contracts.ProbesSignaturePrefix), now); e != nil || open() != 0 {
 		t.Fatal("reply must close the alarm", e, open())
+	}
+	// №224/№225: тревога, по которой проверки больше не приходят (хост ушёл из сегментов), закрывается сама.
+	exec("UPDATE monitoring.alarms SET state='open',closed_at=NULL WHERE tenant_id=$1 AND metric='unreachable'", tenant)
+	exec("UPDATE monitoring.breaches SET last_at=now()-interval '1 hour' WHERE tenant_id=$1 AND metric='unreachable'", tenant)
+	if _, e = f.registry.SubmitProbes(ctx, fp, sign(batch(now, false), contracts.ProbesSignaturePrefix), now); e != nil || open() != 0 {
+		t.Fatal("stale alarm must close", e, open())
 	}
 	if _, e = f.registry.SubmitProbes(ctx, fp, sign(batch(now, false), contracts.PlatformSignaturePrefix), now); !errors.Is(e, domain.Invalid) {
 		t.Fatal("foreign signature domain", e)

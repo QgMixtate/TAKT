@@ -298,3 +298,38 @@ func (Store) ClosedWithIncident(ctx context.Context, tx pgx.Tx, tenant string, s
 	}
 	return out, rows.Err()
 }
+
+// CloseStaleUnreachable — ISSUES №224/№225: тревога «нет ответа», по которой больше никто не присылает проверок (хост
+// вне сегментов collector, адрес исправлен или проверки выключены), закрывается, а не висит открытой вечно.
+func (Store) CloseStaleUnreachable(ctx context.Context, tx pgx.Tx, tenant string, before time.Time) (int, error) {
+	rows, e := tx.Query(ctx, `UPDATE monitoring.alarms a SET state='closed',closed_at=now(),revision=a.revision+1
+FROM monitoring.breaches b WHERE a.tenant_id=$1 AND a.metric='unreachable' AND a.state='open'
+AND b.tenant_id=a.tenant_id AND b.asset_uid=a.asset_uid AND b.metric=a.metric AND b.label=a.label AND b.last_at < $2
+RETURNING a.alarm_id::text,a.asset_uid::text`, tenant, before)
+	if e != nil {
+		return 0, e
+	}
+	type closed struct{ id, asset string }
+	list := []closed{}
+	for rows.Next() {
+		var c closed
+		if e = rows.Scan(&c.id, &c.asset); e != nil {
+			rows.Close()
+			return 0, e
+		}
+		list = append(list, c)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return 0, e
+	}
+	for _, c := range list {
+		if _, e = tx.Exec(ctx, `DELETE FROM monitoring.breaches WHERE tenant_id=$1 AND asset_uid=$2 AND metric='unreachable'`, tenant, c.asset); e != nil {
+			return 0, e
+		}
+		if e = event(ctx, tx, tenant, c.id, "closed", "monitoring", "доступность хоста больше не проверяется"); e != nil {
+			return 0, e
+		}
+	}
+	return len(list), nil
+}
