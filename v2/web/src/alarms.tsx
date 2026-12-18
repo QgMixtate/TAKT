@@ -1,7 +1,7 @@
 import {useState} from 'react';
-import {api,c58,ApiError,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type MonitoringWindow,type RSMComponentRow,type Threshold,type WindowObject} from './api';
+import {api,c58,ApiError,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type MonitoringOverview,type MonitoringTargetKind,type MonitoringWindow,type RSMComponentRow,type Threshold,type WindowObject} from './api';
 import {Err,PageTabs,Panel,useLoad,when} from './ui';
-import {Acts,Drop,plural} from './mk';
+import {Acts,Drop,Th,n,plural,since} from './mk';
 import {FilterBar,useFilter,useRows,type FDef,type FView} from './filters';
 
 // C55.02 (макеты 18–19): «Работа → Тревоги» — список, карточка тревоги справа, подтвердить/заглушить;
@@ -113,7 +113,7 @@ const monTabs:[MonTab,string][]=[['overview','Обзор'],['rules','Порог�
 let lastMonTab:MonTab='overview'; // вкладка помнится до перезагрузки страницы, без web storage
 const critWord:Record<string,string>={any:'все хосты с адресом',low:'системы: критичность низкая и выше',medium:'системы: критичность средняя и выше',high:'системы: критичность высокая и выше',critical:'системы: критичность критичная'};
 
-export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
+export function MonitoringAdminView({csrf,onExpired,onOpenAsset,onOpenHosts}:{csrf:string;onExpired:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void}){
  const [tab,setTabS]=useState<MonTab>(lastMonTab);
  const setTab=(t:MonTab)=>{lastMonTab=t;setTabS(t)};
  const [n,setN]=useState(0);
@@ -122,7 +122,7 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
   <div className="ttl"><h1>Мониторинг</h1></div>
   <PageTabs tabs={monTabs} value={tab} onChange={setTab} label="Разделы мониторинга"/>
   {lerr?<div className="body"><div className="content"><Err e={lerr}/></div></div>:null}
-  {tab==='overview'?<MonOverview data={data} onRule={()=>setTab('incident')}/>
+  {tab==='overview'?<MonOverview onRule={()=>setTab('incident')} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onExpired={onExpired}/>
    :tab==='rules'?<MonRules data={data} csrf={csrf} onExpired={onExpired} onChanged={()=>setN(x=>x+1)}/>
    :tab==='incident'?<MonIncident data={data} csrf={csrf} onExpired={onExpired} onChanged={()=>setN(x=>x+1)}/>
    :<MonWindows csrf={csrf} onExpired={onExpired}/>}
@@ -131,17 +131,84 @@ export function MonitoringAdminView({csrf,onExpired}:{csrf:string;onExpired:()=>
 
 type ThrData={items:Threshold[];settings:MonitoringSettings;metrics_configured:boolean}|null;
 
-function MonOverview({data,onRule}:{data:ThrData;onRule:()=>void}){
- const s=data?.settings;
- const sources:[string,string,string,string][]=[['Агенты','ЦП, память, диски, сеть, службы эталона','все хосты с агентом','5 мин'],...(s?[['Доступность ping / TCP','ping + TCP 22/80/443/445/3389',s.probe_enabled?critWord[s.probe_min_criticality]:'выключено','1 мин'] as [string,string,string,string]]:[])];
- const on=sources.filter(x=>x[2]!=='выключено').length;
+// макет 58: строки «Сбор метрик» — состояние источника из сводки центра; «Агенты» открывают панель молчащих.
+type SrcState='m'|'w'|'g'|'off';
+type SrcRow={key:string;title:string;state:SrcState;text:string;objects:number|null;scope:string};
+const stRank:Record<SrcState,number>={m:3,w:2,g:1,off:0};
+const stDot:Record<SrcState,string>={m:'red',w:'yellow',g:'green',off:'grey'};
+const stCls:Record<SrcState,string>={m:'problem-text',w:'amber-text',g:'',off:'muted'};
+const kindSum=(o:MonitoringOverview,kinds:MonitoringTargetKind[])=>o.targets.filter(t=>kinds.includes(t.kind)).reduce((s,t)=>({total:s.total+t.total,errors:s.errors+t.errors,auth:s.auth+t.auth_errors}),{total:0,errors:0,auth:0});
+function targetRow(o:MonitoringOverview,key:string,title:string,kinds:MonitoringTargetKind[],scope:string):SrcRow{
+ const x=kindSum(o,kinds);
+ if(!x.total)return {key,title,state:'off',text:'не настроено',objects:0,scope};
+ if(x.auth)return {key,title,state:'w',text:x.auth+' '+plural(x.auth,'ошибка','ошибки','ошибок')+' входа',objects:x.total,scope};
+ if(x.errors)return {key,title,state:'w',text:x.errors+' '+plural(x.errors,'ошибка','ошибки','ошибок')+' сбора',objects:x.total,scope};
+ return {key,title,state:'g',text:'норма',objects:x.total,scope};
+}
+function overviewRows(o:MonitoringOverview):SrcRow[]{
+ const ag=o.agents,pr=o.probe;
+ return [
+  {key:'agents',title:'Агенты',state:ag.silent==null?'off':ag.silent?'m':'g',text:ag.silent==null?'нет хранилища метрик':ag.silent?ag.silent+' молчат':'норма',objects:ag.total,scope:'CPU, память, диски, службы — все хосты с агентом'},
+  {key:'probe',title:'Доступность ping / TCP',state:!pr.enabled?'off':pr.unreachable?'w':'g',text:!pr.enabled?'выключено':pr.unreachable?pr.unreachable+' без ответа':'норма',objects:pr.objects,scope:critWord[pr.min_criticality]},
+  targetRow(o,'platforms','vCenter / zVirt',['vsphere','ovirt','proxmox','kubernetes'],'все платформы'),
+  targetRow(o,'remote','SSH / WinRM без агента',['ssh','winrm'],'цели сбора SSH и WinRM'),
+  targetRow(o,'redfish','Redfish (BMC)',['redfish'],'все цели Redfish'),
+  targetRow(o,'snmp','SNMPv3',['snmp'],'сетевые устройства и ИБП'),
+  {key:'external',title:'Внешний источник · metrics_url',state:o.metrics_configured?'g':'off',text:o.metrics_configured?'подключён':'не настроен',objects:null,scope:o.metrics_host??'—'}];
+}
+const gb=(b:number)=>b>=1e9?n(Math.round(b/1e9))+' ГБ':b>=1e6?n(Math.round(b/1e6))+' МБ':n(Math.round(b/1e3))+' КБ';
+const retention=(r:string)=>{const m=/^(\d+)([dwy]?)$/.exec(r);return m?m[1]+' '+({'':'мес','d':'дн','w':'нед','y':'г'} as Record<string,string>)[m[2]]:r};
+
+function MonOverview({onRule,onOpenAsset,onOpenHosts,onExpired}:{onRule:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onExpired:()=>void}){
+ const [k,setK]=useState(0);
+ const [o,err]=useLoad(()=>api.monitoringOverview(),[k],onExpired);
+ const [side,setSide]=useState(false);
+ const [sort,setSort]=useState<{k:string;desc:boolean}>({k:'state',desc:true});
+ const onSort=(key:string)=>setSort(s=>({k:key,desc:s.k===key?!s.desc:key!=='title'}));
+ const rows=o?overviewRows(o):[];
+ const dir=sort.desc?-1:1;
+ const shown=[...rows].sort((a,b)=>dir*(sort.k==='title'?a.title.localeCompare(b.title,'ru'):sort.k==='objects'?(a.objects??-1)-(b.objects??-1):stRank[a.state]-stRank[b.state]));
+ const silent=o?.agents.silent??null;
+ const st=o?.storage;
  return <>
-  <div className="kpis" role="toolbar" aria-label="Сводка мониторинга"><span className="kpi"><b>{on}</b>{plural(on,'источник','источника','источников')}</span><span className="kpi"><b>{(data?.items??[]).length}</b>{plural((data?.items??[]).length,'порог','порога','порогов')}</span>{data?.metrics_configured?<span className="kpi"><b>VictoriaMetrics</b>хранение рядом с центром</span>:data?<span className="kpi w"><b>Хранилище</b>не настроено — metrics_url</span>:null}</div>
+  <div className="kpis" role="toolbar" aria-label="Сводка мониторинга">
+   <span className="kpi"><b>{o?n(o.monitored):'…'}</b>{o?plural(o.monitored,'объект','объекта','объектов'):'объектов'} под мониторингом</span>
+   {silent!=null?<button className={'kpi'+(silent?' m':'')+(side?' on':'')} aria-pressed={side} disabled={!silent} onClick={()=>setSide(!side)}><b>{n(silent)}</b>молчат</button>:null}
+   <span className={'kpi'+(o?.open_alarms?' w':'')}><b>{o?n(o.open_alarms):'…'}</b>{o?plural(o.open_alarms,'открытая тревога','открытые тревоги','открытых тревог'):'открытых тревог'}</span>
+   {o?o.metrics_configured?<span className="kpi"><b>VictoriaMetrics</b>{[st?.size_bytes!=null?gb(st.size_bytes):'',st?.retention?'хранение '+retention(st.retention):''].filter(Boolean).join(' · ')||'подключено'}</span>:<span className="kpi w"><b>Хранилище</b>не настроено — metrics_url</span>:null}
+  </div>
   <div className="body"><div className="content">
+   <Err e={err}/>
    <section className="card"><h3>Сбор метрик</h3>
-    <table className="src-table"><thead><tr><th>Источник</th><th>Кого мониторит</th><th>Частота</th></tr></thead><tbody>{sources.map(([t,d,f,fr])=><tr key={t}><td className="wrap"><div>{t}</div><small className="muted">{d}</small></td><td>{t.startsWith('Доступность')?<button type="button" className="chip" aria-label={'Кого проверять: '+f} onClick={onRule}>{f} ▾</button>:<span className="chip">{f}</span>}</td><td>{fr}</td></tr>)}</tbody></table></section>
+    <table className="src-table mon-src"><thead><tr><Th k="title" label="Источник" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="state" label="Состояние" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="objects" label="Объектов" sort={sort.k} desc={sort.desc} onSort={onSort} style={{textAlign:'right'}}/><th>Кого мониторит</th></tr></thead><tbody>
+     {!o?<tr className="empty-row"><td colSpan={4}>Загрузка…</td></tr>:null}
+     {shown.map(r=>{const click=r.key==='agents'&&!!silent||r.key==='probe';const sel=r.key==='agents'&&side;
+      return <tr key={r.key} className={(click?'click':'')+(sel?' sel':'')} aria-selected={click?sel:undefined} onClick={click?()=>r.key==='agents'?setSide(!side):onRule():undefined}>
+       <td>{r.title}</td><td className={stCls[r.state]}><span className={'hdot h-'+stDot[r.state]}/> {r.text}</td><td className="num">{r.objects==null?'—':n(r.objects)}</td><td className="muted ell">{r.scope}</td></tr>})}
+    </tbody></table></section>
   </div></div>
+  {side&&o&&silent?<SilentPanel o={o} onClose={()=>setSide(false)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onCheck={()=>setK(x=>x+1)}/>:null}
  </>;
+}
+
+function SilentPanel({o,onClose,onOpenAsset,onOpenHosts,onCheck}:{o:MonitoringOverview;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onCheck:()=>void}){
+ const [all,setAll]=useState(false);
+ const ag=o.agents,silent=ag.silent??0;
+ const list=all?ag.items:ag.items.slice(0,3);
+ const more=silent-list.length;
+ return <div className="side-r slide" role="complementary" aria-label="Молчащие агенты" style={{width:440}}>
+  <div className="dh"><h2>Агенты · молчат {n(silent)} <span className="tag m">нет метрик</span></h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="sub">нет метрик дольше 10 мин</div>
+  <div className="card" style={{overflow:'hidden'}}><table className="panel-table"><tbody>
+   {list.map(x=><tr key={x.asset_uid}><td><button className="a" onClick={()=>onOpenAsset(x.asset_uid)}>{x.name||x.asset_uid.slice(0,8)}</button></td><td>{x.site_name??'—'}</td><td>{since(x.last_metric_at??x.last_contact_at)||'нет данных'}</td></tr>)}
+   {more>0?<tr><td colSpan={3} style={{textAlign:"left"}}>{!all&&ag.items.length>list.length?<button className="a muted" onClick={()=>setAll(true)}>ещё {n(more)}</button>:<span className="muted">ещё {n(more)}</span>}</td></tr>:null}
+  </tbody></table></div>
+  <div className="card" style={{overflow:'hidden'}}><table className="panel-table"><tbody>
+   <tr><td>Связь с центром есть</td><td className="muted">{n(ag.contact)} · служба метрик остановлена</td></tr>
+   <tr><td>Связи нет</td><td className="muted">{n(ag.no_contact)}</td></tr>
+  </tbody></table></div>
+  <div className="toolbar"><button className="btn p" onClick={onOpenHosts}>Показать в «Хостах»</button><button className="btn" onClick={onCheck}>Проверить</button></div>
+ </div>;
 }
 
 const scopeText=(t:Threshold)=>t.scope_kind==='default'?'по умолчанию':(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»';

@@ -72,7 +72,8 @@ func TestC55MetricsIngestAndHostSeries(t *testing.T) {
 		t.Fatalf("not configured: %+v %v", res, e)
 	}
 	var mu sync.Mutex
-	var imported string
+	var imported, lastAsset string
+	lastCPU := end
 	vm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/import/prometheus":
@@ -99,10 +100,21 @@ func TestC55MetricsIngestAndHostSeries(t *testing.T) {
 		case "/api/v1/query":
 			q := r.URL.Query().Get("query")
 			body := `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"takt_memory_total_mb"},"value":[1,"8192"]},{"metric":{"__name__":"takt_service_up","service":"nginx"},"value":[1,"0"]}]}}`
+			mu.Lock()
+			la, lc := lastAsset, lastCPU
+			mu.Unlock()
+			switch {
+			case strings.HasPrefix(q, "max by (asset) (tlast_over_time(") && strings.Contains(q, `tenant="`+tenant+`"`) && la != "":
+				body = `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"asset":"` + la + `"},"value":[1,"` + jsonNum(float64(lc.Unix())) + `"]}]}}`
+			case strings.HasPrefix(q, "max by (asset)") || strings.HasPrefix(q, "count by (asset)"):
+				body = `{"status":"success","data":{"resultType":"vector","result":[]}}`
+			}
 			if strings.HasPrefix(q, "max(tlast_over_time") {
 				body = `{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"` + jsonNum(float64(end.Unix())) + `"]}]}}`
 			}
 			_, _ = w.Write([]byte(body))
+		case "/metrics":
+			_, _ = w.Write([]byte("vm_data_size_bytes{type=\"storage/big\"} 2048\nflag{name=\"retentionPeriod\", value=\"395d\"} 1\n"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -172,6 +184,39 @@ func TestC55MetricsIngestAndHostSeries(t *testing.T) {
 	if _, e = f.registry.HostMetrics(f.ctx, f.identity, identifier.New(), "24h", time.Now()); !errors.Is(e, domain.NotFound) {
 		t.Fatal("unknown asset", e)
 	}
+	// макет 58 «Обзор»: агент с метриками за 10 минут не молчит; без метрик час — молчит, связи с центром нет
+	ovSch, err := c.Compile("urn:c55#/$defs/MonitoringOverview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview := func(now time.Time) app.MonitoringOverview {
+		t.Helper()
+		ov, e := f.registry.MonitoringOverview(f.ctx, f.identity, now)
+		if e != nil {
+			t.Fatal("overview", e)
+		}
+		body, _ := json.Marshal(ov)
+		inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(body)))
+		if err := ovSch.Validate(inst); err != nil {
+			t.Fatalf("MonitoringOverview violates c55: %v\n%s", err, body)
+		}
+		return ov
+	}
+	mu.Lock()
+	lastAsset = asset
+	mu.Unlock()
+	ov := overview(end.Add(2 * time.Minute))
+	if !ov.MetricsConfigured || ov.Agents.Total != 1 || ov.Agents.Silent == nil || *ov.Agents.Silent != 0 || ov.Monitored != 1 || ov.Storage == nil || *ov.Storage.SizeBytes != 2048 || *ov.Storage.Retention != "395d" || ov.MetricsHost == nil {
+		t.Fatalf("overview fresh %+v", ov)
+	}
+	ov = overview(end.Add(time.Hour))
+	if *ov.Agents.Silent != 1 || ov.Agents.NoContact != 1 || len(ov.Agents.Items) != 1 || ov.Agents.Items[0].AssetUID != asset || ov.Agents.Items[0].LastMetricAt == nil || !ov.Agents.Items[0].LastMetricAt.Equal(end) {
+		t.Fatalf("overview silent %+v", ov.Agents)
+	}
+	f.registry.Metrics = nil
+	if ov = overview(end.Add(time.Hour)); ov.MetricsConfigured || ov.Agents.Silent != nil || ov.Storage != nil || ov.Agents.Total != 1 {
+		t.Fatalf("overview without storage %+v", ov)
+	}
 }
 
 func jsonNum(v float64) string { b, _ := json.Marshal(v); return string(b) }
@@ -226,5 +271,9 @@ func TestC55MetricsRealVictoriaMetrics(t *testing.T) {
 	}
 	if disk == nil || disk.Label != `C:\ "data"` || len(disk.Points) == 0 {
 		t.Fatalf("disk series with escaped mount: %+v", out.Series)
+	}
+	// макет 58: запросы «Обзора» (max by/tlast_over_time, count_over_time) и /metrics настоящего VictoriaMetrics
+	if ov, e := f.registry.MonitoringOverview(f.ctx, f.identity, time.Now()); e != nil || ov.Agents.Silent == nil || ov.Storage == nil || ov.Storage.SizeBytes == nil {
+		t.Fatalf("real overview %+v %v", ov, e)
 	}
 }

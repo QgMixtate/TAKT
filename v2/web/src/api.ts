@@ -151,6 +151,12 @@ export type AlarmQuery={state?:'open'|'closed'|'all';severity?:''|'warn'|'crit';
 export type Threshold={rule_id:string|null;metric:AlarmMetric;scope_kind:'default'|'component'|'label';scope_id:string|null;scope_name:string|null;warn_value:number|null;warn_minutes:number;crit_value:number|null;crit_minutes:number;built_in:boolean;revision:string|null};
 export type WindowObject={kind:'site'|'rack'|'system'|'environment'|'component'|'label'|'host';id:string;name:string};
 export type MonitoringWindow={window_id:string|null;kind:'maintenance'|'silence';objects:WindowObject[];starts_at:string;ends_at:string;repeat:'once'|'daily'|'weekly';state:'active'|'planned'|'ended';author:string;suppressed_7d:number;revision:string|null};
+export type MonitoringSilentAgent={asset_uid:string;name:string;site_name:string|null;last_metric_at:string|null;last_contact_at:string|null;contact:boolean};
+export type MonitoringTargetKind='ssh'|'winrm'|'snmp'|'vsphere'|'ovirt'|'proxmox'|'redfish'|'kubernetes';
+export type MonitoringOverview={generated_at:string;metrics_configured:boolean;metrics_host:string|null;storage:{size_bytes:number|null;retention:string|null}|null;monitored:number;open_alarms:number;
+ agents:{total:number;silent:number|null;contact:number;no_contact:number;items:MonitoringSilentAgent[]};
+ probe:{enabled:boolean;min_criticality:'any'|'low'|'medium'|'high'|'critical';objects:number|null;unreachable:number};
+ targets:{kind:MonitoringTargetKind;total:number;errors:number;auth_errors:number}[]};
 export type MonitoringWindowList={items:MonitoringWindow[];active:number;planned:number;suppressed_7d:number};
 export type MonitoringSettings={incident_enabled:boolean;incident_min_criticality:'medium'|'high'|'critical';incident_hold_minutes:number;incident_impact:number;incident_urgency:number;probe_enabled:boolean;probe_min_criticality:'any'|'low'|'medium'|'high'|'critical';revision:string|null};
 export type InfraKind='room'|'rack'|'chassis'|'storage'|'ups'|'switch'|'pdu'|'other';
@@ -364,6 +370,7 @@ export const api={
  thresholds:()=>call<{items:Threshold[];settings:MonitoringSettings;metrics_configured:boolean}>('/api/v1/monitoring/thresholds','ThresholdList'),
  saveThreshold:(csrf:string,t:Omit<Threshold,'rule_id'|'scope_name'|'built_in'|'revision'>)=>call<Threshold>('/api/v1/monitoring/thresholds','Threshold',{method:'PUT',body:JSON.stringify(t),headers:{'X-CSRF-Token':csrf}}),
  retireThreshold:(id:string,csrf:string)=>call<{done:boolean}>('/api/v1/monitoring/thresholds/'+encodeURIComponent(id)+'/retire',undefined,{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),
+ monitoringOverview:()=>call<MonitoringOverview>('/api/v1/monitoring/overview','MonitoringOverview'),
  monitoringWindows:()=>call<MonitoringWindowList>('/api/v1/monitoring/windows','MonitoringWindowList'),
  saveWindow:(csrf:string,w:MonitoringWindow)=>call<{window_id:string}>('/api/v1/monitoring/windows',undefined,{method:'PUT',body:JSON.stringify(w),headers:{'X-CSRF-Token':csrf}}),
  retireWindow:(id:string,csrf:string)=>call<{done:boolean}>('/api/v1/monitoring/windows/'+encodeURIComponent(id)+'/retire',undefined,{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),

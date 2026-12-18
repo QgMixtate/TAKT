@@ -254,3 +254,52 @@ func (c *Client) Query(ctx context.Context, query string, at time.Time) ([]Serie
 	}
 	return out, nil
 }
+
+// Storage — макет 58: занятое место и срок хранения из собственных метрик VictoriaMetrics (/metrics:
+// vm_data_size_bytes и flag{name="retentionPeriod"}). Пустой срок — флаг не найден.
+type Storage struct {
+	SizeBytes int64
+	Retention string
+}
+
+var retentionRe = regexp.MustCompile(`^flag\{[^}]*name="retentionPeriod"[^}]*value="([0-9a-zA-Z.]{1,16})"`)
+
+func (c *Client) Storage(ctx context.Context) (Storage, error) {
+	var out Storage
+	if !c.Configured() {
+		return out, ErrNotConfigured
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.URL, "/")+"/metrics", nil)
+	if err != nil {
+		return out, err
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return out, fmt.Errorf("tsdb: metrics http %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return out, err
+	}
+	var size float64
+	for _, line := range strings.Split(string(raw), "\n") {
+		switch {
+		case strings.HasPrefix(line, "vm_data_size_bytes{") || strings.HasPrefix(line, "vm_data_size_bytes "):
+			if i := strings.LastIndexByte(line, ' '); i > 0 {
+				if v, e := strconv.ParseFloat(line[i+1:], 64); e == nil && v >= 0 && !math.IsInf(v, 0) {
+					size += v
+				}
+			}
+		case strings.HasPrefix(line, "flag{"):
+			if m := retentionRe.FindStringSubmatch(line); m != nil {
+				out.Retention = m[1]
+			}
+		}
+	}
+	out.SizeBytes = int64(size)
+	return out, nil
+}

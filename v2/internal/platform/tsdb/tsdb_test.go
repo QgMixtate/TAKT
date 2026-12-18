@@ -54,3 +54,21 @@ func TestWriteAndQuery(t *testing.T) {
 		t.Fatal(sel)
 	}
 }
+
+func TestStorage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/metrics" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("# HELP x\nvm_data_size_bytes{type=\"storage/big\"} 1000\nvm_data_size_bytes{type=\"indexdb/file\"} 24\nflag{name=\"retentionPeriod\", value=\"395d\", is_set=\"true\"} 1\nflag{name=\"httpListenAddr\", value=\":8428\"} 1\n"))
+	}))
+	defer srv.Close()
+	s, err := (&Client{URL: srv.URL}).Storage(context.Background())
+	if err != nil || s.SizeBytes != 1024 || s.Retention != "395d" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if _, err = (&Client{}).Storage(context.Background()); err != ErrNotConfigured {
+		t.Fatal(err)
+	}
+}

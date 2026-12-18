@@ -1378,6 +1378,238 @@
     "suppressed_7d"
    ],
    "additionalProperties": false
+  },
+  "MonitoringSilentAgent": {
+   "type": "object",
+   "description": "Хост с агентом без метрик дольше 10 минут; contact — связь с центром за те же 10 минут есть",
+   "properties": {
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 512
+    },
+    "site_name": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 256
+    },
+    "last_metric_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "last_contact_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "contact": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "asset_uid",
+    "name",
+    "site_name",
+    "last_metric_at",
+    "last_contact_at",
+    "contact"
+   ],
+   "additionalProperties": false
+  },
+  "MonitoringOverview": {
+   "type": "object",
+   "description": "Макет 58 «Мониторинг → Обзор»: объекты под мониторингом, молчащие агенты (null — хранилище не настроено или недоступно), открытые тревоги, хранилище и строки «Сбор метрик»",
+   "properties": {
+    "generated_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "metrics_configured": {
+     "type": "boolean"
+    },
+    "metrics_host": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 300
+    },
+    "storage": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "size_bytes": {
+         "type": [
+          "integer",
+          "null"
+         ],
+         "minimum": 0
+        },
+        "retention": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "maxLength": 16
+        }
+       },
+       "required": [
+        "size_bytes",
+        "retention"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    },
+    "monitored": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "open_alarms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "agents": {
+     "type": "object",
+     "properties": {
+      "total": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "silent": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "contact": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no_contact": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "items": {
+       "type": "array",
+       "maxItems": 200,
+       "items": {
+        "$ref": "#/$defs/MonitoringSilentAgent"
+       }
+      }
+     },
+     "required": [
+      "total",
+      "silent",
+      "contact",
+      "no_contact",
+      "items"
+     ],
+     "additionalProperties": false
+    },
+    "probe": {
+     "type": "object",
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      },
+      "min_criticality": {
+       "enum": [
+        "any",
+        "low",
+        "medium",
+        "high",
+        "critical"
+       ]
+      },
+      "objects": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "unreachable": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "enabled",
+      "min_criticality",
+      "objects",
+      "unreachable"
+     ],
+     "additionalProperties": false
+    },
+    "targets": {
+     "type": "array",
+     "maxItems": 16,
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "enum": [
+         "ssh",
+         "winrm",
+         "snmp",
+         "vsphere",
+         "ovirt",
+         "proxmox",
+         "redfish",
+         "kubernetes"
+        ]
+       },
+       "total": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "errors": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "auth_errors": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "required": [
+       "kind",
+       "total",
+       "errors",
+       "auth_errors"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "generated_at",
+    "metrics_configured",
+    "metrics_host",
+    "storage",
+    "monitored",
+    "open_alarms",
+    "agents",
+    "probe",
+    "targets"
+   ],
+   "additionalProperties": false
   }
  }
 }

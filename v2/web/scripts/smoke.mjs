@@ -103,8 +103,22 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await page.screenshot({path:'../.local/c55-60-windows.png',fullPage:true});
  await winT.getByRole('row').filter({hasText:'pipeline-host'}).click();const winE=page.getByRole('complementary',{name:'Окно обслуживания'});await winE.getByLabel('Ещё действия').click();await winE.getByRole('button',{name:'Удалить окно'}).click();await expect(page.getByRole('status').filter({hasText:'Окно удалено'})).toBeVisible();
  await monTabs.getByRole('tab',{name:'Обзор'}).click();await expect(page.getByText('Сбор метрик')).toBeVisible();
+ const monSrc=page.locator('.mon-src');await expect(monSrc).toContainText('Внешний источник · metrics_url');await expect(monSrc).toContainText('не настроен');await expect(monSrc).toContainText('нет хранилища метрик');
+ await expect(page.getByRole('toolbar',{name:'Сводка мониторинга'})).toContainText('под мониторингом');await expect(page.getByRole('toolbar',{name:'Сводка мониторинга'})).toContainText('не настроено — metrics_url');
  await page.screenshot({path:'../.local/c55-02-monitoring-admin.png',fullPage:true});
- checks.push('mockups 58-60 monitoring tabs: threshold panel saved and reset, incident rule saved, maintenance window created and removed');
+ // макет 58: молчащие агенты — ответ центра с хранилищем подменён (на стенде smoke нет VictoriaMetrics), проверяется вёрстка и валидатор
+ const realOv=await page.evaluate(async()=>(await fetch('/api/v1/monitoring/overview',{credentials:'same-origin'})).json());
+ const ago=m=>new Date(Date.now()-m*60000).toISOString();
+ const silentItems=[['msk1-app-0412','ЦОД-1',5760],['spb-pc-0310','Офис СПб',1560],['kzn-pc-0217','Казань',180],['kzn-pc-0218','Казань',60]].map(([name,site,m],i)=>({asset_uid:'00000000-0000-4000-8000-00000000000'+i,name,site_name:site,last_metric_at:ago(m),last_contact_at:i%2?null:ago(1),contact:!(i%2)}));
+ await page.route('**/api/v1/monitoring/overview',route=>route.fulfill({json:{...realOv,metrics_configured:true,metrics_host:'127.0.0.1:8428',storage:{size_bytes:41e9,retention:'14d'},monitored:51830,open_alarms:7,agents:{total:60409,silent:296,contact:214,no_contact:82,items:silentItems},probe:{...realOv.probe,enabled:true,objects:3912,unreachable:12},targets:[{kind:'vsphere',total:3,errors:0,auth_errors:0},{kind:'ssh',total:1200,errors:4,auth_errors:4},{kind:'redfish',total:412,errors:0,auth_errors:0},{kind:'snmp',total:203,errors:0,auth_errors:0}]}}));
+ await monTabs.getByRole('tab',{name:'Пороги и правила'}).click();await monTabs.getByRole('tab',{name:'Обзор'}).click();
+ const ovK=page.getByRole('toolbar',{name:'Сводка мониторинга'});await expect(ovK).toContainText('51 830');await expect(ovK).toContainText('41 ГБ · хранение 14 дн');
+ await expect(monSrc.locator('tbody tr').first()).toContainText('296 молчат');await expect(monSrc).toContainText('4 ошибки входа');await expect(monSrc).toContainText('12 без ответа');await expect(monSrc).toContainText('127.0.0.1:8428');
+ await ovK.getByRole('button',{name:/молчат/}).click();const silP=page.getByRole('complementary',{name:'Молчащие агенты'});await expect(silP).toContainText('Агенты · молчат 296');await expect(silP).toContainText('нет метрик дольше 10 мин');
+ await expect(silP).toContainText('msk1-app-0412');await expect(silP).toContainText('ещё 293');await expect(silP).toContainText('214 · служба метрик остановлена');await expect(silP.getByRole('button',{name:'Показать в «Хостах»'})).toBeVisible();
+ await page.screenshot({path:'../.local/c55-58-overview.png',fullPage:true});
+ await silP.getByRole('button',{name:'ещё 293'}).click();await expect(silP).toContainText('kzn-pc-0218');await silP.getByRole('button',{name:'Закрыть'}).click();await page.unroute('**/api/v1/monitoring/overview');
+ checks.push('mockups 58-60 monitoring tabs: overview strip and sources, silent agents panel, threshold panel saved and reset, incident rule saved, maintenance window created and removed');
  // C55.03: ось «Инфраструктура» — помещение, стойка, хост реестра в стойку, «если отключится», импорт CSV
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await page.getByRole('button',{name:'Ось: Инфраструктура'}).click();
  await expect(page.locator('.st-table')).toContainText('Все объекты в норме');await page.getByRole('button',{name:/Помещения, стойки, CSV/}).click(); // итоговый макет 02: заведение — отдельным видом
