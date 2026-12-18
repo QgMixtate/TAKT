@@ -1,7 +1,7 @@
-import {useMemo,useRef,useState} from 'react';
-import {NetMap,NodePanel,UnlinkedPanel,useNetData,type MapPlace} from './netmap';
-import {api,c58,errorMessage,type HostRegistryPage,type RSMSystemPage,type Site,type Topology,type TopologyNode} from './api';
-import {TopologyView} from './topology';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {NetMap,NodePanel,UnlinkedPanel,buildMap,useNetData,type MapPlace,type MapTool} from './netmap';
+import {MapEditPanel,newMapId,placeTier,withOverride,type EditSel} from './netedit';
+import {api,c58,errorMessage,type HostRegistryPage,type MapDocument,type NetworkMap,type RSMSystemPage,type Site,type Topology,type TopologyNode} from './api';
 import {Panel,Pill,fmt,useLoad} from './ui';
 
 // C53.05 (макет «Схема сети»): уровни — площадки, L3 (подсети), L2 (коммутаторы), системы; слева дерево подсетей
@@ -29,6 +29,24 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
  const mapSiteName=siteList.find(s=>s[0]===mapSite)?.[1]??'';
  const unlinked=(net.topo?.unlinked??[]).filter(u=>!mapSite||u.site_id===mapSite);
  const mapCollector=net.collectors.filter(c=>c.site_id===mapSite).map(c=>c.name)[0]??'';
+ // макет 62: ручной слой схемы (C22) — сохранённый документ и черновик режима «Редактирование»
+ const [saved,,reloadMap]=useLoad<NetworkMap>(()=>api.networkMap(),[],onExpired);
+ const [draft,setDraft]=useState<MapDocument|null>(null),[tool,setTool]=useState<MapTool>('select'),[sel,setSel]=useState<EditSel>(null),[linkFrom,setLinkFrom]=useState(''),[saving,setSaving]=useState(false);
+ const doc=editing&&draft?draft:saved?.document;
+ const model=useMemo(()=>net.topo?buildMap(net.topo,net.hosts,net.alarms,net.segments,mapSite,doc):null,[net.topo,net.hosts,net.alarms,net.segments,mapSite,doc]);
+ const dirty=!!draft&&!!saved&&JSON.stringify(draft)!==JSON.stringify(saved.document);
+ const selNode=sel?.k==='node'?sel.p:null;
+ const startEdit=()=>{if(!saved)return;setEditing(true);setDraft(d=>d??structuredClone(saved.document));setPick(null);setUnl(false);setTool('select')};
+ const addZone=(d:MapDocument,p:MapPlace)=>{const id=newMapId();const n=d.groups.length+1;return withOverride({...d,groups:[...d.groups,{id,label:'Зона '+n,color:'blue',at:{x:Math.round(p.x),y:Math.round(p.y)},width:200,height:120}]},p.id,{zone:id})};
+ function editPick(p:MapPlace|null){if(!draft)return;
+  if(!p){setSel(null);setLinkFrom('');return}
+  if(tool==='link'){if(!linkFrom||linkFrom===p.id){setLinkFrom(p.id);setSel({k:'node',p});return}
+   const id=newMapId();setDraft({...draft,links:[...draft.links,{id,a:linkFrom,b:p.id,kind:'logical'}]});setLinkFrom('');setTool('select');setSel({k:'node',p,link:id});return}
+  if(tool==='zone'){setDraft(addZone(draft,p));setTool('select')}
+  setSel({k:'node',p})}
+ async function saveMap(){if(!draft||!saved)return;setSaving(true);setLinkNote('');
+  try{const m=await api.saveNetworkMap(csrf,saved.revision,draft);setDraft(structuredClone(m.document));setSel(null);setLinkNote('Схема сохранена');reloadMap()}catch(e){setLinkNote(errorMessage(e))}finally{setSaving(false)}}
+ useEffect(()=>{if(editing&&!draft&&saved)setDraft(structuredClone(saved.document))},[editing,draft,saved]);
  function exportSVG(){const svg=mapBox.current?.querySelector('svg');if(!svg)return;const blob=new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n'+svg.outerHTML.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ')],{type:'image/svg+xml'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='takt-network-'+(mapSiteName||'all')+'.svg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
  const [topo,topoErr]=useLoad<Topology>(()=>api.topology(),[],onExpired);
  const nodes=useMemo(()=>new Map((topo?.nodes??[]).map(n=>[n.id,n])),[topo]);
@@ -37,24 +55,27 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
   for(const l of topo?.links??[]){const a=nodes.get(l.a),b=nodes.get(l.b);if(!a||!b)continue;const [s,o]=a.kind==='subnet'?[a,b]:b.kind==='subnet'?[b,a]:[null,null];if(!s||!o)continue;const x=out.get(s.id)!;
    if(o.kind==='gateway'||l.role==='gateway')x.gateways.push(o);else if(o.kind==='host')x.hosts.push(o);if(l.conflicts?.length)x.conflicts+=l.conflicts.length}
   return [...out.values()].sort((x,y)=>x.node.label.localeCompare(y.node.label,undefined,{numeric:true}))},[topo,nodes]);
- // ISSUES №144 (макет 10): площадка подсети — по большинству её хостов в реестре; дерево «площадка → подсети»
- const [registry]=useLoad<HostRegistryPage[]>(async()=>{const out:HostRegistryPage[]=[];for(let off=0;off<2000;off+=500){const p=await api.hosts({limit:500,offset:off});out.push(p);if(p.items.length<500)break}return out},[],onExpired);
- const siteOf=useMemo(()=>{const host=new Map<string,{key:string;label:string}>();for(const p of registry??[])for(const h of p.items)host.set(h.asset_uid,{key:h.site_id,label:h.site_name||'Без названия'});
-  const m=new Map<string,{key:string;label:string}>();for(const s of subnets){const votes=new Map<string,{site:{key:string;label:string};n:number}>();for(const h of s.hosts){const x=h.asset_uid?host.get(h.asset_uid):undefined;if(!x)continue;const v=votes.get(x.key)??{site:x,n:0};v.n++;votes.set(x.key,v)}
-   const best=[...votes.values()].sort((a,b)=>b.n-a.n)[0];if(best)m.set(s.node.id,best.site)}return m},[registry,subnets]);
  const [systems]=useLoad<RSMSystemPage|null>(()=>level==='systems'?api.rsmSystems({limit:500}):Promise.resolve(null),[level],onExpired);
  const [sysHosts]=useLoad<HostRegistryPage|null>(()=>system?api.hosts({system,limit:500}):Promise.resolve(null),[system],onExpired);
  const l2=(topo?.links??[]).filter(l=>l.layer==='L2');
  return <div className="network mk-net">
   <div className="mk"><div className="body"><div className="content" style={{gap:12}}>
-  <div className="toolbar">
+  {editing?<div className="toolbar ne-bar" role="toolbar" aria-label="Правка схемы">
+   <span className="seg" role="radiogroup" aria-label="Режим схемы"><button role="radio" aria-checked={false} onClick={()=>{setEditing(false);setSel(null)}}>Просмотр</button><button role="radio" aria-checked className="on">Редактирование</button></span>
+   <span className="seg" aria-label="Инструменты">{([['select','Выбрать'],['zone','+ Зона'],['link','+ Связь'],['note','+ Подпись']] as [MapTool,string][]).map(([k,l])=><button key={k} aria-pressed={tool===k} className={tool===k?'on':''} onClick={()=>{
+     if(k==='zone'&&selNode&&draft){setDraft(addZone(draft,selNode));setTool('select');return}
+     setTool(k);setLinkFrom(k==='link'&&selNode?selNode.id:'')}}>{l}</button>)}
+    <button aria-pressed={!!selNode&&!!draft&&placeTier(draft,selNode)==='gateway'} disabled={!selNode||selNode.role==='group'||selNode.role==='internet'} onClick={()=>{if(!selNode||!draft)return;const on=draft.overrides[selNode.id]?.tier==='gateway';setDraft(withOverride(draft,selNode.id,{tier:on?undefined:'gateway'}))}}>Шлюз сегмента</button></span>
+   <button className="btn" disabled={!dirty||saving} onClick={()=>{setDraft(saved?structuredClone(saved.document):null);setSel(null);setTool('select');setLinkNote('')}}>Отменить</button>
+   <button className="btn p" disabled={!dirty||saving} onClick={()=>void saveMap()}>{saving?'Сохранение…':'Сохранить'}</button>
+  </div>:<div className="toolbar">
    <span className="seg" role="tablist" aria-label="Уровень схемы">{([['l3','L3'],['l2','L2'],['systems','Системы']] as [Level,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={level===k} className={level===k?'on':''} onClick={()=>{setLevel(k);setEditing(false)}}>{l}</button>)}</span>
    {mapSite?<span className="chip">Площадка: {mapSiteName} <button className="chip-x" aria-label="Убрать фильтр площадки" onClick={()=>setMapSite('·all')}>×</button></span>:null}
    <span className="drop"><button className="chip d" aria-expanded={siteMenu} onClick={()=>setSiteMenu(!siteMenu)}>+ Фильтр</button>{siteMenu?<div className="menu" role="listbox" aria-label="Площадка">{siteList.map(([k,l])=><button key={k} role="option" aria-selected={mapSite===k} onClick={()=>{setMapSite(k);setSiteMenu(false)}}>Площадка: {l}</button>)}</div>:null}</span>
    <input className="inp" style={{marginLeft:'auto',width:240}} aria-label="Найти на схеме" placeholder="Хост, подсеть, IP, MAC" value={mq} onChange={e=>setMq(e.target.value)}/>
    <button className="btn" onClick={exportSVG}>Экспорт SVG</button>
-   {canWrite&&level==='l3'?<button className="btn" aria-pressed={editing} onClick={()=>setEditing(!editing)}>{editing?'К схеме':'Редактировать'}</button>:null}
-  </div>
+   {canWrite&&level==='l3'?<span className="seg" role="radiogroup" aria-label="Режим схемы"><button role="radio" aria-checked className="on">Просмотр</button><button role="radio" aria-checked={false} disabled={!saved||!net.topo} onClick={startEdit}>Редактирование</button></span>:null}
+  </div>}
   {topoErr?<div className="err" role="alert">{errorMessage(topoErr)}</div>:null}
   {linkNote?<div className="note" role="status">{linkNote}</div>:null}
 
@@ -62,9 +83,13 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
    <button className={mapSite===''?'on':''} aria-current={mapSite===''} onClick={()=>setMapSite('·all')}><span>▾ Все площадки</span><span className="n">{fmt(net.hosts.size)}</span></button>
    {siteList.map(([k,l,n])=><button key={k} className={'sub'+(mapSite===k?' on':'')} aria-current={mapSite===k} onClick={()=>{setMapSite(k);setPick(null)}}><span>{l||'Без названия'}</span><span className="n">{fmt(n)}</span></button>)}
    {noSite?<button className="sub" disabled title="Хосты без площадки показываются в «Все площадки»"><span className="muted">Площадка не определена</span><span className="n">{fmt(noSite)}</span></button>:null}</nav>
-  <div ref={mapBox} style={{flex:1,display:'flex',minWidth:0}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q={mq} selected={pick?.id??''} onSelect={p=>{setPick(p);if(p)setUnl(false)}} unlinked={unlinked.length} onUnlinked={()=>{setUnl(true);setPick(null)}}/></div></div>:null}
+  <div ref={mapBox} style={{flex:1,display:'flex',minWidth:0}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q={mq} doc={doc} model={model??undefined} selected={pick?.id??''} onSelect={p=>{setPick(p);if(p)setUnl(false)}} unlinked={unlinked.length} onUnlinked={()=>{setUnl(true);setPick(null)}}/></div></div>:null}
   {level==='l3'&&!editing&&unl&&net.topo?<UnlinkedPanel csrf={csrf} items={unlinked} switches={net.topo.switches??[]} canWrite={canWrite} onClose={()=>setUnl(false)} onLinked={t=>{setLinkNote(t);net.reloadTopo()}}/>:null}
-  {level==='l3'&&editing?<div className="net-map"><TopologyView csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired} focus={focus} sites={siteOf} scope={{}} initialEdit/></div>:null}
+  {level==='l3'&&editing&&net.topo&&model&&draft?<div style={{flex:1,display:'flex',minHeight:620,minWidth:0}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q="" doc={draft} model={model} editing tool={tool}
+    selected={sel?.k==='node'?sel.p.id:''} selZone={sel?.k==='zone'?sel.id:''} selNote={sel?.k==='note'?sel.id:''} selLink={sel?.k==='node'?sel.link??'':''} onSelect={p=>editPick(p)}
+    onZone={id=>setSel({k:'zone',id})} onNote={id=>setSel({k:'note',id})} onLink={id=>{const l=draft.links.find(x=>x.id===id);const p=model.places.find(x=>x.id===l?.a);if(p)setSel({k:'node',p,link:id})}}
+    onCanvas={pt=>{const id=newMapId();setDraft({...draft,notes:[...draft.notes,{id,text:'Подпись',at:pt}]});setTool('select');setSel({k:'note',id})}}/></div>:null}
+  {level==='l3'&&editing&&sel&&draft&&model?<MapEditPanel sel={sel} doc={draft} model={model} hosts={net.hosts} onClose={()=>setSel(null)} onChange={setDraft} onSelect={setSel}/>:null}
   {level==='l3'&&!editing&&pick&&net.topo?<NodePanel csrf={csrf} place={pick} topo={net.topo} hosts={net.hosts} alarms={net.alarms} onClose={()=>setPick(null)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onPick={setPick}/>:null}
   {level==='l2'?<div className="page-pad"><Panel title={'Связи L2 · '+l2.length} flush>{l2.length?<table className="panel-table"><thead><tr><th>Устройство</th><th>Сосед</th><th>Достоверность</th><th>Основание</th></tr></thead><tbody>{l2.map((l,i)=><tr key={i}><td>{nodes.get(l.a)?.label??l.a}</td><td>{nodes.get(l.b)?.label??l.b}</td><td><Pill tone={l.confidence==='confirmed'?'green':l.confidence==='probable'?'blue':'grey'}>{l.confidence==='confirmed'?'подтверждена':l.confidence==='probable'?'вероятна':'слабая'}</Pill></td><td className="muted">{l.evidence.map(e=>e.detail).join('; ')}</td></tr>)}</tbody></table>:<p className="muted pad">Связей L2 нет: соседи по LLDP/CDP и MAC-таблицы коммутаторов ещё не собраны (SNMP-цели коммутаторов — в «Обнаружении»).</p>}</Panel></div>:null}
   {level==='systems'?<div className="page-pad two-col"><Panel title="Подсветить систему"><select aria-label="Система" value={system} onChange={e=>setSystem(e.target.value)}><option value="">выберите систему…</option>{(systems?.items??[]).map(s=><option key={s.service_uid} value={s.service_uid}>{s.name}</option>)}</select>

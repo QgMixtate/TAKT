@@ -277,6 +277,18 @@
               },
               "hidden": {
                 "type": "boolean"
+              },
+              "zone": {
+                "type": "string",
+                "pattern": "^m:[A-Za-z0-9_-]{1,64}$"
+              },
+              "tier": {
+                "enum": [
+                  "gateway",
+                  "core",
+                  "distribution",
+                  "access"
+                ]
               }
             },
             "additionalProperties": false,

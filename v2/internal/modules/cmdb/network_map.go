@@ -61,6 +61,9 @@ type MapOverride struct {
 	Type   string `json:"type,omitempty"`
 	Label  string `json:"label,omitempty"`
 	Hidden bool   `json:"hidden,omitempty"`
+	// Макет 62: зона узла (id группы документа) и ярус на схеме L3 (шлюз сегмента, ядро, распределение, доступ)
+	Zone string `json:"zone,omitempty"`
+	Tier string `json:"tier,omitempty"`
 }
 
 type MapDocument struct {
@@ -83,6 +86,7 @@ var (
 	DeviceTypes = map[string]bool{"server": true, "workstation": true, "virtual_machine": true, "hypervisor": true, "switch": true, "router": true,
 		"firewall": true, "access_point": true, "printer": true, "storage": true, "cloud": true, "other": true}
 	linkKinds   = map[string]bool{"copper": true, "fiber": true, "wireless": true, "trunk": true, "vpn": true, "virtual": true, "logical": true}
+	mapTiers    = map[string]bool{"gateway": true, "core": true, "distribution": true, "access": true}
 	groupColors = map[string]bool{"green": true, "blue": true, "amber": true, "red": true, "gray": true, "violet": true}
 	nodeRef     = regexp.MustCompile(`^(host|subnet|gw|m):[A-Za-z0-9:._/%-]{1,160}$`)
 	manualRef   = regexp.MustCompile(`^m:[A-Za-z0-9_-]{1,64}$`)
@@ -159,7 +163,9 @@ func ParseMap(raw []byte) (MapDocument, error) {
 			}
 		}
 	}
+	groups := map[string]bool{}
 	for _, g := range doc.Groups {
+		groups[g.ID] = true
 		if !unique(g.ID) || !text(g.Label, 1, 120) || !groupColors[g.Color] || !point(g.At) || g.Width < 80 || g.Height < 60 || g.Width > 20000 || g.Height > 20000 {
 			return doc, domain.Invalid
 		}
@@ -170,7 +176,8 @@ func ParseMap(raw []byte) (MapDocument, error) {
 		}
 	}
 	for id, o := range doc.Overrides {
-		if !nodeRef.MatchString(id) || o.Type != "" && !DeviceTypes[o.Type] || !text(o.Label, 0, 120) || o.Type == "" && o.Label == "" && !o.Hidden {
+		if !nodeRef.MatchString(id) || o.Type != "" && !DeviceTypes[o.Type] || !text(o.Label, 0, 120) || o.Zone != "" && !groups[o.Zone] ||
+			o.Tier != "" && !mapTiers[o.Tier] || o.Type == "" && o.Label == "" && !o.Hidden && o.Zone == "" && o.Tier == "" {
 			return doc, domain.Invalid
 		}
 	}

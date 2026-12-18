@@ -15,7 +15,9 @@ export type TopologyNode={id:string;kind:'host'|'subnet'|'gateway';label:string;
 export type DeviceType='server'|'workstation'|'virtual_machine'|'hypervisor'|'switch'|'router'|'firewall'|'access_point'|'printer'|'storage'|'cloud'|'other';
 export type MapPoint={x:number;y:number};
 export type LinkKind='copper'|'fiber'|'wireless'|'trunk'|'vpn'|'virtual'|'logical';
-export type MapDocument={positions:Record<string,MapPoint>;devices:{id:string;type:DeviceType;label:string;note?:string;address?:string;at:MapPoint}[];links:{id:string;a:string;b:string;kind:LinkKind;port_a?:string;port_b?:string;label?:string}[];groups:{id:string;label:string;color:'green'|'blue'|'amber'|'red'|'gray'|'violet';at:MapPoint;width:number;height:number}[];notes:{id:string;text:string;at:MapPoint}[];overrides:Record<string,{type?:DeviceType;label?:string;hidden?:boolean}>};
+export type MapDocument={positions:Record<string,MapPoint>;devices:{id:string;type:DeviceType;label:string;note?:string;address?:string;at:MapPoint}[];links:{id:string;a:string;b:string;kind:LinkKind;port_a?:string;port_b?:string;label?:string}[];groups:{id:string;label:string;color:'green'|'blue'|'amber'|'red'|'gray'|'violet';at:MapPoint;width:number;height:number}[];notes:{id:string;text:string;at:MapPoint}[];overrides:Record<string,{type?:DeviceType;label?:string;hidden?:boolean;zone?:string;tier?:MapTier}>};
+// макет 62: ярус узла на схеме L3, заданный вручную
+export type MapTier='gateway'|'core'|'distribution'|'access';
 export type NetworkMap={revision:string;updated_at:string|null;updated_by:string|null;document:MapDocument};
 export type LinkLoad={ab_pct:number;ba_pct:number;ab_bps:number;ba_bps:number;pct:number;window_seconds:number;at:string};
 export type TopologyLink={a:string;b:string;role?:'gateway';layer:'L2'|'L3';confidence:'confirmed'|'probable'|'weak';evidence:{source:string;detail:string;origin?:string}[];conflicts?:string[];port_a?:string;port_b?:string;speed_mbps?:number;lacp?:number;load?:LinkLoad;manual_link_id?:string};

@@ -1584,3 +1584,26 @@ button.chip{cursor:pointer}
 .hp-more{position:relative}.hp-menu{position:absolute;left:0;top:calc(100% + 4px);background:var(--panel,#fff);border:1px solid var(--line-2);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);z-index:5;min-width:240px;padding:4px}
 .hp-menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 10px;font:inherit;cursor:pointer;border-radius:6px}.hp-menu button:hover{background:var(--line-2)}
 .hup-actions .button{white-space:nowrap}
+/* макет 62: «Схема сети» — режим «Редактирование» */
+.mk .cv.editing{background-color:#fff;background-image:radial-gradient(#D3DAE3 1px,transparent 1.2px);background-size:22px 22px}
+.mk .ne-bar{gap:10px;flex-wrap:wrap}
+.mk .ne-bar .seg button:disabled{color:var(--muted);cursor:default}
+.mk .ne-panel{width:400px;display:flex;flex-direction:column;gap:14px}
+.mk .ne-head{display:flex;align-items:center;gap:8px}
+.mk .ne-head h2{font-family:Manrope,sans-serif;font-size:19px;margin:0}
+.mk .ne-head .drawer-x{margin-left:auto;position:static}
+.mk .ne-pill{background:#EEF1F5;color:var(--text-2);border-radius:6px;padding:2px 8px;font-size:12px}
+.mk .ne-sub{color:var(--text-2);font-size:13px;margin-top:-6px}
+.mk .ne-card{border:1px solid var(--line);border-radius:8px;background:#fff}
+.mk .ne-card h3{margin:0;font-size:13px;font-weight:600;padding:12px 14px;border-bottom:1px solid var(--line)}
+.mk .ne-form{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.mk .ne-form label,.mk .ne-field,.mk .ne-kind{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)}
+.mk .ne-form .inp,.mk .ne-kind .inp{width:100%;box-sizing:border-box}
+.mk .ne-field .seg{align-self:flex-start}
+.mk .ne-links{display:flex;flex-direction:column}
+.mk .ne-links button{display:flex;justify-content:space-between;gap:12px;border:0;border-top:1px solid var(--line);background:none;padding:8px 14px;font:13px Inter,sans-serif;color:var(--text);cursor:pointer;text-align:left}
+.mk .ne-links button:first-child{border-top:0}
+.mk .ne-links button b{font-weight:400;color:var(--text-2);white-space:nowrap}
+.mk .ne-links button.on{background:#EEF5FB}
+.mk .ne-kind{padding:8px 14px 12px}
+.mk .ne-actions{display:flex;gap:8px}

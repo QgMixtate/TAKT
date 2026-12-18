@@ -213,13 +213,50 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await page.getByRole('button',{name:/^Источники/}).click();await page.getByRole('tab',{name:'Цели сбора'}).click();await expect(page.getByRole('cell',{name:'127.0.0.1',exact:true})).toBeVisible();await expect(page.getByRole('toolbar',{name:'Сводка целей сбора'})).toContainText(/ц[её]л[ьиея]+ сбора/);await page.getByRole('cell',{name:'127.0.0.1',exact:true}).click();{const tp=page.getByRole('complementary',{name:/^Цель /});await expect(tp).toContainText('Учётные данные');await expect(tp).toContainText('Расписание');await tp.getByRole('button',{name:'Удалить…'}).click();await expect(page.getByRole('dialog').locator('.risk')).toContainText('собранные данные остаются');await page.getByRole('dialog').getByRole('button',{name:'Отмена'}).click();await tp.getByRole('button',{name:'Закрыть'}).click()}checks.push('16.12 screen 47: collect targets with summary, host/credential labels and side panel');await page.mouse.move(0,0);await page.waitForTimeout(300);
  if((await page.content()).includes('web-smoke-secret-51'))throw new Error('secret visible in the page');
  await page.screenshot({path:'../.local/c51-collect-web.png',fullPage:true});checks.push('C51.03 credential saved in Sources without the secret coming back; collect target created by «Собрать подробно» on a discovered host');
- // C22.04: редактируемая схема — своё устройство сохраняется в центре и видно после перезагрузки
- await page.getByRole('button',{name:/Схема сети/}).click();await page.getByRole('button',{name:'Редактировать',exact:true}).click();
- await page.getByLabel('Добавить устройство').selectOption('switch');await page.locator('.topo-side').getByLabel('Название').fill('Коммутатор smoke');
- const mapReply=page.waitForResponse(r=>r.url().endsWith('/api/v1/topology/map')&&r.request().method()==='PUT');await page.getByRole('button',{name:'Сохранить схему'}).click();
- if((await mapReply).status()!==200)throw new Error('network map save failed');await expect(page.getByText('Схема сохранена')).toBeVisible();
- await page.getByRole('button',{name:'✓ Готово'}).click();await page.getByRole('button',{name:'↻ Обновить'}).click();await expect(page.locator('.topo-node',{hasText:'Коммутатор smoke'})).toBeVisible();
- await page.screenshot({path:'../.local/c22-network-map-web.png',fullPage:true});checks.push('C22.04 network map: manual switch added in edit mode, saved to the center, still on the map after reload');
+ // Макет 62: «Схема сети» → «Редактирование» — зона, подпись узла, уровень, связь вручную (VPN), подпись на схеме; «Сохранить» в центр (C22)
+ {const S='5b0c1f8e-3c2a-4d7e-9a61-0f2b6c7d8e91',now=new Date().toISOString(),N=[],L=[];
+  const node=(id,label,device,extra={})=>N.push({id,kind:'host',label,device,site_id:S,...extra});
+  const l2=(a,b,mbps,pct,extra={})=>L.push({a,b,layer:'L2',confidence:'confirmed',evidence:[{source:'lldp',detail:'LLDP'}],speed_mbps:mbps,...(pct==null?{}:{load:{ab_pct:pct,ba_pct:pct*0.8,ab_bps:mbps*1e6*pct/100,ba_bps:mbps*8e3*pct,pct,window_seconds:300,at:now}}),...extra});
+  N.push({id:'gw:203.0.113.1',kind:'gateway',label:'Ростелеком'});
+  node('host:msk1-gw01','msk1-gw01','router',{router:true});node('host:msk1-fw01','msk1-fw01','router',{router:true});
+  for(const s of ['msk1-core-sw01','msk1-core-sw02','msk1-acc-01','msk1-acc-02','msk1-acc-03','msk1-acc-04'])node('host:'+s,s,'switch');
+  L.push({a:'host:msk1-gw01',b:'gw:203.0.113.1',role:'gateway',layer:'L3',confidence:'confirmed',evidence:[{source:'route',detail:'0.0.0.0/0'}]});
+  l2('host:msk1-gw01','host:msk1-fw01',1000,58);l2('host:msk1-fw01','host:msk1-core-sw01',10000,18);l2('host:msk1-core-sw01','host:msk1-core-sw02',10000,9,{lacp:2});
+  for(const a of ['01','02','03'])l2('host:msk1-core-sw01','host:msk1-acc-'+a,10000,null);l2('host:msk1-core-sw02','host:msk1-acc-04',10000,null);
+  const nets=[['10.10.0.0/24','01',46,'server'],['10.10.9.0/28','02',8,'router'],['10.10.4.0/24','03',12,'server'],['10.10.1.0/24','04',4,'hypervisor']];
+  for(const [cidr,acc,n,dev] of nets){const sid='subnet:'+cidr;N.push({id:sid,kind:'subnet',label:cidr});const base=cidr.split('.').slice(0,3).join('.');
+   for(let i=1;i<=n;i++){const id='host:h-'+base+'.'+(i+10);node(id,'h-'+base+'.'+(i+10),dev==='router'?'server':dev,{detail:base+'.'+(i+10)});L.push({a:id,b:sid,layer:'L3',confidence:'confirmed',evidence:[{source:'interface-address',detail:base+'.'+(i+10)}]});l2('host:msk1-acc-'+acc,id,1000,null)}}
+  await page.route(/\/api\/v1\/topology$/,route=>route.fulfill({json:{tenant_id:'00000000-0000-4000-8000-000000000001',generated_at:now,nodes:N,links:L,truncated:false,hosts_with_network_facts:70}}));
+  await page.setViewportSize({width:1600,height:1000});
+  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Схема сети/}).click();await page.getByRole('button',{name:/Все площадки/}).first().click();
+  await page.getByRole('radio',{name:'Редактирование'}).click();const bar=page.getByRole('toolbar',{name:'Правка схемы'});await expect(bar.getByRole('button',{name:'Сохранить'})).toBeDisabled();
+  const map=page.getByRole('img',{name:/^Схема сети/});const pick=async name=>{await map.getByRole('button',{name,exact:true}).click()};
+  await pick('msk1-acc-01');await bar.getByRole('button',{name:'+ Зона'}).click();
+  for(const a of ['msk1-acc-02','msk1-acc-03','Подсеть 10.10.0.0/24','Подсеть 10.10.9.0/28','Подсеть 10.10.4.0/24']){await pick(a);const pn=page.getByRole('complementary',{name:/^Правка: /});await pn.getByLabel('Зона').selectOption({label:'Зона 1'});await pn.getByRole('button',{name:'Применить'}).click()}
+  await map.getByRole('button',{name:'Зона · Зона 1'}).click({position:{x:30,y:30}});{const zp=page.getByRole('complementary',{name:'Зона Зона 1'});await expect(zp).toContainText('6 узлов');await zp.getByLabel('Подпись').fill('Серверная А');await zp.getByRole('button',{name:'Применить'}).click()}
+  await expect(map.getByRole('button',{name:'Зона · Серверная А'})).toBeVisible();
+  for(const [g,l] of [['Подсеть 10.10.0.0/24','Серверы'],['Подсеть 10.10.9.0/28','Управление'],['Подсеть 10.10.4.0/24','app-prod'],['Подсеть 10.10.1.0/24','Гипервизоры']]){await pick(g);const pn=page.getByRole('complementary',{name:/^Правка: /});await pn.getByLabel('Подпись').fill(l);await pn.getByRole('button',{name:'Применить'}).click()}
+  await expect(map.getByRole('button',{name:'Серверы 10.10.0.0/24'})).toBeVisible();
+  await pick('msk1-core-sw02');await bar.getByRole('button',{name:'+ Связь'}).click();await pick('msk1-acc-04');
+  {const pn=page.getByRole('complementary',{name:'Правка: msk1-acc-04'});await expect(pn.getByRole('listbox',{name:'Связи узла'}).getByRole('option',{selected:true})).toContainText('вручную');await pn.getByLabel('Тип связи').selectOption({label:'VPN'});await expect(pn.getByRole('listbox',{name:'Связи узла'}).getByRole('option',{selected:true})).toContainText('вручную · VPN')}
+  await expect(map.getByRole('button',{name:'Связь вручную msk1-core-sw02 — msk1-acc-04'})).toBeVisible();
+  await bar.getByRole('button',{name:'+ Подпись'}).click();{const svg=map;const at=await svg.evaluate(el=>{const r=el.getBoundingClientRect();for(let y=r.top+r.height*0.35;y<r.bottom;y+=17)for(let x=r.left+r.width*0.62;x<r.right-20;x+=23)if(document.elementFromPoint(x,y)===el)return {x,y};return null});if(!at)throw new Error('no empty spot on the map');await page.mouse.click(at.x,at.y)}
+  {const np=page.getByRole('complementary',{name:'Подпись на схеме'});await np.getByLabel('Подпись').fill('Стойка R12 · 3 этаж');await np.getByRole('button',{name:'Применить'}).click()}await expect(map.getByRole('button',{name:'Подпись Стойка R12 · 3 этаж'})).toBeVisible();
+  await pick('msk1-core-sw02');{const pn=page.getByRole('complementary',{name:'Правка: msk1-core-sw02'});await expect(pn).toContainText('выбран');await expect(pn).toContainText('коммутатор · ядро');await expect(pn.getByRole('radio',{name:'ядро'})).toHaveAttribute('aria-checked','true');
+   await expect(pn).toContainText('msk1-acc-04');await expect(pn).toContainText('вручную · VPN');await expect(pn).toContainText('LLDP · 10 Гбит/с');
+   await pn.getByRole('radio',{name:'распределение'}).click();await pn.getByRole('button',{name:'Применить'}).click();await expect(map.getByRole('button',{name:'msk1-core-sw02',exact:true})).toContainText('распределение');
+   await pn.getByRole('radio',{name:'ядро'}).click();await pn.getByRole('button',{name:'Применить'}).click();await expect(map.getByRole('button',{name:'msk1-core-sw02',exact:true})).toContainText('ядро')}
+  await expect(bar.getByRole('button',{name:'Отменить'})).toBeEnabled();
+  const put=page.waitForResponse(r=>r.url().endsWith('/api/v1/topology/map')&&r.request().method()==='PUT');await bar.getByRole('button',{name:'Сохранить'}).click();
+  {const r=await put;if(r.status()!==200)throw new Error('network map save failed: '+r.status());const body=JSON.parse(r.request().postData()??'{}');const ov=body.document?.overrides??{};
+   if(Object.values(ov).filter(o=>o.zone).length!==6||ov['subnet:10.10.0.0/24']?.label!=='Серверы'||ov['host:msk1-core-sw02']?.tier)throw new Error('map overrides: '+JSON.stringify(ov))}
+  await expect(page.getByRole('status').filter({hasText:'Схема сохранена'})).toBeVisible();
+  await pick('msk1-core-sw02');await page.waitForTimeout(300);await page.screenshot({path:'../.local/c58-62-map-edit.png'});
+  await page.getByRole('radio',{name:'Просмотр'}).click();await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Хосты/}).click();
+  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Схема сети/}).click();await page.getByRole('button',{name:/Все площадки/}).first().click();
+  await expect(map.getByText('Зона · Серверная А')).toBeVisible();await expect(map.getByText('Стойка R12 · 3 этаж')).toBeVisible();await expect(map.getByText('Гипервизоры')).toBeVisible();
+  await page.unroute(/\/api\/v1\/topology$/);
+  checks.push('mockup 62: network map edit mode — zone (Серверная А) around access switches and subnets, node captions, tier, manual VPN link, map caption; saved to the center (C22 revision) and shown after reopening')}
  // C23 из Web: вывод настоящего portable init → регистрация ключа → загрузка пакета этого хоста → «принято»
  await page.getByRole('button',{name:'Автономный аудит',exact:true}).click();
  await expect(page.locator('.portable-page pre').first()).toContainText('--scope');
