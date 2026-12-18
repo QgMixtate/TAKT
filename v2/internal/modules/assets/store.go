@@ -54,6 +54,61 @@ func placeholder(c contracts.Candidate) bool {
 	return false
 }
 
+// virtualNIC — интерфейсы, MAC которых не отличает машину: мосты контейнеров и ВМ, туннели, пары veth.
+func virtualNIC(name string) bool {
+	for _, p := range []string{"docker", "veth", "br-", "virbr", "vnet", "cni", "flannel", "cali", "vxlan", "tun", "tap", "kube-", "lxc", "podman", "wg", "zt"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return name == "lo"
+}
+
+// nicMACs — MAC сетевых карт записи (№234): кандидаты «mac» и раздел network; без нулевых, групповых, MAC мостов
+// контейнеров (02:42:…) и виртуальных интерфейсов. Отсортированы, без повторов.
+func nicMACs(o contracts.Observation) []string {
+	set := map[string]bool{}
+	add := func(v string) {
+		a, e := net.ParseMAC(strings.TrimSpace(v))
+		if e != nil || len(a) != 6 || a[0]&1 == 1 || a[0] == 2 && a[1] == 0x42 || a.String() == "00:00:00:00:00:00" {
+			return
+		}
+		set[a.String()] = true
+	}
+	for _, c := range o.Candidates {
+		if c.Kind == "mac" {
+			add(c.Value)
+		}
+	}
+	for _, s := range o.Sections {
+		if s.Name != "network" {
+			continue
+		}
+		for _, r := range s.Records {
+			name, _ := r["name"].(string)
+			if m, ok := r["mac"].(string); ok && !virtualNIC(strings.ToLower(name)) {
+				add(m)
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for m := range set {
+		out = append(out, m)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// networkComplete — в наблюдении полный раздел network: по нему можно закрывать пропавшие MAC.
+func networkComplete(o contracts.Observation) bool {
+	for _, s := range o.Sections {
+		if s.Name == "network" && s.Complete && s.Status != "failed" {
+			return true
+		}
+	}
+	return false
+}
+
 func Normalize(c contracts.Candidate) (contracts.Candidate, error) {
 	c.Value = strings.TrimSpace(c.Value)
 	if c.Value == "" {
@@ -127,6 +182,7 @@ func (Store) Resolve(ctx context.Context, tx pgx.Tx, o contracts.Observation) (R
 	}
 	hits := map[string]bool{}
 	strongHits := map[string]bool{} // активы, совпавшие по надёжному сильному идентификатору
+	weakHits := map[string]bool{}   // активы, совпавшие по имени, адресу или MAC
 	conflict := (!fresh && uid == nil) || scopeConflict
 	normalized := []contracts.Candidate{}
 	for _, candidate := range o.Candidates {
@@ -148,6 +204,8 @@ func (Store) Resolve(ctx context.Context, tx pgx.Tx, o contracts.Observation) (R
 			hits[match] = true
 			if strongKind(c.Kind) && !placeholder(c) {
 				strongHits[match] = true
+			} else if !strongKind(c.Kind) {
+				weakHits[match] = true
 			}
 		}
 		e = rows.Err()
@@ -166,6 +224,27 @@ AND (i.source_record_key=$6 OR NOT EXISTS(SELECT 1 FROM moved WHERE k=$6 OR k=i.
 				return result, e
 			}
 			conflict = conflict || contradiction
+		}
+	}
+	// №234 (решение пользователя — по MAC): клон ВМ несёт тот же machine-id, но свои сетевые карты. Актив, совпавший
+	// только по сильному идентификатору, у которого известны MAC и ни один не совпал с MAC записи, — другая машина:
+	// совпадение не считается ни сведением, ни конфликтом.
+	nics := nicMACs(o)
+	if len(nics) > 0 {
+		for hit := range strongHits {
+			if uid != nil && hit == *uid || weakHits[hit] {
+				continue
+			}
+			var known int
+			var shared bool
+			e = tx.QueryRow(ctx, "SELECT count(*),COALESCE(bool_or(normalized_value=ANY($4::text[])),false) FROM assets.asset_identifiers WHERE tenant_id=$1 AND asset_uid=$2 AND kind='mac' AND valid_to IS NULL AND source_record_key<>$3", o.TenantID, hit, result.RecordKey, nics).Scan(&known, &shared)
+			if e != nil {
+				return result, e
+			}
+			if known > 0 && !shared {
+				delete(hits, hit)
+				delete(strongHits, hit)
+			}
 		}
 	}
 	// C25.01 вариант Б: запись без актива (новая или прежде ушедшая в конфликт) привязывается к существующему активу,
@@ -320,6 +399,26 @@ SELECT $1,$2,$3,$4,$5,'open' WHERE NOT EXISTS(SELECT 1 FROM assets.reconciliatio
 		}
 		_, e = tx.Exec(ctx, `INSERT INTO assets.asset_identifiers(tenant_id,identifier_id,asset_uid,kind,namespace,normalized_value,strength,source_record_key) SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE NOT EXISTS(SELECT 1 FROM assets.asset_identifiers WHERE tenant_id=$1 AND asset_uid=$3 AND kind=$4 AND namespace=$5 AND normalized_value=$6 AND source_record_key=$8 AND valid_to IS NULL)`, o.TenantID, identifier.New(), result.AssetID, c.Kind, c.Namespace, c.Value, strength, result.RecordKey)
 		if e != nil {
+			return result, e
+		}
+	}
+	// №234: MAC сетевых карт записи хранятся слабыми идентификаторами (пространство «nic»: в сведении по кандидатам
+	// не участвуют) — по ним следующая запись-клон отличается от этого актива. Пропавшие карты закрываются.
+	if len(nics) > 0 {
+		for _, m := range nics {
+			if _, e = tx.Exec(ctx, `INSERT INTO assets.asset_identifiers(tenant_id,identifier_id,asset_uid,kind,namespace,normalized_value,strength,source_record_key) SELECT $1,$2,$3,'mac','nic',$4,'weak',$5 WHERE NOT EXISTS(SELECT 1 FROM assets.asset_identifiers WHERE tenant_id=$1 AND asset_uid=$3 AND kind='mac' AND namespace='nic' AND normalized_value=$4 AND source_record_key=$5 AND valid_to IS NULL)`, o.TenantID, identifier.New(), result.AssetID, m, result.RecordKey); e != nil {
+				return result, e
+			}
+		}
+	}
+	if networkComplete(o) {
+		if _, e = tx.Exec(ctx, "UPDATE assets.asset_identifiers SET valid_to=now() WHERE tenant_id=$1 AND asset_uid=$2 AND kind='mac' AND namespace='nic' AND source_record_key=$3 AND valid_to IS NULL AND NOT normalized_value=ANY($4::text[])", o.TenantID, result.AssetID, result.RecordKey, nics); e != nil {
+			return result, e
+		}
+	}
+	// №234: запись сведена без конфликта — её прежний конфликт снят (иначе «resolved», а строка в «Сверке» открыта)
+	if !result.AutoMatched {
+		if _, e = tx.Exec(ctx, "UPDATE assets.reconciliation_conflicts SET state='resolved',revision=revision+1 WHERE tenant_id=$1 AND source_record_key=$2 AND state='open' AND reason_code='IDENTITY_CONFLICT'", o.TenantID, result.RecordKey); e != nil {
 			return result, e
 		}
 	}

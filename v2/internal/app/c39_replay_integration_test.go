@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/QgMixtate/surveyscan/v2/contracts"
@@ -163,5 +164,88 @@ func TestPilotCloneSameMachineIDDifferentHostnameGoesToReview(t *testing.T) {
 	}
 	if d, asset, _ := send(newSource(), "mvp.awm.local"); d != "applied" || asset != original {
 		t.Fatalf("second source of the same host must still auto-match: %s %s", d, asset)
+	}
+}
+
+// №234 (решение пользователя: клоны различаются по MAC): клон ВМ с тем же machine-id и своими сетевыми картами —
+// отдельный актив без конфликта; повторные наблюдения обеих записей применяются; без MAC — как прежде, в разбор.
+func TestCloneSameMachineIDDifferentMACIsSeparateAsset(t *testing.T) {
+	f := registrySetup(t)
+	if _, err := f.registry.ConfigureInventoryProtocol12(true); err != nil {
+		t.Fatal(err)
+	}
+	machine := &sources.MachineService{Pool: f.pool, Audit: audit.Store{}}
+	type src struct {
+		id, generation string
+		key            ed25519.PrivateKey
+	}
+	newSource := func() src {
+		pub, key, _ := ed25519.GenerateKey(rand.Reader)
+		s := src{identifier.New(), identifier.New(), key}
+		if _, err := machine.RegisterPortable(f.ctx, "console", sources.PortableRegistration{Tenant: tenant, Site: siteID, Scope: scopeID, Source: s.id, Generation: s.generation, PublicKey: pub}); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	mid := contracts.Candidate{Kind: "machine_uuid", Namespace: "linux-machine-id", Value: "4c4c4544-0000-1000-8000-" + identifier.New()[24:]}
+	seq := 0
+	send := func(s src, host string, macs ...string) (string, string) {
+		seq++
+		o := testObservation12(t, f, fmt.Sprint(seq))
+		o.Origin = contracts.Origin{SourceID: s.id, SourceKind: "portable", GenerationID: s.generation}
+		o.Record = contracts.SourceRecord{Namespace: "host", LocalID: "host:" + host}
+		o.Clock = "estimated"
+		o.Candidates = []contracts.Candidate{mid, {Kind: "hostname", Namespace: "dns", Value: host}}
+		for i := range o.Sections {
+			if o.Sections[i].Name == "network" {
+				rows := []map[string]any{}
+				for _, m := range macs {
+					rows = append(rows, map[string]any{"name": "ens192", "addresses": []any{}, "mac": m}, map[string]any{"name": "docker0", "addresses": []any{}, "mac": "02:42:ac:11:00:01"})
+				}
+				o.Sections[i].Records, o.Sections[i].Count = rows, len(rows)
+			}
+		}
+		raw, _ := json.Marshal(o)
+		report, err := f.registry.ImportPortable(f.ctx, machine, tenant, s.id, portablePackage(t, s.key, s.id, raw))
+		if err != nil || len(report.Records) != 1 {
+			t.Fatal(err, report)
+		}
+		return report.Records[0].Disposition, report.Records[0].AssetID
+	}
+	open := func() (n int) {
+		if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM assets.reconciliation_conflicts WHERE tenant_id=$1 AND state='open'", tenant).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	mvpSrc, ollamaSrc := newSource(), newSource()
+	d, mvp := send(mvpSrc, "mvp", "00:50:56:9c:00:01")
+	if d != "applied" || mvp == "" {
+		t.Fatal("original", d)
+	}
+	// клон без MAC (старый агент) — как прежде, в разбор
+	if d, _ := send(newSource(), "calc-dep"); d == "applied" || open() != 1 {
+		t.Fatal("clone without MAC must go to review", d, open())
+	}
+	// клон со своей картой — отдельный актив, без нового конфликта
+	d, ollama := send(ollamaSrc, "ollama", "00:50:56:9c:48:99")
+	if d != "applied" || ollama == "" || ollama == mvp || open() != 1 {
+		t.Fatalf("clone with own MAC: %s %s (mvp %s), open %d", d, ollama, mvp, open())
+	}
+	// повторные наблюдения обеих записей применяются (общий machine-id больше не конфликт)
+	if d, a := send(mvpSrc, "mvp", "00:50:56:9c:00:01"); d != "applied" || a != mvp {
+		t.Fatal("mvp again", d, a)
+	}
+	if d, a := send(ollamaSrc, "ollama", "00:50:56:9c:48:99"); d != "applied" || a != ollama || open() != 1 {
+		t.Fatal("ollama again", d, a, open())
+	}
+	// MAC моста контейнеров не сохраняется
+	var bridge int
+	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM assets.asset_identifiers WHERE tenant_id=$1 AND kind='mac' AND normalized_value='02:42:ac:11:00:01'", tenant).Scan(&bridge); err != nil || bridge != 0 {
+		t.Fatal("docker bridge MAC stored", bridge, err)
+	}
+	// тот же machine-id и та же карта при другом имени — по-прежнему в разбор (это не клон, а та же машина)
+	if d, a := send(newSource(), "renamed", "00:50:56:9c:00:01"); d == "applied" && a != mvp {
+		t.Fatal("same MAC must not create a separate asset", d, a)
 	}
 }
