@@ -50,6 +50,10 @@ export type RSMColor='green'|'yellow'|'red'|'grey';
 export type RSMReason={code:string;ref?:string;name?:string;count?:number;detail?:string};
 export type RSMNodeState={node_kind:string;node_id:string;color:RSMColor;hosts:number;green:number;yellow:number;red:number;grey:number;unassigned:number;reasons:RSMReason[];computed_at:string;fresh:number;problems:Partial<Record<'stale'|'no_data'|'missing'|'baseline'|'conflict'|'alarm',number>>};
 export type RSMDirection={direction_uid:string;name:string;revision:string;created_at:string;retired_at:string|null;state?:RSMNodeState|null};
+// итоговый макет 57: сводка узла дерева «Состояния»
+export type RSMSummaryKind='site'|'direction'|'system'|'environment'|'component';
+export type RSMWorstHost={asset_uid:string;name:string;color:RSMColor;cpu:number|null;memory:number|null;disk:number|null;cpu_level:''|'warn'|'crit';memory_level:''|'warn'|'crit';disk_level:''|'warn'|'crit'};
+export type RSMNodeSummary={kind:RSMSummaryKind;id:string;site:string;hosts:number;green:number;yellow:number;red:number;grey:number;fresh:number;stale:number;alarms:number;alarms_crit:number;baseline:number;conflicts:number;metrics:boolean;worst:RSMWorstHost[];computed_at:string|null};
 export type RSMOverview={tenant_id:string;state:RSMNodeState|null;directions:RSMDirection[];proposals:number;counters:{systems:number;critical:number;with_problems:number;without_owner:number};unassigned:number};
 // C57.04 — метки организации (справочник ведёт администратор)
 export type LabelColor='magenta'|'blue'|'green'|'amber'|'violet'|'teal'|'grey';
@@ -330,6 +334,7 @@ export const api={
  products:(q:string)=>call<ProductList>('/api/v1/software?q='+encodeURIComponent(q),'ProductList'),
  rsmSiteHealth:()=>call<{items:{site_id:string;name:string;hosts:number;green:number;yellow:number;red:number;grey:number;systems:{service_uid:string;name:string;criticality:string;hosts:number;green:number;yellow:number;red:number;grey:number}[]}[]}>('/api/v1/rsm/health/sites','RSMSiteHealthList'),
  rsmOverview:()=>call<RSMOverview>('/api/v1/rsm/overview','RSMOverview'),
+ rsmSummary:(kind:RSMSummaryKind,id:string,site?:string)=>{const q=new URLSearchParams({kind});if(id)q.set('id',id);if(site)q.set('site',site);return call<RSMNodeSummary>('/api/v1/rsm/summary?'+q.toString(),'RSMNodeSummary')},
  rsmSystems:(f:RSMSystemQuery)=>{const q=new URLSearchParams({limit:String(f.limit??100),offset:String(f.offset??0)});if(f.color)q.set('color',f.color);if(f.criticality?.length)q.set('criticality',f.criticality.join(','));if(f.env)q.set('env',f.env);if(f.label)q.set('label',f.label);if(f.direction)q.set('direction',f.direction);if(f.problems)q.set('problems','true');if(f.no_owner)q.set('no_owner','true');if(f.q)q.set('q',f.q);return call<RSMSystemPage>('/api/v1/rsm/systems?'+q.toString(),'RSMSystemPage')},
  labels:(retired=false)=>call<{items:Label[]}>('/api/v1/labels'+(retired?'?retired=true':''),'RSMLabelPage'),
  createLabel:(csrf:string,body:{name:string;color:LabelColor})=>call<Label>('/api/v1/labels','RSMLabel',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),

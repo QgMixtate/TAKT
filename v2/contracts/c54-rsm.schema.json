@@ -5085,7 +5085,15 @@
     },
     "version": {
      "description": "№193: версия из User-Agent heartbeat источника; старые сборки — null",
-     "oneOf": [{"type": "string", "pattern": "^[0-9A-Za-z._+-]{1,64}$"}, {"type": "null"}]
+     "oneOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9A-Za-z._+-]{1,64}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "additionalProperties": false,
@@ -5245,7 +5253,15 @@
     },
     "version": {
      "description": "№193: версия из User-Agent heartbeat источника; старые сборки — null",
-     "oneOf": [{"type": "string", "pattern": "^[0-9A-Za-z._+-]{1,64}$"}, {"type": "null"}]
+     "oneOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9A-Za-z._+-]{1,64}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
     },
     "segments": {
      "type": "array",
@@ -5438,6 +5454,184 @@
     "section",
     "rows",
     "truncated"
+   ],
+   "additionalProperties": false
+  },
+  "WorstHost": {
+   "type": "object",
+   "properties": {
+    "asset_uid": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string"
+    },
+    "color": {
+     "type": "string",
+     "enum": [
+      "green",
+      "yellow",
+      "red",
+      "grey"
+     ]
+    },
+    "cpu": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "memory": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "disk": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "cpu_level": {
+     "type": "string",
+     "enum": [
+      "",
+      "warn",
+      "crit"
+     ]
+    },
+    "memory_level": {
+     "type": "string",
+     "enum": [
+      "",
+      "warn",
+      "crit"
+     ]
+    },
+    "disk_level": {
+     "type": "string",
+     "enum": [
+      "",
+      "warn",
+      "crit"
+     ]
+    }
+   },
+   "required": [
+    "asset_uid",
+    "name",
+    "color",
+    "cpu",
+    "memory",
+    "disk",
+    "cpu_level",
+    "memory_level",
+    "disk_level"
+   ],
+   "additionalProperties": false
+  },
+  "NodeSummary": {
+   "description": "Итоговый макет 57: сводка узла дерева «Состояния» (GET /api/v1/rsm/summary)",
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "site",
+      "direction",
+      "system",
+      "environment",
+      "component"
+     ]
+    },
+    "id": {
+     "type": "string"
+    },
+    "site": {
+     "type": "string"
+    },
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "green": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "yellow": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "red": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "grey": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "fresh": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "stale": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "alarms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "alarms_crit": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "baseline": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "conflicts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "metrics": {
+     "type": "boolean"
+    },
+    "worst": {
+     "type": "array",
+     "maxItems": 3,
+     "items": {
+      "$ref": "#/$defs/WorstHost"
+     }
+    },
+    "computed_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "kind",
+    "id",
+    "site",
+    "hosts",
+    "green",
+    "yellow",
+    "red",
+    "grey",
+    "fresh",
+    "stale",
+    "alarms",
+    "alarms_crit",
+    "baseline",
+    "conflicts",
+    "metrics",
+    "worst",
+    "computed_at"
    ],
    "additionalProperties": false
   }

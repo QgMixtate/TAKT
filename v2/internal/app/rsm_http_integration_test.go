@@ -552,6 +552,28 @@ func TestC54RSMHTTP(t *testing.T) {
 		}
 	}
 	get("/api/v1/rsm/health/sites", "SiteHealthList")
+	// итоговый макет 57: сводка узла — цвета хостов сходятся с числом хостов, у среды и направления те же хосты
+	type nodeSummary struct {
+		Hosts, Green, Yellow, Red, Grey, Fresh, Stale, Alarms, Baseline int
+		Worst                                                           []any `json:"worst"`
+	}
+	var ss, se, sd nodeSummary
+	_ = json.Unmarshal(get("/api/v1/rsm/summary?kind=system&id="+service.UID, "NodeSummary"), &ss)
+	if ss.Hosts < 1 || ss.Green+ss.Yellow+ss.Red+ss.Grey != ss.Hosts || ss.Worst == nil {
+		t.Fatalf("system summary: %+v", ss)
+	}
+	_ = json.Unmarshal(get("/api/v1/rsm/summary?kind=environment&id="+env.ID, "NodeSummary"), &se)
+	_ = json.Unmarshal(get("/api/v1/rsm/summary?kind=direction&id="+dir.UID, "NodeSummary"), &sd)
+	if se.Hosts != ss.Hosts || sd.Hosts < ss.Hosts {
+		t.Fatalf("environment/direction summary: %+v %+v %+v", ss, se, sd)
+	}
+	get("/api/v1/rsm/summary?kind=component&id="+comp.ID+"&site=nowhere", "NodeSummary")
+	get("/api/v1/rsm/summary?kind=direction", "NodeSummary")
+	for _, bad := range []string{"kind=host&id=" + service.UID, "kind=system&id=x", "kind=system", "kind=system&id=" + service.UID + "&extra=1"} {
+		if code, _, _ := b.request(t, "GET", "/api/v1/rsm/summary?"+bad, "", "", "", nil); code != 400 && code != 422 {
+			t.Fatal("bad summary query", bad, code)
+		}
+	}
 	for _, by := range []string{"site", "owner", "system", "os"} {
 		get("/api/v1/hosts/tree?by="+by, "HostTree")
 	}

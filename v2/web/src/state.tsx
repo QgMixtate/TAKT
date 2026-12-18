@@ -1,6 +1,6 @@
 import {FilterBar,filterRows,useFilter,useRows,type FDef,type FField} from './filters';
 import {createContext,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type Alarm,type HostMetrics,type InfraCard,type InfraNode,type RSMColor,type RSMOverview,type RSMReason,type RSMSystemDetail,type RSMSystemState} from './api';
+import {api,ApiError,errorMessage,type Alarm,type HostMetrics,type InfraCard,type InfraNode,type RSMColor,type RSMNodeSummary,type RSMSummaryKind,type RSMOverview,type RSMReason,type RSMSystemDetail,type RSMSystemState} from './api';
 import {reasonText} from './rsm';
 import {useLoad} from './ui';
 import {Acts,Drop,n,plural,since,seen} from './mk';
@@ -22,8 +22,9 @@ const colorOf=(c:Counts):RSMColor=>c.red?'red':c.yellow?'yellow':c.green?'green'
 
 type Step={level:string;name:string;color:RSMColor};
 type MetricSel={metric:string;label:string;title:string;value:number|null;series:[number,number|null][];alarm:Alarm|null;host:string};
-type Sel={key:string;path:Step[];reasons:RSMReason[];asset_uid?:string;service_uid?:string;component_id?:string;metric?:MetricSel};
-const Ctx=createContext<{sel:Sel|null;pick:(s:Sel)=>void;onlyBad:boolean}>({sel:null,pick:()=>{},onlyBad:true});
+type Scope={kind:RSMSummaryKind;id:string;site?:string};
+type Sel={key:string;path:Step[];reasons:RSMReason[];asset_uid?:string;service_uid?:string;component_id?:string;metric?:MetricSel;scope?:Scope;sub?:string};
+const Ctx=createContext<{sel:Sel|null;pick:(s:Sel)=>void;onlyBad:boolean;dirs?:Map<string,string>}>({sel:null,pick:()=>{},onlyBad:true});
 const keyOf=(p:Step[])=>p.map(x=>x.level+':'+x.name).join('/');
 
 // Строка дерева: «−/+ ● уровень  Имя  пояснение» (макет 01, одна колонка «Объект»)
@@ -91,23 +92,23 @@ function ComponentHosts({id,sys,depth,site,trail,nav}:{id:string;sys:string;dept
 }
 
 function SystemNode({s,color,depth,trail,site,counts,nav}:{s:RSMSystemState;color:RSMColor;depth:number;trail:Step[];site?:string;counts?:Counts;nav:Nav}){
- const {onlyBad}=useContext(Ctx);
+ const {onlyBad,dirs}=useContext(Ctx);const dirName=s.direction_uid?dirs?.get(s.direction_uid):undefined;
  const [d,setD]=useState<RSMSystemDetail|null>(null),[err,setErr]=useState<unknown>(null);
  const load=()=>{if(!d)api.rsmSystem(s.service_uid).then(setD).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)nav.onExpired()})};
  const step:Step={level:'система',name:s.name,color};
- return <TRow depth={depth} level="система" color={color} name={s.name} sub={'критичность '+(critWord[s.criticality]??s.criticality)+(counts?' · '+hostsN(counts.green+counts.yellow+counts.red+counts.grey):'')} trail={trail} load={load} extra={{reasons:s.state.reasons,service_uid:s.service_uid}}>
+ return <TRow depth={depth} level="система" color={color} name={s.name} sub={'критичность '+(critWord[s.criticality]??s.criticality)+(counts?' · '+hostsN(counts.green+counts.yellow+counts.red+counts.grey):'')} trail={trail} load={load} extra={{reasons:s.state.reasons,service_uid:s.service_uid,scope:{kind:'system',id:s.service_uid,site},sub:'система'+(dirName?' · '+dirName:'')}}>
   {err?<tr><td><div className="err">{errorMessage(err)}</div></td></tr>:!d?<tr><td className="t2" style={{paddingLeft:(depth+1)*27+40}}>Загрузка…</td></tr>:<>
    {d.environments.map(e=>{const ec=e.state?.color??'grey';if(onlyBad&&ec==='green'&&!d.environments.every(x=>(x.state?.color??'grey')==='green'))return null;const es:Step={level:'среда',name:e.name,color:ec};
-    return <TRow key={e.environment_id} depth={depth+1} level="среда" color={ec} name={e.name} sub={e.state?hostsN(e.state.hosts):''} trail={[...trail,step]} startOpen={ec!=='green'} extra={{reasons:e.state?.reasons??[],service_uid:s.service_uid}}>
+    return <TRow key={e.environment_id} depth={depth+1} level="среда" color={ec} name={e.name} sub={e.state?hostsN(e.state.hosts):''} trail={[...trail,step]} startOpen={ec!=='green'} extra={{reasons:e.state?.reasons??[],service_uid:s.service_uid,scope:{kind:'environment',id:e.environment_id,site},sub:'среда · '+s.name}}>
      {e.components.filter(c=>!onlyBad||(c.state?.color??'grey')!=='green'||e.components.every(x=>(x.state?.color??'grey')==='green')).map(c=>{const cc=c.state?.color??'grey';
-      return <TRow key={c.component_id} depth={depth+2} level="компонент" color={cc} name={c.name} sub={c.state?hostsN(c.state.hosts):''} trail={[...trail,step,es]} startOpen={cc!=='green'} extra={{reasons:c.state?.reasons??[],service_uid:s.service_uid,component_id:c.component_id}}>
+      return <TRow key={c.component_id} depth={depth+2} level="компонент" color={cc} name={c.name} sub={c.state?hostsN(c.state.hosts):''} trail={[...trail,step,es]} startOpen={cc!=='green'} extra={{reasons:c.state?.reasons??[],service_uid:s.service_uid,component_id:c.component_id,scope:{kind:'component',id:c.component_id,site},sub:'компонент · '+s.name+' · '+e.name}}>
        <ComponentHosts id={c.component_id} sys={s.service_uid} depth={depth+3} site={site} trail={[...trail,step,es,{level:'компонент',name:c.name,color:cc}]} nav={nav}/></TRow>})}
      {onlyBad?<GreenGroup depth={depth+2} level="компоненты" count={e.components.filter(c=>(c.state?.color??'grey')==='green').length&&!e.components.every(x=>(x.state?.color??'grey')==='green')?e.components.filter(c=>(c.state?.color??'grey')==='green').length:0}>
-      {e.components.filter(c=>(c.state?.color??'grey')==='green').map(c=><TRow key={c.component_id} depth={depth+2} level="компонент" color="green" name={c.name} sub={c.state?hostsN(c.state.hosts):''} trail={[...trail,step,es]} extra={{reasons:[],service_uid:s.service_uid,component_id:c.component_id}}>
+      {e.components.filter(c=>(c.state?.color??'grey')==='green').map(c=><TRow key={c.component_id} depth={depth+2} level="компонент" color="green" name={c.name} sub={c.state?hostsN(c.state.hosts):''} trail={[...trail,step,es]} extra={{reasons:[],service_uid:s.service_uid,component_id:c.component_id,scope:{kind:'component',id:c.component_id,site},sub:'компонент · '+s.name+' · '+e.name}}>
        <ComponentHosts id={c.component_id} sys={s.service_uid} depth={depth+3} site={site} trail={[...trail,step,es,{level:'компонент',name:c.name,color:'green'}]} nav={nav}/></TRow>)}</GreenGroup>:null}
     </TRow>})}
    {onlyBad?<GreenGroup depth={depth+1} level="среды" count={d.environments.some(x=>(x.state?.color??'grey')!=='green')?d.environments.filter(x=>(x.state?.color??'grey')==='green').length:0}>
-    {d.environments.filter(x=>(x.state?.color??'grey')==='green').map(e=><TRow key={e.environment_id} depth={depth+1} level="среда" color="green" name={e.name} sub={e.state?hostsN(e.state.hosts):''} trail={[...trail,step]} extra={{reasons:[],service_uid:s.service_uid}}/>)}</GreenGroup>:null}
+    {d.environments.filter(x=>(x.state?.color??'grey')==='green').map(e=><TRow key={e.environment_id} depth={depth+1} level="среда" color="green" name={e.name} sub={e.state?hostsN(e.state.hosts):''} trail={[...trail,step]} extra={{reasons:[],service_uid:s.service_uid,scope:{kind:'environment',id:e.environment_id,site},sub:'среда · '+s.name}}/>)}</GreenGroup>:null}
   </>}
  </TRow>;
 }
@@ -121,6 +122,39 @@ function Spark({points,limit}:{points:[number,number|null][];limit:number|null})
  return <svg viewBox={`0 0 ${W} ${H}`} className="spark" role="img" aria-label="График за последний час">
   {limit!=null?<line x1={0} x2={W} y1={Y(limit)} y2={Y(limit)} stroke="#C4251A" strokeDasharray="6 5" strokeWidth={1.5}/>:null}
   <polyline fill="none" stroke="#1F2E48" strokeWidth={1.8} points={pts.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')}/></svg>;
+}
+
+// Итоговый макет 57: сводка выбранного узла — полоса цветов хостов, актуальность, тревоги, эталон, расхождения,
+// три худших хоста по ЦП/памяти/диску; «Карточка системы» (или компонента), «Хосты · N», в «⋯» — «Тревоги».
+const pct=(v:number|null,l:string)=>v==null?<span className="t2">—</span>:<span className={l==='crit'?'bad-t':l==='warn'?'warn-t':''}>{Math.round(v)} %</span>;
+function SummarySide({sel,scope,nav,onClose,onOpenAlarms,onOpenReconcile,onOpenHosts}:{sel:Sel;scope:Scope;nav:Nav;onClose:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:()=>void}){
+ const [x,err]=useLoad<RSMNodeSummary>(()=>api.rsmSummary(scope.kind,scope.id,scope.site),[scope.kind,scope.id,scope.site??''],nav.onExpired);
+ const me=sel.path[sel.path.length-1];
+ const color:RSMColor=x?(x.red?'red':x.yellow?'yellow':x.green?'green':me.color):me.color;
+ const seg=(v:number,c:string)=>v&&x?.hosts?<span style={{flex:v,background:c}}/>:null;
+ return <div className="side-r slide sm-side" role="complementary" aria-label={'Сводка: '+me.level+' '+me.name} style={{width:440}}>
+  <div className="dh"><h2 className="sm-h">{me.name} <span className={'tag '+colorTag[color][0]}>{colorTag[color][1]}</span></h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="sub">{sel.sub??me.level}{x?' · '+hostsN(x.hosts):''}</div>
+  {err?<div className="err" role="alert">{errorMessage(err)}</div>:!x?<p className="t2">Загрузка…</p>:<>
+   <div className="card sm-card">
+    <div className="sm-bar" aria-hidden="true">{x.hosts?<>{seg(x.green,'var(--ok)')}{seg(x.yellow,'#D4A019')}{seg(x.red,'var(--bad)')}{seg(x.grey,'#A9B3C1')}</>:<span style={{flex:1,background:'#E3E8EF'}}/>}</div>
+    <div className="sm-leg"><span><Dot c="green"/>{n(x.green)} норма</span><span><Dot c="yellow"/>{n(x.yellow)} предупреждение</span><span><Dot c="red"/>{n(x.red)} авария</span>{x.grey?<span><Dot c="grey"/>{n(x.grey)} нет данных</span>:null}</div>
+    <div className="lst big">
+     <div><span>Актуальность</span><b>{x.hosts?Math.round(x.fresh/x.hosts*100)+' %'+(x.stale?' · '+n(x.stale)+' '+plural(x.stale,'устарел','устарели','устарели'):''):'хостов нет'}</b></div>
+     <div><span>Тревоги</span>{x.alarms&&onOpenAlarms?<button className="a" onClick={onOpenAlarms}>{n(x.alarms)} {plural(x.alarms,'открыта','открыты','открыто')}{x.alarms_crit?' · '+n(x.alarms_crit)+' '+plural(x.alarms_crit,'авария','аварии','аварий'):''}</button>:<b>{x.alarms?n(x.alarms)+' открыто':'нет'}</b>}</div>
+     <div><span>Не по эталону</span><b>{x.baseline?hostsN(x.baseline):'нет'}</b></div>
+     <div><span>Расхождения</span>{x.conflicts&&onOpenReconcile?<button className="a" onClick={onOpenReconcile}>{n(x.conflicts)} в «Сверке»</button>:<b>{x.conflicts?n(x.conflicts):'нет'}</b>}</div>
+    </div>
+   </div>
+   {x.worst.length?<div className="card"><div className="sm-wh"><h3>Худшие хосты</h3><span className="t2">ЦП · память · диск</span></div><table className="sm-worst"><tbody>
+    {x.worst.map(w=><tr key={w.asset_uid}><td><Dot c={w.color}/><button className="a" onClick={()=>nav.onOpenAsset(w.asset_uid)}>{w.name}</button></td><td>{pct(w.cpu,w.cpu_level)}</td><td>{pct(w.memory,w.memory_level)}</td><td>{pct(w.disk,w.disk_level)}</td></tr>)}
+   </tbody></table></div>:null}
+  </>}
+  <Acts items={[scope.kind==='component'&&!!sel.service_uid?{label:'Карточка компонента',primary:true,run:()=>nav.onOpenComponent(scope.id,sel.service_uid!)}
+    :sel.service_uid?{label:'Карточка системы',primary:true,run:()=>nav.onOpenSystem(sel.service_uid!)}:null,
+   !!onOpenHosts&&{label:'Хосты'+(x?' · '+n(x.hosts):''),run:onOpenHosts},
+   !!onOpenAlarms&&{label:'Тревоги',run:onOpenAlarms}]}/>
+ </div>;
 }
 
 function Side({sel,company,csrf,canWrite,nav,onClose,onRules}:{sel:Sel;company:RSMColor;csrf:string;canWrite:boolean;nav:Nav;onClose:()=>void;onRules?:()=>void}){
@@ -161,7 +195,7 @@ function Side({sel,company,csrf,canWrite,nav,onClose,onRules}:{sel:Sel;company:R
 }
 
 type Slice='site'|'direction';
-export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenAsset,onExpired,onOpenRules,onOpenAlarms}:{csrf:string;canWrite:boolean;onOpenRules?:()=>void;onOpenAlarms?:()=>void}&Nav){
+export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenAsset,onExpired,onOpenRules,onOpenAlarms,onOpenReconcile,onOpenHosts}:{csrf:string;canWrite:boolean;onOpenRules?:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:()=>void}&Nav){
  const nav:Nav={onOpenSystem,onOpenComponent,onOpenAsset,onExpired};
  const [axis,setAxis]=useState<'systems'|'infra'>('systems'),[sel,setSel]=useState<Sel|null>(null);
  // Шаблон 19: «Представление» — только не зелёные / все; чипы — разрез, критичность, направление, цвет.
@@ -172,6 +206,7 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const [sites,sitesErr]=useLoad(()=>api.rsmSiteHealth(),[],onExpired);
  useEffect(()=>setSel(null),[slice,axis]);
  const company:RSMColor=ov?.state?.color??'grey';
+ const dirMap=useMemo(()=>new Map((ov?.directions??[]).map(d=>[d.direction_uid,d.name])),[ov]);
  const byUid=useMemo(()=>new Map((systems??[]).map(s=>[s.service_uid,s])),[systems]);
  const ql=q.trim().toLowerCase();
  const critOf=(s:RSMSystemState)=>s.criticality==='high'||s.criticality==='critical'?'high':'low';
@@ -193,15 +228,15 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
   const node=(v:typeof list[number])=><SystemNode key={v.full.service_uid+(site??'')} s={v.full} color={v.color} depth={depth} trail={trail} site={site} counts={v.counts} nav={nav}/>;
   return <>{(onlyBad?bad:list).map(node)}{onlyBad?<GreenGroup depth={depth} level="системы" count={good.length}>{good.map(node)}</GreenGroup>:null}</>};
  const siteNode=(v:typeof siteRows[number],i:number)=>{const step:Step={level:'площадка',name:v.st.name,color:v.color};
-  return <TRow key={v.st.site_id} depth={0} level="площадка" color={v.color} name={v.st.name} sub={hostsN(v.st.hosts)+' · '+n(v.st.systems.length)+' '+plural(v.st.systems.length,'система','системы','систем')} trail={[]} startOpen={i===0&&v.color!=='green'} extra={{reasons:[]}}>
+  return <TRow key={v.st.site_id} depth={0} level="площадка" color={v.color} name={v.st.name} sub={hostsN(v.st.hosts)+' · '+n(v.st.systems.length)+' '+plural(v.st.systems.length,'система','системы','систем')} trail={[]} startOpen={i===0&&v.color!=='green'} extra={{reasons:[],scope:{kind:'site',id:v.st.site_id},sub:'площадка · '+n(v.st.systems.length)+' '+plural(v.st.systems.length,'система','системы','систем')}}>
    {sysList(v.list.map(x=>({full:x.full,color:capped(x.full,x.x),counts:x.x})),1,[step],v.st.name)}</TRow>};
  const dirRows=(ov?.directions??[]).map(d=>{const list=(systems??[]).filter(x=>x.direction_uid===d.direction_uid&&okSys(x));if((ql||crit)&&!list.length)return null;const color=d.state?.color??'grey';const step:Step={level:'направление',name:d.name,color};
-  return <TRow key={d.direction_uid} depth={0} level="направление" color={color} name={d.name} sub={n(list.length)+' '+plural(list.length,'система','системы','систем')} trail={[]} extra={{reasons:d.state?.reasons??[]}}>{sysList(list.map(s=>({full:s,color:s.state.color})),1,[step])}</TRow>});
+  return <TRow key={d.direction_uid} depth={0} level="направление" color={color} name={d.name} sub={n(list.length)+' '+plural(list.length,'система','системы','систем')} trail={[]} extra={{reasons:d.state?.reasons??[],scope:{kind:'direction',id:d.direction_uid},sub:'направление · '+n(list.length)+' '+plural(list.length,'система','системы','систем')}}>{sysList(list.map(s=>({full:s,color:s.state.color})),1,[step])}</TRow>});
  const noDir=(systems??[]).filter(x=>!x.direction_uid&&okSys(x));
  const head=company==='red'?'авария':company==='yellow'?'внимание':company==='green'?'всё в норме':'нет данных';
  const cnt={green:0,yellow:0,red:0,grey:0} as Counts;for(const s of systems??[])cnt[s.state.color]++;
  const axisSeg=<div className="seg dark" role="group" aria-label="Ось"><button className={axis==='systems'?'on':''} aria-pressed={axis==='systems'} onClick={()=>setAxis('systems')}>Ось: Системы</button><button className={axis==='infra'?'on':''} aria-pressed={axis==='infra'} onClick={()=>setAxis('infra')}>Ось: Инфраструктура</button></div>;
- return <Ctx.Provider value={{sel,pick:setSel,onlyBad}}><div className="mk state">
+ return <Ctx.Provider value={{sel,pick:setSel,onlyBad,dirs:dirMap}}><div className="mk state">
   {axis==='systems'?<div className="hdr" style={{paddingBottom:12}}>
    <h1><span className="st-sun" style={{background:dotBg[company]}}/> Компания: {head} <span className="t2" style={{fontSize:14,fontWeight:400,fontFamily:'Inter,sans-serif'}}>{n(badSites.length)} {plural(badSites.length,'площадка','площадки','площадок')} · {n(critRed)} {plural(critRed,'критичная система','критичные системы','критичных систем')}</span><span className="acts">{axisSeg}</span></h1>
   </div>:<div className="hdr" style={{paddingBottom:0}}><h1>Состояние<span className="acts">{axisSeg}</span></h1>
@@ -211,12 +246,12 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
    {sitesErr?<div className="err" role="alert">{errorMessage(sitesErr)}</div>:null}
    <div className="card" style={{overflow:'hidden'}}><table className="st-table"><thead><tr><th>Объект</th></tr></thead><tbody>
     {slice==='site'?<>{(onlyBad?badSites:siteRows).map(siteNode)}{onlyBad?<GreenGroup depth={0} level="площадки" count={goodSites.length} names={goodSites.map(v=>v.st.name).join(', ')}>{goodSites.map(siteNode)}</GreenGroup>:null}</>
-     :<>{dirRows}{noDir.length?<TRow depth={0} level="направление" color={noDir.reduce((a,s)=>rank[s.state.color]>rank[a]?s.state.color:a,'grey' as RSMColor)} name="Без направления" sub={n(noDir.length)+' '+plural(noDir.length,'система','системы','систем')} trail={[]} extra={{reasons:[]}}>{sysList(noDir.map(s=>({full:s,color:s.state.color})),1,[{level:'направление',name:'Без направления',color:'grey'}])}</TRow>:null}</>}
+     :<>{dirRows}{noDir.length?<TRow depth={0} level="направление" color={noDir.reduce((a,s)=>rank[s.state.color]>rank[a]?s.state.color:a,'grey' as RSMColor)} name="Без направления" sub={n(noDir.length)+' '+plural(noDir.length,'система','системы','систем')} trail={[]} extra={{reasons:[],scope:{kind:'direction',id:''},sub:'направление · '+n(noDir.length)+' '+plural(noDir.length,'система','системы','систем')}}>{sysList(noDir.map(s=>({full:s,color:s.state.color})),1,[{level:'направление',name:'Без направления',color:'grey'}])}</TRow>:null}</>}
     {systems&&!systems.length?<tr className="empty-row"><td>Систем пока нет — заведите первую в «Системах»</td></tr>:null}
     {systems&&slice==='site'&&sites&&!siteRows.length&&systems.length?<tr className="empty-row"><td>{ql||crit?'По фильтру ничего нет':'Площадок с системами нет'}</td></tr>:null}
     {onlyBad&&slice==='site'&&sites&&siteRows.length&&!badSites.length?<tr className="empty-row"><td>Всё в норме — выберите «Представление: Все», чтобы раскрыть дерево</td></tr>:null}
    </tbody></table></div>
-  </div>{sel?<Side sel={sel} company={company} csrf={csrf} canWrite={canWrite} nav={nav} onClose={()=>setSel(null)} onRules={onOpenRules}/>:null}</div>}
+  </div>{sel?.scope&&!sel.metric&&!sel.asset_uid?<SummarySide key={sel.key} sel={sel} scope={sel.scope} nav={nav} onClose={()=>setSel(null)} onOpenAlarms={onOpenAlarms} onOpenReconcile={onOpenReconcile} onOpenHosts={onOpenHosts}/>:sel?<Side sel={sel} company={company} csrf={csrf} canWrite={canWrite} nav={nav} onClose={()=>setSel(null)} onRules={onOpenRules}/>:null}</div>}
  </div></Ctx.Provider>;
 }
 

@@ -381,6 +381,15 @@ func (r *Registry) hostRegistryHandlers(h map[string]rsmRoute) {
 		out, e := r.RSMSiteHealth(ctx, id)
 		reply(w, req, out, e)
 	})
+	// итоговый макет 57: сводка выбранного узла дерева «Состояния»
+	h["GET /api/v1/rsm/summary"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		q, ok := queryOnly(w, req, "kind", "id", "site")
+		if !ok {
+			return
+		}
+		out, e := r.RSMNodeSummary(ctx, id, q.Get("kind"), q.Get("id"), q.Get("site"))
+		reply(w, req, out, e)
+	})
 	// C58.12 (макет 31): основной пользователь хоста — входы за 30 дн, «Закрепить вручную» и снятие закрепления
 	h["GET /api/v1/hosts/{asset_uid}/main-user"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
 		if _, ok := queryOnly(w, req); !ok {
