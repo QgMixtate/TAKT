@@ -1575,3 +1575,12 @@ button.chip{cursor:pointer}
 /* макет 58: «Сбор метрик» — число объектов вправо, «Кого мониторит» в одну строку; метка «нет метрик» в заголовке панели */
 .mk .mon-src td.num,.mk .mon-src th:nth-child(3){text-align:right}.mk .mon-src td.ell{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mk .mon-src tr.click{cursor:pointer}.mk .side-r .dh h2 .tag{vertical-align:3px;margin-left:6px}
+/* Макет 61: панель хоста — метрики за 24 ч */
+.hup-head h2 .state-pill{margin-left:10px;vertical-align:middle;font-size:13px}
+.hp-h{display:flex;align-items:baseline;justify-content:space-between}.hp-h .muted{font-weight:400;font-size:13px}
+.hp-metrics{width:100%;border-collapse:collapse;font-size:14px}.hp-metrics td{padding:8px 16px;border-bottom:1px solid var(--line-2)}.hp-metrics tr:last-child td{border-bottom:0}
+.hp-metrics td:first-child{width:110px}.hp-metrics td.num{text-align:right;font-weight:600;white-space:nowrap;width:60px}.hp-sp{padding:6px 4px!important}
+.hp-spark{display:block;width:100%;height:34px}
+.hp-more{position:relative}.hp-menu{position:absolute;left:0;top:calc(100% + 4px);background:var(--panel,#fff);border:1px solid var(--line-2);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);z-index:5;min-width:240px;padding:4px}
+.hp-menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 10px;font:inherit;cursor:pointer;border-radius:6px}.hp-menu button:hover{background:var(--line-2)}
+.hup-actions .button{white-space:nowrap}

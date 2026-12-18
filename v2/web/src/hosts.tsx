@@ -1,6 +1,6 @@
 import {LabelChips,useLabels} from './labels';
 import {Fragment,useEffect,useMemo,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type HostCoverage,type HostSupport,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser} from './api';
+import {api,ApiError,errorMessage,type HostCoverage,type HostSupport,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser,type HostMonitor,type HostMetrics,type MetricSeries,type Alarm,type Threshold} from './api';
 import {TicketDialog} from './cards';
 import {fmt,useLoad} from './ui';
 
@@ -8,16 +8,16 @@ import {fmt,useLoad} from './ui';
 // команда → ответственный, система → компонент, ОС → версия), фильтры-чипы, сортировка по колонкам, выбор колонок,
 // группировка страницы, 100/250/500 строк, выгрузка CSV по фильтру и массовые действия по выбору или по фильтру.
 type TreeBy='site'|'owner'|'system'|'os';
-type Col='ip'|'os'|'class'|'site'|'freshness'|'data'|'sources'|'owner'|'system'|'last'|'user'|'department';
-const colNames:Record<Col,string>={ip:'IP',os:'ОС',class:'Тип',site:'Площадка',freshness:'Актуальность',data:'Данные',sources:'Источник',owner:'Ответственный',system:'Система',last:'Сбор',user:'Основной пользователь',department:'Подразделение'};
+type Col='state'|'ip'|'os'|'class'|'site'|'freshness'|'data'|'sources'|'owner'|'system'|'last'|'user'|'department';
+const colNames:Record<Col,string>={state:'Состояние',ip:'IP',os:'ОС',class:'Тип',site:'Площадка',freshness:'Актуальность',data:'Данные',sources:'Источник',owner:'Ответственный',system:'Система',last:'Сбор',user:'Основной пользователь',department:'Подразделение'};
 const defaultCols:Col[]=['ip','os','freshness','sources','owner','system']; // итоговый макет 07
-const sortOf:Partial<Record<Col|'name',string>>={name:'name',ip:'ip',os:'os',freshness:'freshness',owner:'owner',system:'system',last:'last',user:'user',department:'department'};
+const sortOf:Partial<Record<Col|'name',string>>={name:'name',ip:'ip',os:'os',freshness:'freshness',owner:'owner',system:'system',last:'last',user:'user',department:'department',state:'state'};
 const treeNames:Record<TreeBy,string>={site:'Площадка → сегмент',owner:'Команда → ответственный',system:'Система → среда → компонент',os:'ОС → версия'};
 const familyNames:Record<string,string>={windows:'Windows',linux:'Linux',macos:'macOS',network:'Сетевые ОС',other:'Другие',unknown:'ОС не определена'};
 const classNames:Record<string,string>={server:'сервер',workstation:'рабочая станция',virtual_machine:'виртуальная машина',network_device:'сетевое устройство',printer:'принтер',unknown:'не определён'};
 const freshNames:Record<string,[string,string]>={fresh:['актуально','state-ok'],stale:['устарело','state-unavailable'],unknown:['нет сведений','state-unknown'],partial:['неполные','state-partial']};
 const srcNames:Record<string,string>={agent:'агент',collector:'коллектор',portable:'автономный аудит',ssh:'SSH',winrm:'WinRM',snmp:'SNMP'};
-const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness'] as const;
+const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness','alarm'] as const;
 type Filter=Partial<Record<typeof filterKeys[number],string>>;
 // «Смирнова Ольга Викторовна» → «Смирнова О. В.» (макет 31)
 const shortName=(n:string)=>{const [f,...r]=n.trim().split(/\s+/);return r.length?f+' '+r.map(x=>x[0]+'.').join(' '):n};
@@ -25,15 +25,27 @@ const when=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',
 const roleNames:Record<string,string>={accountable:'Ответственный',business_owner:'Бизнес-владелец',technical:'Технический ответственный',custodian:'Пользователь (хранитель)'};
 
 // «Представление» (макет 5): готовые наборы фильтров и свои, сохранённые в браузере.
-type View={name:string;filter:Filter;labels?:Record<string,string>;cols?:Col[]};
-const presets:View[]=[{name:'Все',filter:{}},{name:'Устарели',filter:{freshness:'stale'}},{name:'Рабочие места',filter:{class:'workstation'},labels:{class:'рабочее место'},cols:['os','user','department']},{name:'Серверы без свежего сбора',filter:{class:'server',freshness:'stale'}},{name:'Неполные данные',filter:{freshness:'partial'}},{name:'Без ответственного',filter:{owner:'none'},labels:{owner:'резерв площадки'}},{name:'Вне систем',filter:{system:'none'},labels:{system:'вне систем'}},{name:'Нет сведений о сборе',filter:{freshness:'unknown'}}];
+type View={name:string;filter:Filter;labels?:Record<string,string>;cols?:Col[];sort?:string;desc?:boolean};
+const presets:View[]=[{name:'Все',filter:{}},{name:'С тревогами',filter:{alarm:'open'},labels:{alarm:'авария, предупреждение'},cols:['ip','os','state'],sort:'state',desc:true},{name:'Устарели',filter:{freshness:'stale'}},{name:'Рабочие места',filter:{class:'workstation'},labels:{class:'рабочее место'},cols:['os','user','department']},{name:'Серверы без свежего сбора',filter:{class:'server',freshness:'stale'}},{name:'Неполные данные',filter:{freshness:'partial'}},{name:'Без ответственного',filter:{owner:'none'},labels:{owner:'резерв площадки'}},{name:'Вне систем',filter:{system:'none'},labels:{system:'вне систем'}},{name:'Нет сведений о сборе',filter:{freshness:'unknown'}}];
 function loadViews():View[]{try{const v=JSON.parse(localStorage.getItem('takt.hosts.views')??'[]');if(Array.isArray(v))return v.filter(x=>x&&typeof x.name==='string'&&x.filter&&typeof x.filter==='object')}catch{/* хранилище недоступно */}return []}
 const sameFilter=(a:Filter,b:Filter)=>{const k=(f:Filter)=>JSON.stringify(Object.entries(f).filter(([x,v])=>x!=='q'&&v).sort());return k(a)===k(b)};
 const age=(v:string|null)=>{if(!v)return '';const h=Math.floor((Date.now()-new Date(v).getTime())/3600000);return h<1?'':h<48?h+' ч':Math.floor(h/24)+' дн'};
 
 function loadCols():Col[]{try{const v=JSON.parse(localStorage.getItem('takt.hosts.cols.v2')??'null');if(Array.isArray(v)&&v.every(x=>x in colNames))return v as Col[]}catch{/* хранилище недоступно */}return defaultCols}
 
-export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onExpired}:{onRefresh:()=>void;csrf:string;canWrite:boolean;refresh:number;onOpenAsset:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
+// Макет 61: колонка «Состояние» — худшая открытая тревога («CPU 97 %»), окно тишины/обслуживания или «норма» у хоста с агентом.
+const alarmNames:Record<string,string>={open:'авария, предупреждение',crit:'авария',warn:'предупреждение'};
+const metricShort:Record<string,string>={cpu_pct:'CPU',memory_pct:'память',disk_used_pct:'диск',unreachable:'нет ответа',service_down:'служба'};
+const ddmm=(v:string)=>new Date(v).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'});
+export function alarmText(a:NonNullable<HostMonitor['alarm']>){return a.metric==='unreachable'?'нет ответа':a.metric==='service_down'?'служба '+(a.label||'остановлена'):metricShort[a.metric]+' '+Math.round(a.value)+'\u00a0%'}
+function HostStateCell({h}:{h:RegistryHost}){
+ const m=h.monitor;
+ if(m?.window)return <span className="muted">{m.window.kind==='maintenance'?'обслуживание':'тишина'} до {ddmm(m.window.until)}</span>;
+ if(m?.alarm)return <span className={m.alarm.severity==='crit'?'problem-text':'amber-text'}><span className={'hdot h-'+(m.alarm.severity==='crit'?'red':'yellow')}/> {alarmText(m.alarm)}</span>;
+ return h.sources.includes('agent')?<span><span className="hdot h-green"/> норма</span>:<span className="muted">—</span>;
+}
+
+export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenMonitoring,onOpenSystem,onExpired}:{onRefresh:()=>void;csrf:string;canWrite:boolean;refresh:number;onOpenAsset:(uid:string)=>void;onOpenMonitoring?:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
  const [filter,setFilter]=useState<Filter>({}),[labels,setLabels]=useState<Record<string,string>>({}),[typed,setTyped]=useState('');
  const [sort,setSort]=useState('name'),[desc,setDesc]=useState(false),[offset,setOffset]=useState(0),[limit,setLimit]=useState<100|250|500>(100);
  const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>(''),[viewCols,setViewCols]=useState<Col[]|null>(null),[panel,setPanel]=useState<string|null>(null),[tab,setTab]=useState<'list'|'views'|'coverage'|'support'|'vulns'>('list');
@@ -58,7 +70,7 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
   if(by==='os'){f.os_family=k1;L.os_family=familyNames[k1]??k1;if(k2)f.os=k2,L.os=l2||'—'}
   setFilter(f);setLabels(L);setOffset(0);
  }
- function applyView(v:View){setFilter({q:filter.q,...v.filter});setLabels(v.labels??{});setViewCols(v.cols??null);setOffset(0)}
+ function applyView(v:View){setFilter({q:filter.q,...v.filter});setLabels(v.labels??{});setViewCols(v.cols??null);if(v.sort){setSort(v.sort);setDesc(!!v.desc)}setOffset(0)}
  function saveViews(next:View[]){setViews(next);try{localStorage.setItem('takt.hosts.views',JSON.stringify(next))}catch{/* хранилище недоступно */}}
  function saveView(){const name=window.prompt('Название представления (сохраняется в этом браузере)')?.trim();if(!name)return;const f=Object.fromEntries(Object.entries(filter).filter(([k,v])=>k!=='q'&&v)) as Filter;saveViews([...views.filter(v=>v.name!==name),{name,filter:f,labels}])}
  const allViews=[...presets,...views];const curView=allViews.find(v=>sameFilter(v.filter,filter));
@@ -71,9 +83,10 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
  const chosenCount=allByFilter?Math.min(page?.total??0,1000):sel.length;
  const groups=useMemo(()=>{if(!group)return [['',items]] as [string,RegistryHost[]][];const m=new Map<string,RegistryHost[]>();for(const h of items){const k=group==='os'?(h.os||'ОС не определена'):group==='system'?(h.system_name||'вне систем'):(h.site_name||'без площадки');m.set(k,[...(m.get(k)??[]),h])}return [...m.entries()]},[items,group]);
  const orgLabels=useLabels();
- const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Актуальность',label:'Метка'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
+ const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Актуальность',label:'Метка',alarm:'Состояние'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:k==='alarm'?alarmNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
  const th=(key:'name'|Col,label:string,cls='')=>{const s=sortOf[key];return <th className={cls} aria-sort={s&&sort===s?(desc?'descending':'ascending'):undefined}>{s?<button className="th-sort" onClick={()=>sortBy(s)}>{label}<span className={'sort-mark'+(sort===s?' on':'')}>{sort===s?(desc?' ▼':' ▲'):' ⇅'}</span></button>:label}</th>};
  const cell:Record<Col,(h:RegistryHost)=>ReactNode>={
+  state:h=><HostStateCell h={h}/>,
   ip:h=><span className="mono">{h.ip||'—'}</span>,os:h=>h.os||<span className="muted">нет сведений</span>,class:h=>classNames[h.asset_class]??h.asset_class,site:h=><>{h.site_name}{h.segment?<small className="muted"> · {h.segment}</small>:null}</>,
   freshness:h=>{const k=h.freshness==='fresh'&&h.sections_ok<h.sections_total?'partial':h.freshness;const a=age(h.last_inventory_at);return <span className={'fresh-dot f-'+k} title={freshNames[k][0]}><i/>{a||freshNames[k][0]}</span>},
 
@@ -135,7 +148,7 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenSystem,onEx
      {offset?<button className="link plain" onClick={()=>setOffset(Math.max(0,offset-limit))}>← Назад</button>:null}{offset?' · ':null}<select className="plain-select" aria-label="Строк на странице" value={limit} onChange={e=>{setLimit(Number(e.target.value) as 100|250|500);setOffset(0)}}><option value={100}>100 на странице</option><option value={250}>250 на странице</option><option value={500}>500 на странице</option></select>{page&&offset+items.length<page.total?<> · <button className="link plain next-link" onClick={()=>setOffset(offset+limit)}>Далее →</button></>:null}</div>
    </>}</section>
   </div>
-  {panel?<HostUserPanel key={panel} uid={panel} host={items.find(h=>h.asset_uid===panel)} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onClose={()=>setPanel(null)} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:null}
+  {panel?<HostUserPanel key={panel} uid={panel} host={items.find(h=>h.asset_uid===panel)} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onOpenMonitoring={onOpenMonitoring} onOpenSystem={onOpenSystem} onClose={()=>setPanel(null)} onChanged={()=>setN(x=>x+1)} onExpired={onExpired}/>:null}
   {ticket?<TicketDialog csrf={csrf} title={(items.find(h=>h.asset_uid===sel[0])?.name??'')+(sel.length>1?' и ещё '+(sel.length-1):'')+': '} assetUid={sel[0]} description={sel.length>1?'Хосты: '+items.filter(h=>sel.includes(h.asset_uid)).map(h=>h.name).join(', '):''} onClose={()=>setTicket(false)} onCreated={num=>{setTicket(false);setNote('Создано обращение '+num)}} onExpired={onExpired}/>:null}
  </div>;
 }
@@ -147,23 +160,63 @@ function GroupRows({label,count,span,children}:{label:string;count:number;span:n
 }
 
 // Итоговый макет 31: панель хоста по выбору строки — основной пользователь и входы за 30 дн (данные C58.12).
-function HostUserPanel({uid,host,csrf,canWrite,onOpenAsset,onClose,onChanged,onExpired}:{uid:string;host?:RegistryHost;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onClose:()=>void;onChanged:()=>void;onExpired:()=>void}){
- const [n,setN]=useState(0),[pick,setPick]=useState(false),[subject,setSubject]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
- const [mu,muErr]=useLoad<HostMainUser>(()=>api.hostMainUser(uid),[uid,n],onExpired);
+// Макет 61: панель хоста — метрики за 24 ч (линия, порог пунктиром у метрики с тревогой), тревога и компонент,
+// «Открыть карточку» / «Мониторинг хоста». У рабочих мест и хостов без метрик — основной пользователь (макет 31).
+const sparkLast=(s?:MetricSeries)=>{if(!s)return null;for(let i=s.points.length-1;i>=0;i--){const v=s.points[i][1];if(v!=null)return v}return null};
+const toneColor={crit:'#C4251A',warn:'#C98A0E',ok:'#1E7BB0'} as const;
+function Spark({s,limit,tone,flat}:{s?:MetricSeries;limit:number|null;tone:'crit'|'warn'|'ok';flat?:number|null}){
+ const W=230,H=34,P=3,now=Date.now()/1000,from=now-86400;
+ const x=(t:number)=>P+(t-from)/86400*(W-2*P),y=(v:number)=>H-P-Math.min(100,Math.max(0,v))/100*(H-2*P);
+ let d='',gap=true;for(const [t,v] of s?.points??[]){if(v==null){gap=true;continue}d+=(gap?'M':'L')+x(t).toFixed(1)+' '+y(v).toFixed(1)+' ';gap=false}
+ if(flat!=null)d='M'+P+' '+y(flat).toFixed(1)+' L'+(W-P)+' '+y(flat).toFixed(1);
+ return <svg className="hp-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+  {limit!=null&&tone!=='ok'?<line x1={0} x2={W} y1={y(limit)} y2={y(limit)} stroke={toneColor[tone]} strokeWidth={1.2} strokeDasharray="4 3" vectorEffect="non-scaling-stroke"/>:null}
+  <path d={d} fill="none" stroke={flat!=null?'#1E9E62':toneColor[tone]} strokeWidth={1.6} vectorEffect="non-scaling-stroke"/></svg>;
+}
+const mins=(iso:string)=>{const m=Math.max(1,Math.round((Date.now()-Date.parse(iso))/60000));return m<120?m+' мин':m<2880?Math.round(m/60)+' ч':Math.round(m/1440)+' дн'};
+function HostUserPanel({uid,host,csrf,canWrite,onOpenAsset,onOpenMonitoring,onOpenSystem,onClose,onChanged,onExpired}:{uid:string;host?:RegistryHost;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onOpenMonitoring?:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onClose:()=>void;onChanged:()=>void;onExpired:()=>void}){
+ const [n,setN]=useState(0),[pick,setPick]=useState(false),[more,setMore]=useState(false),[subject,setSubject]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ const [met]=useLoad<HostMetrics|null>(()=>api.hostMetrics(uid,'24h').catch(()=>null),[uid],onExpired);
+ const [al]=useLoad<{items:Alarm[]}|null>(()=>api.alarms({asset:uid,state:'open',limit:20}).catch(()=>null),[uid],onExpired);
+ const [th]=useLoad<{items:Threshold[]}|null>(()=>api.thresholds().catch(()=>null),[],onExpired);
+ const hasMetrics=!!met?.configured&&met.series.length>0;
+ const showUser=!hasMetrics||host?.asset_class==='workstation'||(!!host?.main_user_state&&host.main_user_state!=='none');
+ const [mu,muErr]=useLoad<HostMainUser|null>(()=>showUser?api.hostMainUser(uid):Promise.resolve(null),[uid,n,showUser],onExpired);
  const [subjects]=useLoad<{items:Subject[]}>(()=>pick?api.subjects('person'):Promise.resolve({items:[]}),[pick],onExpired);
  useEffect(()=>{const h=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',h);return()=>window.removeEventListener('keydown',h)},[onClose]);
- async function act(fn:()=>Promise<unknown>){setBusy(true);setErr(null);try{await fn();setPick(false);setN(x=>x+1);onChanged()}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
+ async function act(fn:()=>Promise<unknown>){setBusy(true);setErr(null);try{await fn();setPick(false);setMore(false);setN(x=>x+1);onChanged()}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  const last=(v:string)=>{const d=new Date(v);const today=new Date();return d.toDateString()===today.toDateString()?'сегодня':d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})};
  const how=mu?.state==='manual'?'закреплён вручную':mu?.state==='auto'?'по входам за '+mu.window_days+' дн · авто':mu?.state==='unmatched'?'не определён':'нет входов';
+ const alarms=[...(al?.items??[])].sort((x,y)=>(x.severity==='crit'?0:1)-(y.severity==='crit'?0:1)||Date.parse(x.opened_at)-Date.parse(y.opened_at));
+ const top=alarms[0]??null,worst=top?.severity??host?.monitor?.alarm?.severity;
+ const thr=(m:string)=>th?.items.find(t=>t.metric===m&&t.scope_kind==='default')??null;
+ const row=(m:'cpu_pct'|'memory_pct'|'disk_used_pct',name:string,s?:MetricSeries)=>{
+  const v=sparkLast(s),a=alarms.find(x=>x.metric===m&&(m!=='disk_used_pct'||!s||x.label===''||x.label===s.label)),t=thr(m);
+  const tone:'crit'|'warn'|'ok'=a?a.severity:t&&v!=null&&t.crit_value!=null&&v>=t.crit_value?'crit':t&&v!=null&&t.warn_value!=null&&v>=t.warn_value?'warn':'ok';
+  const limit=tone==='crit'?(t?.crit_value??t?.warn_value??null):(t?.warn_value??t?.crit_value??null);
+  return <tr key={m}><td>{name}</td><td className="hp-sp"><Spark s={s} limit={limit} tone={tone}/></td><td className={'num '+(tone==='crit'?'problem-text':tone==='warn'?'amber-text':'')}>{v==null?'—':Math.round(v)+'\u00a0%'}</td></tr>};
+ const get=(m:MetricSeries['metric'])=>met?.series.find(s=>s.metric===m&&s.stat==='avg');
+ const disk=(met?.series??[]).filter(s=>s.metric==='disk_used_pct').sort((a,b)=>(sparkLast(b)??0)-(sparkLast(a)??0))[0];
+ const avail=met?.availability?.pct_24h??null;
+ const topText=top?(top.metric==='unreachable'?'нет ответа':top.metric==='service_down'?'служба '+(top.label||'остановлена'):(top.metric==='cpu_pct'?'CPU':top.metric==='memory_pct'?'Память':'Диск '+top.label)+' выше '+(()=>{const t=thr(top.metric);const l=top.severity==='crit'?(t?.crit_value??t?.warn_value):(t?.warn_value??t?.crit_value);return l!=null?l+'\u00a0%':'порога'})())+' · '+mins(top.opened_at):'';
  return <div className="side-overlay host-user-panel" role="dialog" aria-label={'Хост '+(host?.name??'')}><button className="side-close" aria-label="Закрыть" onClick={onClose}>×</button>
-  <div className="hup-head"><h2>{host?.name??'…'}</h2><p className="muted">{[host?.os,host?.ip,host?.system_name].filter(Boolean).join(' · ')}</p></div>
+  <div className="hup-head"><h2>{host?.name??'…'}{worst?<span className={'state-pill '+(worst==='crit'?'st-red':'st-yellow')}>{worst==='crit'?'авария':'предупреждение'}</span>:null}</h2><p className="muted">{[host?.os,host?.ip,host?.system_name].filter(Boolean).join(' · ')}</p></div>
   {muErr?<div className="error" role="alert">{errorMessage(muErr)}</div>:null}{err?<div className="error" role="alert">{errorMessage(err)}</div>:null}
-  <section className="panel hup-block"><h3>Основной пользователь</h3><dl>
+  {hasMetrics&&met?<section className="panel hup-block" aria-label="Метрики"><h3 className="hp-h">Метрики<span className="muted">24 ч · {host?.sources.includes('agent')?'агент':'коллектор'}</span></h3><table className="hp-metrics"><tbody>
+   {row('cpu_pct','ЦП',get('cpu_pct'))}{row('memory_pct','Память',get('memory_pct'))}{disk?row('disk_used_pct','Диск '+disk.label,disk):null}
+   {avail!=null?<tr><td>Доступность</td><td className="hp-sp"><Spark limit={null} tone="ok" flat={avail}/></td><td className={'num'+(avail<99?' amber-text':'')}>{Math.round(avail*10)/10}{'\u00a0%'}</td></tr>:null}
+  </tbody></table></section>:null}
+  {hasMetrics?<section className="panel hup-block"><dl>
+   <dt>Тревоги</dt><dd>{top?<button className="link plain" onClick={()=>onOpenMonitoring?.(uid)}>{topText}</button>:<span className="muted">нет</span>}</dd>
+   <dt>Компонент</dt><dd>{host?.component_name&&host.system_uid?<button className="link plain" onClick={()=>onOpenSystem?.(host.system_uid!)}>{host.component_name}</button>:host?.component_name||<span className="muted">вне систем</span>}</dd></dl></section>:null}
+  {showUser?<><section className="panel hup-block"><h3>Основной пользователь</h3><dl>
    <dt>Сотрудник</dt><dd>{mu?.name||(mu?.state==='unmatched'?<span className="amber-text">не определён</span>:'—')}</dd>
    <dt>Подразделение</dt><dd>{mu?.department||'—'}</dd><dt>Учётная запись</dt><dd>{mu?.account||'—'}</dd><dt>Определён</dt><dd>{mu?how:'…'}</dd></dl></section>
-  <section className="panel hup-block"><h3>Входы за {mu?.window_days??30} дн</h3>{mu?.logons.length?<table className="hup-logons"><tbody>{mu.logons.map(l=><tr key={l.account}><td>{l.account}</td><td className="num">{l.days} дн</td><td className="num">{last(l.last)}</td></tr>)}</tbody></table>:<p className="muted pad">Входов нет.</p>}</section>
-  <div className="hup-actions"><button className="button primary-sm" onClick={()=>onOpenAsset(uid)}>Открыть карточку</button>
-   {canWrite?(mu?.state==='manual'?<button className="button" disabled={busy} onClick={()=>void act(()=>api.unpinHostMainUser(csrf,uid))}>Снять закрепление</button>:<button className="button" disabled={busy} onClick={()=>setPick(!pick)}>Закрепить вручную</button>):null}</div>
+  <section className="panel hup-block"><h3>Входы за {mu?.window_days??30} дн</h3>{mu?.logons.length?<table className="hup-logons"><tbody>{mu.logons.map(l=><tr key={l.account}><td>{l.account}</td><td className="num">{l.days} дн</td><td className="num">{last(l.last)}</td></tr>)}</tbody></table>:<p className="muted pad">Входов нет.</p>}</section></>:null}
+  {hasMetrics?<div className="hup-actions"><button className="button primary-sm" onClick={()=>onOpenAsset(uid)}>Открыть карточку</button><button className="button" onClick={()=>onOpenMonitoring?.(uid)}>Мониторинг хоста</button>
+   {canWrite&&showUser?<span className="hp-more"><button className="button" aria-label="Ещё" aria-expanded={more} onClick={()=>setMore(!more)}>⋯</button>{more?<div className="hp-menu" role="menu">{mu?.state==='manual'?<button role="menuitem" disabled={busy} onClick={()=>void act(()=>api.unpinHostMainUser(csrf,uid))}>Снять закрепление пользователя</button>:<button role="menuitem" onClick={()=>{setMore(false);setPick(true)}}>Закрепить пользователя вручную</button>}</div>:null}</span>:null}</div>
+  :<div className="hup-actions"><button className="button primary-sm" onClick={()=>onOpenAsset(uid)}>Открыть карточку</button>
+   {canWrite?(mu?.state==='manual'?<button className="button" disabled={busy} onClick={()=>void act(()=>api.unpinHostMainUser(csrf,uid))}>Снять закрепление</button>:<button className="button" disabled={busy} onClick={()=>setPick(!pick)}>Закрепить вручную</button>):null}</div>}
   {pick?<div className="hup-pick"><select aria-label="Сотрудник" value={subject} onChange={e=>setSubject(e.target.value)}><option value="">сотрудник…</option>{(subjects?.items??[]).filter(s=>s.active).map(s=><option key={s.subject_id} value={s.subject_id}>{s.name}</option>)}</select><button className="button primary-sm" disabled={busy||!subject} onClick={()=>void act(()=>api.pinHostMainUser(csrf,uid,subject))}>Закрепить</button></div>:null}
  </div>;
 }

@@ -3362,6 +3362,90 @@
     "main_user_account": {
      "type": "string",
      "maxLength": 256
+    },
+    "monitor": {
+     "description": "Макет 61: худшая открытая тревога (авария сильнее предупреждения) и окно тишины/обслуживания, покрывающее хост сейчас. Нет поля — ни тревоги, ни окна.",
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "alarm",
+      "window"
+     ],
+     "properties": {
+      "alarm": {
+       "oneOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "metric",
+          "label",
+          "severity",
+          "value",
+          "opened_at"
+         ],
+         "properties": {
+          "metric": {
+           "enum": [
+            "cpu_pct",
+            "memory_pct",
+            "disk_used_pct",
+            "service_down",
+            "unreachable"
+           ]
+          },
+          "label": {
+           "type": "string",
+           "maxLength": 256
+          },
+          "severity": {
+           "enum": [
+            "warn",
+            "crit"
+           ]
+          },
+          "value": {
+           "type": "number"
+          },
+          "opened_at": {
+           "type": "string",
+           "format": "date-time"
+          }
+         }
+        }
+       ]
+      },
+      "window": {
+       "oneOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "kind",
+          "until"
+         ],
+         "properties": {
+          "kind": {
+           "enum": [
+            "maintenance",
+            "silence"
+           ]
+          },
+          "until": {
+           "type": "string",
+           "format": "date-time"
+          }
+         }
+        }
+       ]
+      }
+     }
     }
    },
    "required": [

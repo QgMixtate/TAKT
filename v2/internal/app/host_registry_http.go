@@ -51,11 +51,11 @@ type HostBulkResult struct {
 
 const hostBulkMax = 1000
 
-var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness", "label"}
+var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness", "label", "alarm"}
 
 func hostFilterOf(get func(string) string) cmdb.HostFilter {
 	return cmdb.HostFilter{Query: strings.TrimSpace(get("q")), Site: get("site"), Segment: get("segment"), Class: get("class"), OSFamily: get("os_family"), OS: get("os"),
-		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness"), Label: get("label")}
+		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness"), Label: get("label"), Alarm: get("alarm")}
 }
 
 func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f cmdb.HostFilter) (HostRegistryPage, error) {
@@ -80,7 +80,21 @@ func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f c
 	if e != nil {
 		return out, e
 	}
+	states, e := r.Monitoring.HostStates(ctx, tx, id.TenantID, uids, time.Now())
+	if e != nil {
+		return out, e
+	}
 	for i := range out.Items {
+		if st, ok := states[out.Items[i].AssetUID]; ok {
+			m := &cmdb.HostMonitor{}
+			if st.Metric != "" && st.OpenedAt != nil {
+				m.Alarm = &cmdb.HostMonitorAlarm{Metric: st.Metric, Label: st.Label, Severity: st.Severity, Value: st.Value, OpenedAt: st.OpenedAt.UTC()}
+			}
+			if st.WindowKind != "" && st.WindowUntil != nil {
+				m.Window = &cmdb.HostMonitorWindow{Kind: st.WindowKind, Until: st.WindowUntil.UTC()}
+			}
+			out.Items[i].Monitor = m
+		}
 		out.Items[i].Labels = labels[out.Items[i].AssetUID]
 		out.Items[i].Platforms = platforms[out.Items[i].AssetUID]
 		if out.Items[i].Platforms == nil {

@@ -360,6 +360,43 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	if wl.Active != 1 || wl.Items[0].Repeat != "daily" {
 		t.Fatalf("daily window list: %+v", wl)
 	}
+	// макет 61: «Хосты» — фильтр «С тревогами», сортировка по состоянию, поле monitor (тревога и окно) по контракту c54
+	if _, e = f.registry.RecomputeHostRegistry(ctx, tenant); e != nil {
+		t.Fatal(e)
+	}
+	c54doc, _ := os.ReadFile("../../contracts/c54-rsm.schema.json")
+	c54 := jsonschema.NewCompiler()
+	c54d, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(c54doc)))
+	_ = c54.AddResource("urn:c54", c54d)
+	hostPage, err := c54.Compile("urn:c54#/$defs/HostRegistryPage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := func(q string) app.HostRegistryPage {
+		t.Helper()
+		raw := view("GET", "/api/v1/hosts?"+q, "", 200, "")
+		inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
+		if e := hostPage.Validate(inst); e != nil {
+			t.Fatalf("hosts %s violates c54: %v\n%s", q, e, raw)
+		}
+		var p app.HostRegistryPage
+		_ = json.Unmarshal(raw, &p)
+		return p
+	}
+	sev := page("open").Items[0].Severity
+	hp := hosts("alarm=open&sort=state&dir=desc")
+	if hp.Total != 1 || hp.Items[0].AssetUID != asset || hp.Items[0].Monitor == nil || hp.Items[0].Monitor.Alarm == nil || hp.Items[0].Monitor.Alarm.Severity != sev ||
+		hp.Items[0].Monitor.Window == nil || hp.Items[0].Monitor.Window.Kind != "silence" {
+		t.Fatalf("hosts with alarms: %+v", hp)
+	}
+	other := map[string]string{"crit": "warn", "warn": "crit"}[sev]
+	if hp = hosts("alarm=" + other); hp.Total != 0 {
+		t.Fatalf("alarm=%s: %+v", other, hp)
+	}
+	if hp = hosts("sort=state&dir=desc&limit=100"); len(hp.Items) == 0 || hp.Items[0].AssetUID != asset {
+		t.Fatalf("sort by state: %+v", hp.Items)
+	}
+	view("GET", "/api/v1/hosts?alarm=bogus", "", 422, "")
 }
 
 func itsmCreate(ctx context.Context, f *registryFixture, in itsm.Input) (string, error) {

@@ -220,3 +220,49 @@ AND (w.retired_at IS NOT NULL OR NOT monitoring.window_active(w.starts_at,w.ends
 	}
 	return len(list), nil
 }
+
+// HostState — худшая открытая тревога хоста (авария сильнее предупреждения, из равных — раньше открытая)
+// и окно, покрывающее его сейчас (макет 61, колонка «Состояние» в «Хостах»).
+type HostState struct {
+	Metric, Label, Severity string
+	Value                   float64
+	OpenedAt                *time.Time
+	WindowKind              string
+	WindowUntil             *time.Time
+}
+
+// HostStates — состояние для набора хостов (страница реестра); хосты без тревоги и окна в ответ не попадают.
+func (Store) HostStates(ctx context.Context, tx pgx.Tx, tenant string, assets []string, at time.Time) (map[string]HostState, error) {
+	out := map[string]HostState{}
+	if len(assets) == 0 {
+		return out, nil
+	}
+	rows, e := tx.Query(ctx, `SELECT u::text,a.metric,a.label,a.severity,a.last_value,a.opened_at,w.kind,w.until FROM unnest($2::uuid[]) u
+LEFT JOIN LATERAL (SELECT x.metric,x.label,x.severity,x.last_value,x.opened_at FROM monitoring.alarms x WHERE x.tenant_id=$1 AND x.asset_uid=u AND x.state='open'
+ ORDER BY x.severity='crit' DESC,x.opened_at LIMIT 1) a ON true
+LEFT JOIN LATERAL (SELECT y.kind,monitoring.window_until(y.starts_at,y.ends_at,y.repeat,$3) until FROM monitoring.windows y
+ WHERE y.tenant_id=$1 AND y.retired_at IS NULL AND monitoring.window_active(y.starts_at,y.ends_at,y.repeat,$3) AND monitoring.window_covers(y.tenant_id,y.window_id,u)
+ ORDER BY y.kind='maintenance' DESC,2 DESC LIMIT 1) w ON true
+WHERE a.metric IS NOT NULL OR w.kind IS NOT NULL`, tenant, assets, at)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uid string
+		var m, l, sev, wk *string
+		var v *float64
+		var s HostState
+		if e = rows.Scan(&uid, &m, &l, &sev, &v, &s.OpenedAt, &wk, &s.WindowUntil); e != nil {
+			return nil, e
+		}
+		if m != nil {
+			s.Metric, s.Label, s.Severity, s.Value = *m, *l, *sev, *v
+		}
+		if wk != nil {
+			s.WindowKind = *wk
+		}
+		out[uid] = s
+	}
+	return out, rows.Err()
+}

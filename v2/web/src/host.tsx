@@ -32,8 +32,8 @@ const Err=({e}:{e:unknown})=>e?<div className="error" role="alert">{errorMessage
 const sourceLabel=(kind:string|null,acq:string|null)=>kind==='portable'?'Автономный аудит':kind==='collector'?'Collector':acq==='ssh'?'SSH через коллектор':acq==='winrm'?'WinRM через коллектор':acq==='snmp'?'SNMP через коллектор':'Агент';
 
 type Tab='vms'|'storage'|'overview'|'monitoring'|'sections'|'software'|'network'|'users'|'history'|'sources'|'tickets'|'accounting';
-export function HostCardPage({asset:a,inventory,csrf,canWrite,onClose,onOpenAsset,onOpenTopology,onOpenSystem,onOpenComponent,onExpired}:{asset:Asset;inventory:InventoryDetail|null;csrf:string;canWrite:boolean;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenTopology:(focus:string)=>void;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string,system:string)=>void;onExpired:()=>void}){
- const [tab,setTab]=useState<Tab>('overview'),[d,setD]=useState<HostOverview|null>(null),[error,setError]=useState<unknown>(null),[n,setN]=useState(0),[ticket,setTicket]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
+export function HostCardPage({startTab,asset:a,inventory,csrf,canWrite,onClose,onOpenAsset,onOpenTopology,onOpenSystem,onOpenComponent,onExpired}:{asset:Asset;inventory:InventoryDetail|null;csrf:string;canWrite:boolean;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenTopology:(focus:string)=>void;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string,system:string)=>void;onExpired:()=>void;startTab?:Tab}){
+ const [tab,setTab]=useState<Tab>(startTab??'overview'),[d,setD]=useState<HostOverview|null>(null),[error,setError]=useState<unknown>(null),[n,setN]=useState(0),[ticket,setTicket]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
  const [hostAlarms]=useLoad(()=>api.alarms({state:'open',asset:a.asset_uid,limit:20}).catch(()=>null),[a.asset_uid],onExpired);
  const topAlarm=[...(hostAlarms?.items??[])].sort((x,y)=>(x.severity==='crit'?0:1)-(y.severity==='crit'?0:1))[0];
  const [platInfo]=useLoad<AssetPlatform|null>(()=>api.assetPlatform(a.asset_uid).catch(()=>null),[a.asset_uid],onExpired);
