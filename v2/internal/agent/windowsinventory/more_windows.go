@@ -56,13 +56,23 @@ func hardware() []map[string]any {
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `HARDWARE\DESCRIPTION\System\BIOS`, registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if err == nil {
 		defer key.Close()
-		row := map[string]any{"kind": "bios", "name": "BIOS"}
-		for property, valueName := range map[string]string{"vendor": "BIOSVendor", "model": "BIOSVersion"} {
-			if value := registryText(key, valueName, 256); value != "" {
-				row[property] = value
-			}
+		// №201: как на Linux и по WinRM — имя «BIOS <версия>», производитель и модель ПК, а не версия прошивки в model
+		version, product := registryText(key, "BIOSVersion", 190), registryText(key, "SystemProductName", 256)
+		vendor := registryText(key, "SystemManufacturer", 256)
+		if vendor == "" {
+			vendor = registryText(key, "BIOSVendor", 256)
 		}
-		if len(row) > 2 {
+		row := map[string]any{"kind": "bios", "name": "System firmware"}
+		if version != "" {
+			row["name"] = "BIOS " + version
+		}
+		if vendor != "" {
+			row["vendor"] = vendor
+		}
+		if product != "" {
+			row["model"] = product
+		}
+		if version != "" || len(row) > 2 {
 			rows = append(rows, row)
 		}
 	}

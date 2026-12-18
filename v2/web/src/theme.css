@@ -629,7 +629,7 @@ input::placeholder,textarea::placeholder{font-style:normal;color:#9AA4B2}
 @media(max-width:1250px){.systems-grid{grid-template-columns:minmax(0,1fr) 360px}}
 @media(max-width:1000px){.systems-grid{grid-template-columns:1fr}.composition{position:static;max-height:none;border-left:0;border-top:1px solid var(--line)}}
 @media(max-width:700px){.count-strip{margin:-14px -16px 0;padding:0 16px;gap:16px}.systems-grid{margin:0 -16px}.systems-main{padding:12px 16px}.fresh i{width:60px}}
-.rsm-note{position:fixed;right:24px;bottom:20px;z-index:30;background:var(--navy);color:#fff;border-radius:8px;padding:10px 14px;box-shadow:0 10px 30px #0F1A2B33;margin:0}
+.rsm-note{position:fixed;right:24px;bottom:20px;z-index:45;background:var(--navy);color:#fff;border-radius:8px;padding:10px 14px;box-shadow:0 10px 30px #0F1A2B33;margin:0}
 .rsm-note .link{color:#9CCBEA;margin-left:8px}
 .systems-toolbar.end{justify-content:flex-end;margin-top:-4px}
 /* C53.03 — карточки системы и компонента (макеты 7–8) */
@@ -712,7 +712,7 @@ a.button{text-decoration:none;display:inline-flex}
 @media(max-width:700px){.people-form{grid-template-columns:1fr}.toolbar-search{min-width:0;width:100%}.title-actions .button{font-size:13px;padding:6px 10px}}
 .sidebar nav button span{font-size:inherit;width:auto}.sidebar nav button .nav-count{font-size:13px}
 /* C53.03 — карточка хоста (макет 9): страница поверх раздела, под шапкой и справа от меню */
-.host-page{position:fixed;left:232px;top:56px;right:0;bottom:0;z-index:20;overflow:auto;background:var(--panel)}
+.host-page{position:fixed;left:232px;top:56px;right:0;bottom:0;z-index:32;overflow:auto;background:var(--panel)}
 .host-page .sr-close{position:absolute;right:14px;top:10px;border:0;background:none;font-size:22px;color:var(--text-2);cursor:pointer;line-height:1}
 .host-page .card-pad{padding:16px 20px 20px;display:flex;flex-direction:column;gap:16px}
 .host-page .link.plain{font-size:inherit;padding:0}
@@ -1536,3 +1536,11 @@ button.chip{cursor:pointer}
 .mk.fbar .toolbar .chip,.mk.fbar .toolbar .sel-in{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mk.fbar .toolbar .chip .chip-x{flex:none}
 .mk.fbar .toolbar>.inp{flex:1 1 200px!important}
+
+/* №196, правило панелей 26–56: меню «⋯» прижато к правому краю кнопки и не выходит за панель (раньше left:0 из общего
+   правила тянуло его вправо за край — «Сбросить сертифика…»); панель не прокручивается по горизонтали; карточка хоста (z 32)
+   открывается поверх панели списка (z 30), из которой её открыли. */
+.more-menu .popover.right,.mk .side-r .more-menu .popover{left:auto;right:0;width:max-content;max-width:min(320px,calc(100vw - 32px))}
+.mk .side-r .menu-item{white-space:normal}
+.mk .side-r{overflow-x:hidden}
+.mk .side-r .kv2>div>span:last-child,.mk .side-r .kv>div>b{min-width:0;overflow-wrap:anywhere}

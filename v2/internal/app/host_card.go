@@ -241,7 +241,8 @@ func hostHardware(ctx context.Context, tx pgx.Tx, tenant, uid string) (string, e
 			if r["kind"] == "bios" {
 				// №89: у разных сборщиков в записи bios лежит то модель ПК («VMware Virtual Platform»), то версия прошивки
 				// («N.1.08ADA03») и производитель BIOS («American Megatrends»): версию и производителя BIOS не показываем
-				if !strings.Contains(strings.TrimSpace(m), " ") {
+				// №201: запись «BIOS» Windows-агентов до 18.12 несёт в model версию прошивки («Q70 Ver. 01.29.01»)
+				if !strings.Contains(strings.TrimSpace(m), " ") || strings.TrimSpace(r["name"]) == "BIOS" {
 					m = ""
 				}
 				if biosVendor(v) {

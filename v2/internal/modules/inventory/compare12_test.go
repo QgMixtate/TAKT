@@ -24,6 +24,8 @@ func TestTransient12(t *testing.T) {
 		{"routes_ports", map[string]any{"kind": "tcp", "state": "Established"}, true},
 		{"routes_ports", map[string]any{"kind": "tcp", "state": "LISTEN", "local_port": 22}, false},
 		{"routes_ports", map[string]any{"kind": "tcp", "state": "Listen"}, false},
+		{"routes_ports", map[string]any{"kind": "tcp", "state": "LISTEN", "local_port": 38121}, true},
+		{"routes_ports", map[string]any{"kind": "tcp", "state": "LISTEN", "local_port": 18443}, false},
 		{"routes_ports", map[string]any{"kind": "udp", "local_port": 53}, false},
 		{"routes_ports", map[string]any{"kind": "route", "destination": "0.0.0.0/0"}, false},
 		{"services", map[string]any{"name": "sshd", "state": "running"}, false},

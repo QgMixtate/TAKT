@@ -74,6 +74,9 @@ func TestC57PlatformSnapshotMatchRepeatAndRemoval(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if nav, e := f.registry.RSMNav(f.ctx, f.identity); e != nil || nav.Systems != len(page.Items) {
+		t.Fatalf("№192: nav systems %d, listed %d (%v)", nav.Systems, len(page.Items), e)
+	}
 	// решение пользователя 16.12: платформа — не система, в «Системах» её нет; сводка — в «Источники → Платформы»
 	for _, it := range page.Items {
 		if it.UID == sysUID {

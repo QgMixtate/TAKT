@@ -171,7 +171,13 @@ func transient12(section string, fields map[string]json.RawMessage) bool {
 	if json.Unmarshal(fields["state"], &state) != nil || state == "" {
 		return false
 	}
-	return !strings.EqualFold(state, "LISTEN")
+	if !strings.EqualFold(state, "LISTEN") {
+		return true
+	}
+	// №200: прослушивание на эфемерном порту (32768+: динамические диапазоны Linux и Windows) открывают
+	// процессы на время работы, при каждом сборе на новом порту — это не изменение конфигурации.
+	var port int
+	return json.Unmarshal(fields["local_port"], &port) == nil && port >= 32768
 }
 
 // pick — краткое значение записи для «было/стало»: версия, состояние или адрес.

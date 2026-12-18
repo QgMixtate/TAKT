@@ -5,7 +5,8 @@ package app_test
 import "testing"
 
 // №183: «Хосты → Поддержка», столбец «Оборудование» — модель ПК, а не версия прошивки: как в карточке (№89), значение
-// model записи bios без пробела («2.19.1») — версия BIOS и не показывается.
+// model записи bios без пробела («2.19.1») и записи «BIOS» Windows-агента («Q70 Ver. 01.29.01», №201) — версия BIOS
+// и не показывается.
 func TestHostSupportHardwareModel(t *testing.T) {
 	f := registrySetup(t)
 	if _, err := f.registry.ConfigureInventoryProtocol12(true); err != nil {
@@ -15,7 +16,7 @@ func TestHostSupportHardwareModel(t *testing.T) {
 	for i := range o.Sections {
 		if o.Sections[i].Name == "hardware" {
 			o.Sections[i].Records = []map[string]any{
-				{"kind": "bios", "name": "BIOS", "vendor": "American Megatrends", "model": "2.19.1"},
+				{"kind": "bios", "name": "BIOS", "vendor": "American Megatrends", "model": "Q70 Ver. 01.29.01"},
 				{"kind": "bios", "name": "System", "vendor": "Dell Inc.", "model": "PowerEdge R640"},
 			}
 			o.Sections[i].Count = 2

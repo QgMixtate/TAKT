@@ -277,6 +277,24 @@ func TestC58AutoCollect(t *testing.T) {
 	if id, auto := kindAt("10.58.15.42", "ssh"); id == "" || !auto {
 		t.Fatal("disabled target: auto target expected after retry")
 	}
+	// №198: администратор отключил автоцель — автосостояние узла сброшено, повтор автосбора её не заводит снова
+	auto42, _ := kindAt("10.58.15.42", "ssh")
+	var rev42 string
+	_ = f.pool.QueryRow(ctx, "SELECT revision::text FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2", tenant, auto42).Scan(&rev42)
+	if tx, e := f.pool.Begin(ctx); e != nil {
+		t.Fatal(e)
+	} else {
+		if _, e = (sources.Store{}).SetTargetState(ctx, tx, tenant, auto42, rev42, true, false); e != nil {
+			t.Fatal(e)
+		}
+		_ = tx.Commit(ctx)
+	}
+	if st, _ := state("10.58.15.42"); st != "" {
+		t.Fatalf("disabled auto target leaves auto_state %q", st)
+	}
+	if retry(nil); func() bool { id, _ := kindAt("10.58.15.42", "ssh"); return id != "" }() {
+		t.Fatal("disabled auto target must not be recreated by retry")
+	}
 	// автосбор выключен у сегмента — новые узлы без целей
 	var rev string
 	_ = f.pool.QueryRow(ctx, "SELECT revision::text FROM sources.discovery_networks WHERE tenant_id=$1 AND network_id=$2", tenant, network).Scan(&rev)

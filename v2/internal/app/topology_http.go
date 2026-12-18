@@ -176,7 +176,26 @@ func (r *Registry) computeTopology(ctx context.Context, tenant string) (Topology
 		return out, e
 	}
 	out.Truncated, out.Hosts = truncated, len(hosts)
-	graph := topology.BuildL3(l3Hosts(hosts))
+	segments := []netip.Prefix{}
+	rows, e := tx.Query(ctx, `SELECT cidr::text FROM sources.discovery_networks WHERE tenant_id=$1 AND active ORDER BY masklen(cidr) DESC`, tenant)
+	if e != nil {
+		return out, e
+	}
+	for rows.Next() {
+		var c string
+		if e = rows.Scan(&c); e != nil {
+			rows.Close()
+			return out, e
+		}
+		if p, err := netip.ParsePrefix(c); err == nil {
+			segments = append(segments, p)
+		}
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return out, e
+	}
+	graph := topology.BuildL3Segments(l3Hosts(hosts), segments)
 	assets := []string{}
 	for _, n := range graph.Nodes {
 		if n.Kind == "host" {

@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Drop,Th,n,seen} from './mk';
 import {api,ApiError,errorMessage,c58,type CollectKind,type RemoteTarget,type TargetLabel} from './api';
 import {collectPending,errName} from './discovery';
+import {collectorLabel} from './ui';
 
 // 16.12 (макет 47, принят пользователем): «Источники → Цели сбора». Сводка: всего / с ошибкой / ждут первого сбора /
 // отключены; представление, поиск «адрес, хост, учётные данные», фильтры «Коллектор», «Способ» (шаблон 19), сортировка.
@@ -113,7 +114,7 @@ function TargetSide({t,host,cred,collector,csrf,isAdmin,canRun,onError,onClose,o
   </div>
   {dialog?<div className="modal-back" role="presentation"><div className="modal mk-modal" role="dialog" aria-modal="true" aria-label={'Удалить цель '+t.address}>
    <h2>Удалить цель {host??t.address}</h2>
-   <ul className="risk"><li>коллектор {collector||''} перестаёт собирать {t.address}</li><li>собранные данные остаются в реестре</li><li>автосбор для адреса выключается</li></ul>
+   <ul className="risk"><li>{collector?collectorLabel(collector):'коллектор'} перестаёт собирать {t.address}</li><li>собранные данные остаются в реестре</li><li>автосбор для адреса выключается</li></ul>
    {err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
    <div className="modal-btns end"><button className="btn" onClick={()=>setDialog(false)}>Отмена</button><button className="btn rf" disabled={busy} onClick={()=>void run(()=>api.deleteRemoteTarget(t.target_id,csrf,t.revision).then(r=>{setDialog(false);onRemoved('Цель '+r.address+' удалена'+(r.auto_excluded?'; автосбор для адреса выключен':''))}),()=>undefined)}>Удалить цель</button></div>
   </div></div>:null}

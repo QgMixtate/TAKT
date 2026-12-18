@@ -253,6 +253,16 @@ WHERE tenant_id=$1 AND target_id=$2 AND revision::text=$3`, tenant, id, revision
 		}
 		return RemoteTarget{}, domain.Revision
 	}
+	if disabled {
+		// №198: отключённая автоцель больше не собирает узел — автосостояние «собирается целью/платформой» сбрасывается,
+		// иначе «Обнаружение» показывало бы сбор, которого нет (и повтор автосбора заводил бы цель снова без спроса). Ручную
+		// отключённую цель автосбор по-прежнему заменяет своей (тест autocollect)
+		if _, e = tx.Exec(ctx, `UPDATE sources.discovery_hosts h SET auto_state=NULL,auto_kind=NULL,auto_at=now()
+FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.target_id=$2 AND h.tenant_id=t.tenant_id AND h.ip=t.address AND t.auto AND h.auto_state IN ('target','platform')
+ AND NOT EXISTS(SELECT 1 FROM sources.remote_targets o WHERE o.tenant_id=$1 AND o.address=t.address AND o.state<>'disabled')`, tenant, id); e != nil {
+			return RemoteTarget{}, e
+		}
+	}
 	return (Store{}).Target(ctx, tx, tenant, id)
 }
 

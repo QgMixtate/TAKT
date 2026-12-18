@@ -50,3 +50,26 @@ func TestBuildL3SubnetsGatewaysAndConflicts(t *testing.T) {
 		t.Fatalf("router link=%d conflicts=%d %+v", routerLink, conflicts, g.Links)
 	}
 }
+
+// №199: маска /16 с интерфейса и сегмент площадки /24 — одна подсеть сегмента, без второго яруса /16.
+func TestBuildL3SegmentNarrowsInterfaceMask(t *testing.T) {
+	g := BuildL3Segments([]L3Host{
+		{ID: "a", Name: "a", Interfaces: []L3Interface{{Name: "eth0", Addrs: []netip.Prefix{pfx("10.170.108.5/16")}}}},
+		{ID: "b", Name: "b", Interfaces: []L3Interface{{Name: "eth0", Addrs: []netip.Prefix{pfx("10.170.108.6/24")}}}},
+		{ID: "c", Name: "c", Interfaces: []L3Interface{{Name: "eth0", Addrs: []netip.Prefix{pfx("10.170.5.6/16")}}}},
+	}, []netip.Prefix{pfx("10.170.108.0/24")})
+	got := map[string]bool{}
+	for _, n := range g.Nodes {
+		if n.Kind == "subnet" {
+			got[n.Label] = true
+		}
+	}
+	if !got["10.170.108.0/24"] || !got["10.170.0.0/16"] || len(got) != 2 {
+		t.Fatalf("subnets %v", got)
+	}
+	for _, l := range g.Links {
+		if l.A.Node == "host:a" && l.B.Node != "subnet:10.170.108.0/24" {
+			t.Fatalf("host a in %s", l.B.Node)
+		}
+	}
+}

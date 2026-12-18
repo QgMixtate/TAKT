@@ -41,7 +41,7 @@ func (r *Registry) RSMNav(ctx context.Context, id accessport.Identity) (RSMNav, 
 		return out, e
 	}
 	defer tx.Rollback(ctx)
-	if e = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM cmdb.services WHERE tenant_id=$1 AND retired_at IS NULL),
+	if e = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM cmdb.services s WHERE tenant_id=$1 AND retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=s.tenant_id AND pi.service_uid=s.service_uid)),
 (SELECT count(*) FROM cmdb.components c JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id AND e.retired_at IS NULL
 JOIN cmdb.services sv ON sv.tenant_id=e.tenant_id AND sv.service_uid=e.service_uid AND sv.retired_at IS NULL WHERE c.tenant_id=$1 AND c.retired_at IS NULL),
 (SELECT count(*) FROM assets.assets WHERE tenant_id=$1 AND merged_into IS NULL AND retired_at IS NULL),

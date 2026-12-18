@@ -65,7 +65,8 @@ s AS (SELECT h.asset_uid::text uid,h.name,COALESCE(h.os,'') os,COALESCE(h.ip,'')
  (SELECT lc.e FROM lc WHERE lower(COALESCE(h.os,'')) ~ lc.p ORDER BY lc.ord LIMIT 1) ends,
  COALESCE((SELECT f.value #>> '{}' FROM inventory.record_facts12 f JOIN inventory.record_facts12 k ON k.tenant_id=f.tenant_id AND k.asset_uid=f.asset_uid AND k.section_name='hardware' AND k.record_key=f.record_key AND k.field_name='kind'
   WHERE f.tenant_id=h.tenant_id AND f.asset_uid=h.asset_uid AND f.section_name='hardware' AND f.field_name='model' AND jsonb_typeof(f.value)='string' AND btrim(f.value #>> '{}')<>''
-   AND k.value #>> '{}' IN ('system','baseboard','bios') AND (k.value #>> '{}'<>'bios' OR strpos(btrim(f.value #>> '{}'),' ')>0)
+   AND k.value #>> '{}' IN ('system','baseboard','bios') AND (k.value #>> '{}'<>'bios' OR strpos(btrim(f.value #>> '{}'),' ')>0
+    AND NOT EXISTS(SELECT 1 FROM inventory.record_facts12 n WHERE n.tenant_id=f.tenant_id AND n.asset_uid=f.asset_uid AND n.section_name='hardware' AND n.record_key=f.record_key AND n.field_name='name' AND btrim(n.value #>> '{}')='BIOS'))
   ORDER BY CASE k.value #>> '{}' WHEN 'system' THEN 0 WHEN 'baseboard' THEN 1 ELSE 2 END LIMIT 1),'') hw
  FROM cmdb.host_registry h WHERE h.tenant_id=$1 AND ($4='' OR strpos(h.name_key,lower($4))>0 OR strpos(lower(COALESCE(h.os,'')),lower($4))>0 OR strpos(h.ip,$4)>0)),
 k AS (SELECT s.*,CASE WHEN ends IS NULL THEN 'unknown' WHEN ends<current_date THEN 'ended' WHEN ends<current_date+90 THEN 'soon' ELSE 'ok' END st FROM s),

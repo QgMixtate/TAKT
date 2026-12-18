@@ -244,16 +244,19 @@ fn hardware() -> Vec<Value> {
         rows.push(json!({"kind": "memory", "name": "Physical memory", "bytes": m.ullTotalPhys}));
     }
     if let Some(k) = open_key(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\BIOS", KEY_QUERY_VALUE | KEY_WOW64_64KEY) {
+        // №201: как на Linux и по WinRM — имя «BIOS <версия>», производитель и модель ПК, а не версия прошивки в model
+        let (version, product) = (reg_text(&k, "BIOSVersion", 190), reg_text(&k, "SystemProductName", 256));
+        let vendor = Some(reg_text(&k, "SystemManufacturer", 256)).filter(|v| !v.is_empty()).unwrap_or_else(|| reg_text(&k, "BIOSVendor", 256));
         let mut row = Map::new();
         row.insert("kind".into(), "bios".into());
-        row.insert("name".into(), "BIOS".into());
-        for (prop, value) in [("vendor", "BIOSVendor"), ("model", "BIOSVersion")] {
-            let v = reg_text(&k, value, 256);
-            if !v.is_empty() {
-                row.insert(prop.into(), v.into());
-            }
+        row.insert("name".into(), if version.is_empty() { "System firmware".into() } else { format!("BIOS {version}").into() });
+        if !vendor.is_empty() {
+            row.insert("vendor".into(), vendor.into());
         }
-        if row.len() > 2 {
+        if !product.is_empty() {
+            row.insert("model".into(), product.into());
+        }
+        if !version.is_empty() || row.len() > 2 {
             rows.push(Value::Object(row));
         }
     }

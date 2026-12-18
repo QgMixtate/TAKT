@@ -32,3 +32,6 @@ export function useLoad<T>(load:()=>Promise<T>,deps:unknown[],onExpired:()=>void
 
 // C57/№85: правило «класс актива» — класс и, при необходимости, семейство ОС («virtual_machine/windows»)
 export const classRuleOptions:[string,string][]=[['server','сервер (любая ОС)'],['server/windows','сервер Windows'],['server/linux','сервер Linux'],['virtual_machine','ВМ (любая ОС)'],['virtual_machine/windows','ВМ Windows'],['virtual_machine/linux','ВМ Linux'],['workstation','рабочая станция'],['workstation/windows','рабочая станция Windows'],['workstation/linux','рабочая станция Linux'],['network_device','сетевое устройство'],['printer','принтер']];
+
+// №199: имя коллектора с видом один раз — «коллектор b5991763», а не «коллектор коллектор b5991763» (\b в JS не видит кириллицу)
+export const collectorLabel=(name:string)=>{const n=name.trim();return /^(коллектор|collector)(\s|$)/i.test(n)?n:'коллектор '+n};

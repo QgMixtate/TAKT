@@ -69,7 +69,12 @@ func hostLocal(name string) bool {
 // BuildL3 строит схему: хост — подсеть (адрес на интерфейсе), подсеть — шлюз (маршрут по умолчанию/настройка).
 // Шлюз, совпавший с адресом известного актива, становится этим активом (роль маршрутизатора), иначе — узел gw.
 // Один IP у нескольких активов не склеивается, а помечается конфликтом на ребре.
-func BuildL3(hosts []L3Host) L3Graph {
+func BuildL3(hosts []L3Host) L3Graph { return BuildL3Segments(hosts, nil) }
+
+// BuildL3Segments — как BuildL3, но адрес внутри известного сегмента (сеть обнаружения площадки) уже маски с
+// интерфейса относится к сегменту: «10.170.108.5/16» на хосте и сегмент 10.170.108.0/24 — одна подсеть /24, а не два
+// яруса «10.170.0.0/16» и «10.170.108.0/24» (ISSUES №199).
+func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
 	var g L3Graph
 	nodes := map[string]*Node{}
 	add := func(n Node) *Node {
@@ -97,6 +102,12 @@ func BuildL3(hosts []L3Host) L3Graph {
 					continue
 				}
 				subnet := p.Masked()
+				for _, sg := range segments {
+					if sg.Bits() > subnet.Bits() && sg.Contains(p.Addr()) {
+						subnet = sg.Masked()
+						break
+					}
+				}
 				add(Node{ID: "subnet:" + subnet.String(), Kind: "subnet", Label: subnet.String()})
 				owners[p.Addr()] = append(owners[p.Addr()], h.ID)
 				members = append(members, membership{h.ID, subnet.String(), fmt.Sprintf("%s %s", i.Name, p), i.Source})

@@ -1,6 +1,6 @@
 import {Fragment,useMemo,useRef,useState,type ReactNode} from 'react';
 import {api,ApiError,c58,type Alarm,type RegistryHost,type Segment,type Topology,type TopologyLink,type TopologyNode,type TopologySwitch,type TopologyUnlinked,type UnlinkedReason} from './api';
-import {useLoad} from './ui';
+import {collectorLabel,useLoad} from './ui';
 import {Drop,n as fmt,plural,since} from './mk';
 
 // C58.09 — «Схема сети» (L3) точно по итоговому макету 12 (decisions/final-mockups/12-shema-seti.png): ярусы
@@ -50,7 +50,7 @@ function elbow(a:Pt,b:Pt,ya:number,yb:number,yMid:number):{d:string;mid:Pt;verti
 }
 
 export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onSelect,selected,unlinked=0,onUnlinked}:{topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];site:string;siteName:string;collector:string;q:string;onSelect:(p:Place|null,host?:TopologyNode)=>void;selected:string;unlinked?:number;onUnlinked?:()=>void}){
- const [load,setLoad]=useState(true),[tip,setTip]=useState<{x:number;y:number;text:ReactNode}|null>(null);
+ const [load,setLoad]=useState(()=>topo.links.some(l=>!!l.load)) /* №199: «Загрузка» сразу — только когда есть счётчики портов */,[tip,setTip]=useState<{x:number;y:number;text:ReactNode}|null>(null);
  const box=useRef<HTMLDivElement>(null);
  const model=useMemo(()=>build(topo,hosts,alarms,segments,site),[topo,hosts,alarms,segments,site]);
  const {places,wires,W,H,total,counters}=model;
@@ -64,7 +64,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
  return <div className="cv" ref={box} onMouseLeave={()=>setTip(null)}>
   <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target===e.currentTarget)onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
-   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+(/^(коллектор|collector)\b/i.test(collector.trim())?'':'коллектор ')+collector.trim():''}</text>
+   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+collectorLabel(collector):''}</text>
    {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
     <rect width={Math.max(110,74+String(unlinked).length*7)} height="24" rx="12" fill="#FBF3DC"/><text x={Math.max(110,74+String(unlinked).length*7)/2} y="16" textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:'#86600A'}}>Без связей · {fmt(unlinked)}</text></g>:null}
    <g transform={`translate(${W-260},14)`} role="radiogroup" aria-label="Вид схемы">
@@ -167,8 +167,8 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
   const seg=segments.find(g=>g.cidr===s.s.label);const kinds=new Map<string,number>();for(const h of s.hosts)kinds.set(h.device??'unknown',(kinds.get(h.device??'unknown')??0)+1);
   const main=[...kinds].sort((a,b)=>b[1]-a[1])[0]?.[0]??'server';
   const icon:Icon=main==='hypervisor'?'grid':main==='workstation'?'desk':main==='switch'||main==='router'?'bolt':'rack';
-  const plain=s.s.label.includes(':')||Number(s.s.label.split('/')[1]??0)>=30; // IPv6 и точка-точка — без «роли» по хостам (№180)
-  const name=seg?.name??(plain?(s.s.label.includes(':')?'IPv6':'Подсеть'):main==='hypervisor'?'Гипервизоры':main==='workstation'?'Рабочие места':main==='switch'||main==='router'?'Управление':'Серверы');
+  // №199: роль по большинству хостов вводила в заблуждение («Гипервизоры» у обычной сети) — имя только у сегмента площадки
+  const name=seg?.name??(s.s.label.includes(':')?'IPv6':'Подсеть');
   return {id:s.s.id,role:'group',x:px,y:yGrp,label:name,sub:s.s.label,icon,scale:1.2,dot:worst(s.hosts.map(h=>hostDot(h,hosts,alarms))),count:s.hosts.length,subnet:s.s.label,hosts:s.hosts,node:s.s}};
  for(const a of access){const gs=groupsOf(a.id);const span=Math.max(1,gs.length);const ax=gx+(span-1)*70;
   const ap:Place={id:a.id,role:'access',x:ax,y:yAcc,label:a.label,sub:roleName.access,icon:'switch',scale:1.2,dot:hostDot(a,hosts,alarms),node:a};places.push(ap);
