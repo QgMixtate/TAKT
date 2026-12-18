@@ -12,7 +12,7 @@ def run(script):
     subprocess.run([PY, script], cwd=D, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 # порядок важен: gen28 удаляет 22–26 и 27m, genv3 перезаписывает 22–26 версией 2, gen58 — последним
-run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py"); run("gen16.py")
+run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py"); run("gen16.py"); run("gen18.py")
 
 spec = importlib.util.spec_from_file_location("g58", D / "gen58.py"); g58 = importlib.util.module_from_spec(spec)
 _p = builtins.print; builtins.print = lambda *a, **k: None
@@ -97,6 +97,16 @@ FILES = [
  ("x-54a-vhod.html", "54-vhod", "", ""),
  ("x-55-org-polzovateli-ad.html", "55-orgstruktura-polzovateli-ad", "", ""),
  ("x-56-org-administratory.html", "56-orgstruktura-administratory", "", ""),
+ ("y-57-sostoyanie-svodka.html", "57-sostoyanie-svodka", "", ""),
+ ("y-58-monitoring-obzor.html", "58-monitoring-obzor", "", ""),
+ ("y-59-monitoring-porogi.html", "59-monitoring-porogi", "", ""),
+ ("y-60-monitoring-tishina.html", "60-monitoring-tishina", "", ""),
+ ("y-61-hosty-metriki.html", "61-hosty-metriki", "", ""),
+ ("y-62-shema-redaktirovanie.html", "62-shema-redaktirovanie", "", ""),
+ ("y-63-skanirovanie-hod.html", "63-obnaruzhenie-skanirovanie-hod", "", ""),
+ ("y-64-skanirovanie-itog.html", "64-obnaruzhenie-skanirovanie-itog", "", ""),
+ ("y-65-novaya-sistema-hosty.html", "65-novaya-sistema-hosty", "", ""),
+ ("y-66-novaya-sistema-otvetstvennye.html", "66-novaya-sistema-otvetstvennye", "", ""),
 ]
 
 NUM = [  # единые демо-цифры: 6 площадок, 1 024 318 хостов, 486 систем
