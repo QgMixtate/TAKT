@@ -36,7 +36,7 @@ def fixture(old_root):
         env = s['server_environment']
         binary = str(CURRENT / '.dist/surveyscan-server')
         result = subprocess.run([binary, 'migrate'], env=env, capture_output=True, timeout=30)
-        assert result.returncode == 0 and b'applied_migrations=76' in result.stdout
+        assert result.returncode == 0 and b'applied_migrations=77' in result.stdout
         after = {table: fingerprint(table) for table in tables}
         assert after == before, 'previous data changed in: ' + ', '.join(t for t in tables if after[t] != before[t])  # только имена таблиц
         assert len(sql('SELECT id FROM platform.schema_migrations').splitlines()) == 108
