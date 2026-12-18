@@ -34,7 +34,14 @@ type Alarm struct {
 	SilencedUntil  *time.Time `json:"silenced_until"`
 	Suppressed     *Ref       `json:"suppressed_by"`
 	Incident       *Ref       `json:"incident"`
+	Window         *WindowRef `json:"window"`
 	Revision       string     `json:"revision"`
+}
+
+// WindowRef — окно «Тишина и обслуживание» (макет 60), действующее на тревогу: обслуживание подавляет, тишина глушит.
+type WindowRef struct {
+	ID   string `json:"window_id"`
+	Kind string `json:"kind"`
 }
 
 type AlarmEvent struct {
@@ -58,9 +65,12 @@ type AlarmFilter struct {
 
 func scanAlarm(r pgx.Row) (Alarm, error) {
 	var a Alarm
-	var sid, snum, sstate, iid, inum, istate *string
+	var sid, snum, sstate, iid, inum, istate, wid, wkind *string
 	e := r.Scan(&a.ID, &a.AssetUID, &a.Metric, &a.Label, &a.Severity, &a.State, &a.OpenedAt, &a.ClosedAt, &a.LastValue, &a.Rule, &a.AcknowledgedBy, &a.AcknowledgedAt,
-		&a.SilencedUntil, &sid, &snum, &sstate, &iid, &inum, &istate, &a.Revision)
+		&a.SilencedUntil, &sid, &snum, &sstate, &iid, &inum, &istate, &wid, &wkind, &a.Revision)
+	if wid != nil && wkind != nil {
+		a.Window = &WindowRef{*wid, *wkind}
+	}
 	if sid != nil && snum != nil {
 		a.Suppressed = &Ref{*sid, *snum, *sstate}
 	}
@@ -86,7 +96,7 @@ func (Store) Alarms(ctx context.Context, tx pgx.Tx, tenant string, f AlarmFilter
 	args := []any{tenant, f.State, f.Severity, f.Asset, f.Metric, f.View, f.System, f.MinCriticality}
 	var total int
 	if e := tx.QueryRow(ctx, `SELECT count(*) FROM monitoring.alarms a WHERE a.tenant_id=$1 AND ($2='all' OR a.state=$2) AND ($3='' OR a.severity=$3) AND ($4='' OR a.asset_uid::text=$4) AND ($5='' OR a.metric=$5)
- AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND a.suppressed_by IS NOT NULL) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
+ AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND (a.suppressed_by IS NOT NULL OR a.window_maintenance)) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
  AND ($7='' AND $8='' OR EXISTS (SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id
    JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid
    WHERE b.tenant_id=a.tenant_id AND b.asset_uid=a.asset_uid AND b.status='active' AND b.valid_to IS NULL AND ($7='' OR s.service_uid::text=$7)
@@ -94,9 +104,11 @@ func (Store) Alarms(ctx context.Context, tx pgx.Tx, tenant string, f AlarmFilter
 		return nil, 0, e
 	}
 	rows, e := tx.Query(ctx, `SELECT a.alarm_id::text,a.asset_uid::text,a.metric,a.label,a.severity,a.state,a.opened_at,a.closed_at,a.last_value,a.rule,a.acknowledged_by,a.acknowledged_at,
- CASE WHEN a.silenced_until>now() THEN a.silenced_until END,a.suppressed_by::text,sw.number,sw.state,a.incident_id::text,it.number,it.state,a.revision::text FROM monitoring.alarms a LEFT JOIN itsm.tickets sw ON sw.tenant_id=a.tenant_id AND sw.ticket_id=a.suppressed_by
+ CASE WHEN a.silenced_until>now() THEN a.silenced_until END,a.suppressed_by::text,sw.number,sw.state,a.incident_id::text,it.number,it.state,
+ CASE WHEN a.window_maintenance OR a.silenced_until>now() THEN a.window_id::text END,(SELECT ww.kind FROM monitoring.windows ww WHERE ww.tenant_id=a.tenant_id AND ww.window_id=a.window_id AND (a.window_maintenance OR a.silenced_until>now())),
+ a.revision::text FROM monitoring.alarms a LEFT JOIN itsm.tickets sw ON sw.tenant_id=a.tenant_id AND sw.ticket_id=a.suppressed_by
  LEFT JOIN itsm.tickets it ON it.tenant_id=a.tenant_id AND it.ticket_id=a.incident_id WHERE a.tenant_id=$1 AND ($2='all' OR a.state=$2) AND ($3='' OR a.severity=$3) AND ($4='' OR a.asset_uid::text=$4) AND ($5='' OR a.metric=$5)
- AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND a.suppressed_by IS NOT NULL) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
+ AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND (a.suppressed_by IS NOT NULL OR a.window_maintenance)) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
  AND ($7='' AND $8='' OR EXISTS (SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id
    JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid
    WHERE b.tenant_id=a.tenant_id AND b.asset_uid=a.asset_uid AND b.status='active' AND b.valid_to IS NULL AND ($7='' OR s.service_uid::text=$7)
@@ -130,7 +142,7 @@ type Counters struct {
 func (Store) Counters(ctx context.Context, tx pgx.Tx, tenant string) (Counters, error) {
 	var c Counters
 	e := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='open'),count(*) FILTER (WHERE state='open' AND severity='crit'),count(*) FILTER (WHERE state='open' AND severity='warn'),
- count(*) FILTER (WHERE state='open' AND incident_id IS NOT NULL),count(*) FILTER (WHERE state='open' AND suppressed_by IS NOT NULL),count(*) FILTER (WHERE state='closed' AND closed_at>now()-interval '24 hours')
+ count(*) FILTER (WHERE state='open' AND incident_id IS NOT NULL),count(*) FILTER (WHERE state='open' AND (suppressed_by IS NOT NULL OR window_maintenance)),count(*) FILTER (WHERE state='closed' AND closed_at>now()-interval '24 hours')
 FROM monitoring.alarms WHERE tenant_id=$1 AND (state='open' OR closed_at>now()-interval '24 hours')`, tenant).Scan(&c.Open, &c.Crit, &c.Warn, &c.Incident, &c.Suppressed, &c.Closed24h)
 	return c, e
 }
@@ -140,7 +152,9 @@ func (Store) Alarm(ctx context.Context, tx pgx.Tx, tenant, id string) (Alarm, []
 		return Alarm{}, nil, domain.NotFound
 	}
 	a, e := scanAlarm(tx.QueryRow(ctx, `SELECT a.alarm_id::text,a.asset_uid::text,a.metric,a.label,a.severity,a.state,a.opened_at,a.closed_at,a.last_value,a.rule,a.acknowledged_by,a.acknowledged_at,
- CASE WHEN a.silenced_until>now() THEN a.silenced_until END,a.suppressed_by::text,sw.number,sw.state,a.incident_id::text,it.number,it.state,a.revision::text FROM monitoring.alarms a LEFT JOIN itsm.tickets sw ON sw.tenant_id=a.tenant_id AND sw.ticket_id=a.suppressed_by
+ CASE WHEN a.silenced_until>now() THEN a.silenced_until END,a.suppressed_by::text,sw.number,sw.state,a.incident_id::text,it.number,it.state,
+ CASE WHEN a.window_maintenance OR a.silenced_until>now() THEN a.window_id::text END,(SELECT ww.kind FROM monitoring.windows ww WHERE ww.tenant_id=a.tenant_id AND ww.window_id=a.window_id AND (a.window_maintenance OR a.silenced_until>now())),
+ a.revision::text FROM monitoring.alarms a LEFT JOIN itsm.tickets sw ON sw.tenant_id=a.tenant_id AND sw.ticket_id=a.suppressed_by
  LEFT JOIN itsm.tickets it ON it.tenant_id=a.tenant_id AND it.ticket_id=a.incident_id WHERE a.tenant_id=$1 AND a.alarm_id=$2`, tenant, id))
 	if errors.Is(e, pgx.ErrNoRows) {
 		return a, nil, domain.NotFound
@@ -216,7 +230,7 @@ type HostAlarm struct {
 }
 
 func (Store) OpenForAssets(ctx context.Context, tx pgx.Tx, tenant string, uids []string) (map[string][]HostAlarm, error) {
-	rows, e := tx.Query(ctx, `SELECT asset_uid::text,severity,rule,label FROM monitoring.alarms WHERE tenant_id=$1 AND state='open' AND suppressed_by IS NULL AND asset_uid=ANY($2::uuid[]) ORDER BY severity,opened_at`, tenant, uids)
+	rows, e := tx.Query(ctx, `SELECT asset_uid::text,severity,rule,label FROM monitoring.alarms WHERE tenant_id=$1 AND state='open' AND suppressed_by IS NULL AND NOT window_maintenance AND asset_uid=ANY($2::uuid[]) ORDER BY severity,opened_at`, tenant, uids)
 	if e != nil {
 		return nil, e
 	}
@@ -241,7 +255,7 @@ type Candidate struct {
 
 func (Store) IncidentCandidates(ctx context.Context, tx pgx.Tx, tenant string, holdMinutes int) ([]Candidate, error) {
 	rows, e := tx.Query(ctx, `SELECT alarm_id::text,asset_uid::text,rule,label,opened_at FROM monitoring.alarms WHERE tenant_id=$1 AND state='open' AND severity='crit' AND incident_id IS NULL
-AND suppressed_by IS NULL AND (silenced_until IS NULL OR silenced_until<=now()) AND opened_at<=now()-make_interval(mins=>$2) ORDER BY opened_at LIMIT 200`, tenant, holdMinutes)
+AND suppressed_by IS NULL AND NOT window_maintenance AND (silenced_until IS NULL OR silenced_until<=now()) AND opened_at<=now()-make_interval(mins=>$2) ORDER BY opened_at LIMIT 200`, tenant, holdMinutes)
 	if e != nil {
 		return nil, e
 	}

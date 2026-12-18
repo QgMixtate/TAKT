@@ -85,14 +85,26 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Тревоги/}).click();await expect(page.getByRole('heading',{name:'Тревоги.'})).toBeVisible();
  await expect(page.getByText('Открытых тревог нет')).toBeVisible();await expect(page.getByRole('toolbar',{name:'Сводка тревог'})).toContainText('в аварии');
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Мониторинг/}).click();await expect(page.getByRole('heading',{name:'Мониторинг.'})).toBeVisible();
- await expect(page.locator('.panel-table').first()).toContainText('> 90 % 15 мин');
- await page.locator('.panel-table').first().getByRole('button',{name:'Изменить'}).first().click();await page.getByLabel('Внимание, %').fill('70');await page.getByLabel('Внимание дольше, мин').fill('15');await page.getByLabel('Авария, %').fill('85');await page.getByLabel('Авария дольше, мин').fill('15');
- await page.getByRole('button',{name:'Сохранить порог'}).click();await expect(page.getByRole('status').filter({hasText:'Порог сохранён'})).toBeVisible();
- await expect(page.locator('.panel-table').first()).toContainText('по умолчанию (изменено)');await expect(page.locator('.panel-table').first()).toContainText('> 85 % 15 мин');
- await page.locator('.panel-table').first().getByRole('button',{name:'Сбросить'}).first().click();await expect(page.getByRole('status').filter({hasText:'возвращён к встроенному'})).toBeVisible();
+ const monTabs=page.getByRole('tablist',{name:'Разделы мониторинга'});await expect(monTabs.getByRole('tab')).toHaveText(['Обзор','Пороги и правила','Тревога → инцидент','Тишина и обслуживание']);
+ await monTabs.getByRole('tab',{name:'Пороги и правила'}).click();const thrT=page.locator('.thr-table');await expect(thrT).toContainText('> 90 % · 15 мин');
+ await thrT.getByRole('row').filter({hasText:'по умолчанию'}).first().click();const thrP=page.getByRole('complementary',{name:/^Порог /});await expect(thrP).toBeVisible();
+ await thrP.getByLabel('Предупреждение, %').fill('70');await thrP.getByLabel('Авария, %').fill('85');await thrP.getByRole('button',{name:'Сохранить'}).click();await expect(page.getByRole('status').filter({hasText:'Порог сохранён'})).toBeVisible();
+ await expect(thrT).toContainText('изменено');await expect(thrT).toContainText('> 85 % · 15 мин');
+ await thrT.getByRole('row').filter({hasText:'изменено'}).first().click();await page.screenshot({path:'../.local/c55-59-thresholds.png',fullPage:true});
+ await thrP.getByLabel('Ещё действия').click();await thrP.getByRole('button',{name:'Вернуть встроенный'}).click();await expect(page.getByRole('status').filter({hasText:'возвращён к встроенному'})).toBeVisible();
+ await monTabs.getByRole('tab',{name:'Тревога → инцидент'}).click();
  await page.getByRole('button',{name:'Изменить правило'}).click();await page.getByRole('button',{name:'Сохранить правило'}).click();await expect(page.getByRole('status').filter({hasText:'Правило сохранено'})).toBeVisible();
+ await monTabs.getByRole('tab',{name:'Тишина и обслуживание'}).click();await expect(page.getByRole('toolbar',{name:'Сводка окон'})).toContainText('запланировано');
+ await page.getByRole('button',{name:'+ Окно'}).click();const winP=page.getByRole('complementary',{name:'Новое окно'});await expect(winP).toContainText('тревоги не открываются, инциденты не создаются');
+ await winP.getByRole('button',{name:'+ Объект'}).click();await winP.getByRole('radio',{name:'Хост'}).click();await winP.getByLabel('Поиск объекта').fill('pipeline');await winP.locator('.pick-list .menu-item').first().click();
+ await expect(winP.locator('.chip.on')).toContainText('Хост: pipeline-host');await page.screenshot({path:'../.local/c55-60-windows-new.png',fullPage:true});
+ await winP.getByRole('button',{name:'Сохранить'}).click();await expect(page.getByRole('status').filter({hasText:'Окно сохранено'})).toBeVisible();
+ const winT=page.getByRole('table',{name:'Окна тишины и обслуживания'});await expect(winT).toContainText('pipeline-host');await expect(winT).toContainText('обслуживание');await expect(winT).toContainText('разово');
+ await page.screenshot({path:'../.local/c55-60-windows.png',fullPage:true});
+ await winT.getByRole('row').filter({hasText:'pipeline-host'}).click();const winE=page.getByRole('complementary',{name:'Окно обслуживания'});await winE.getByLabel('Ещё действия').click();await winE.getByRole('button',{name:'Удалить окно'}).click();await expect(page.getByRole('status').filter({hasText:'Окно удалено'})).toBeVisible();
+ await monTabs.getByRole('tab',{name:'Обзор'}).click();await expect(page.getByText('Сбор метрик')).toBeVisible();
  await page.screenshot({path:'../.local/c55-02-monitoring-admin.png',fullPage:true});
- checks.push('C55.02 alarms list and monitoring admin: threshold saved and reset, incident rule saved');
+ checks.push('mockups 58-60 monitoring tabs: threshold panel saved and reset, incident rule saved, maintenance window created and removed');
  // C55.03: ось «Инфраструктура» — помещение, стойка, хост реестра в стойку, «если отключится», импорт CSV
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await page.getByRole('button',{name:'Ось: Инфраструктура'}).click();
  await expect(page.locator('.st-table')).toContainText('Все объекты в норме');await page.getByRole('button',{name:/Помещения, стойки, CSV/}).click(); // итоговый макет 02: заведение — отдельным видом

@@ -78,8 +78,8 @@ count(*) FILTER (WHERE last_inventory_at>now()-interval '24 hours'),
 count(*) FILTER (WHERE reasons @> '[{"code":"INVENTORY_STALE"}]' OR reasons @> '[{"code":"INVENTORY_LOST"}]'),
 count(*) FILTER (WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(reasons) r WHERE r->>'code' LIKE 'BASELINE\_%')),
 count(*) FILTER (WHERE reasons @> '[{"code":"RECONCILIATION_CONFLICT"}]'),
-(SELECT count(*) FROM monitoring.alarms al WHERE al.tenant_id=$1 AND al.state='open' AND al.suppressed_by IS NULL AND al.asset_uid IN (SELECT asset_uid FROM h)),
-(SELECT count(*) FROM monitoring.alarms al WHERE al.tenant_id=$1 AND al.state='open' AND al.suppressed_by IS NULL AND al.severity='crit' AND al.asset_uid IN (SELECT asset_uid FROM h)),
+(SELECT count(*) FROM monitoring.alarms al WHERE al.tenant_id=$1 AND al.state='open' AND al.suppressed_by IS NULL AND NOT al.window_maintenance AND al.asset_uid IN (SELECT asset_uid FROM h)),
+(SELECT count(*) FROM monitoring.alarms al WHERE al.tenant_id=$1 AND al.state='open' AND al.suppressed_by IS NULL AND NOT al.window_maintenance AND al.severity='crit' AND al.asset_uid IN (SELECT asset_uid FROM h)),
 max(computed_at),
 COALESCE((SELECT array_agg(asset_uid::text) FROM (SELECT asset_uid FROM x ORDER BY CASE color WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 WHEN 'green' THEN 2 ELSE 3 END,asset_uid LIMIT 100) c),'{}')
 FROM x`, id.TenantID, kind, node, site).Scan(&out.Hosts, &out.Green, &out.Yellow, &out.Red, &out.Grey, &out.Fresh, &out.Stale, &out.Baseline, &out.Conflicts,
@@ -131,7 +131,7 @@ FROM x`, id.TenantID, kind, node, site).Scan(&out.Hosts, &out.Green, &out.Yellow
 	levels := map[string]map[string]string{}
 	rows, e := tx.Query(ctx, `SELECT h.asset_uid::text,COALESCE(hs.color,'grey'),COALESCE(al.metric,''),COALESCE(max(al.severity),'') FROM unnest($2::uuid[]) h(asset_uid)
 LEFT JOIN cmdb.host_states hs ON hs.tenant_id=$1 AND hs.asset_uid=h.asset_uid
-LEFT JOIN monitoring.alarms al ON al.tenant_id=$1 AND al.asset_uid=h.asset_uid AND al.state='open' AND al.suppressed_by IS NULL AND al.metric IN ('cpu_pct','memory_pct','disk_used_pct')
+LEFT JOIN monitoring.alarms al ON al.tenant_id=$1 AND al.asset_uid=h.asset_uid AND al.state='open' AND al.suppressed_by IS NULL AND NOT al.window_maintenance AND al.metric IN ('cpu_pct','memory_pct','disk_used_pct')
 GROUP BY 1,2,3`, id.TenantID, uids)
 	if e != nil {
 		return out, e

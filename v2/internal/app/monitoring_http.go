@@ -187,6 +187,35 @@ func (r *Registry) monitoringHandlers(h map[string]rsmRoute, read rsmRead, write
 		})
 		reply(w, req, map[string]bool{"done": true}, e)
 	})
+	h["GET /api/v1/monitoring/windows"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		var out monitoring.WindowList
+		tx, e := r.readTx(ctx, id)
+		if e == nil {
+			defer tx.Rollback(ctx)
+			out, e = r.Monitoring.Windows(ctx, tx, id.TenantID)
+		}
+		reply(w, req, out, e)
+	})
+	h["PUT /api/v1/monitoring/windows"] = admin(func() any { return &monitoring.Window{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
+		in := *body.(*monitoring.Window)
+		var uid string
+		e := r.monitoringWrite(ctx, id, "monitoring.window_saved", "monitoring_window", func(tx pgx.Tx) (string, error) {
+			var e error
+			uid, e = r.Monitoring.SaveWindow(ctx, tx, id.TenantID, id.UserID, in)
+			return uid, e
+		})
+		reply(w, req, map[string]string{"window_id": uid}, e)
+	})
+	h["POST /api/v1/monitoring/windows/{window_id}/retire"] = admin(func() any { return &struct{}{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, _ any) {
+		uid := req.PathValue("window_id")
+		e := r.monitoringWrite(ctx, id, "monitoring.window_retired", "monitoring_window", func(tx pgx.Tx) (string, error) {
+			return uid, r.Monitoring.RetireWindow(ctx, tx, id.TenantID, uid)
+		})
+		reply(w, req, map[string]bool{"done": true}, e)
+	})
 	h["PUT /api/v1/monitoring/settings"] = admin(func() any { return &monitoring.Settings{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
 		in := *body.(*monitoring.Settings)
 		var out monitoring.Settings
@@ -395,6 +424,7 @@ func (r *Registry) MonitoringMaintain(ctx context.Context, log func(string)) {
 		if e != nil {
 			log("monitoring incidents: tenants unavailable: " + e.Error())
 		}
+		r.releaseWindows(task, log)
 		for _, tenant := range tenants {
 			if c, l, e := r.MonitoringIncidents(task, tenant); e != nil {
 				log("monitoring incidents failed: " + e.Error())
@@ -403,6 +433,43 @@ func (r *Registry) MonitoringMaintain(ctx context.Context, log func(string)) {
 			}
 		}
 		done()
+	}
+}
+
+// releaseWindows — окна обслуживания закончились или сняты: открытые тревоги под ними перестают быть подавленными.
+func (r *Registry) releaseWindows(ctx context.Context, log func(string)) {
+	var tenants []string
+	rows, e := r.Pool.Query(ctx, "SELECT DISTINCT tenant_id::text FROM monitoring.alarms WHERE state='open' AND window_maintenance")
+	if e == nil {
+		for rows.Next() {
+			var x string
+			if e = rows.Scan(&x); e != nil {
+				break
+			}
+			tenants = append(tenants, x)
+		}
+		rows.Close()
+	}
+	if e != nil {
+		log("monitoring windows: tenants unavailable: " + e.Error())
+		return
+	}
+	for _, tenant := range tenants {
+		tx, e := r.Pool.Begin(ctx)
+		if e != nil {
+			log("monitoring windows failed: " + e.Error())
+			return
+		}
+		n, e := r.Monitoring.ReleaseWindows(ctx, tx, tenant)
+		if e == nil {
+			e = tx.Commit(ctx)
+		}
+		tx.Rollback(ctx)
+		if e != nil {
+			log("monitoring windows failed: " + e.Error())
+		} else if n > 0 {
+			log("monitoring windows: released " + strconv.Itoa(n))
+		}
 	}
 }
 

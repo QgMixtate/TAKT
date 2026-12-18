@@ -686,6 +686,34 @@
      "items": {
       "$ref": "#/$defs/AlarmSystem"
      }
+    },
+    "window": {
+     "oneOf": [
+      {
+       "type": "object",
+       "description": "окно «Тишина и обслуживание» (макет 60), действующее на тревогу",
+       "properties": {
+        "window_id": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "kind": {
+         "enum": [
+          "maintenance",
+          "silence"
+         ]
+        }
+       },
+       "required": [
+        "window_id",
+        "kind"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "additionalProperties": false,
@@ -706,6 +734,7 @@
     "silenced_until",
     "suppressed_by",
     "incident",
+    "window",
     "revision",
     "systems"
    ]
@@ -1199,6 +1228,154 @@
    "required": [
     "batch_id",
     "accepted"
+   ],
+   "additionalProperties": false
+  },
+  "WindowObject": {
+   "type": "object",
+   "description": "Объект окна: площадка, стойка, система, среда, компонент, метка или хост; имя — снимок",
+   "properties": {
+    "kind": {
+     "enum": [
+      "site",
+      "rack",
+      "system",
+      "environment",
+      "component",
+      "label",
+      "host"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 256
+    }
+   },
+   "required": [
+    "kind",
+    "id",
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "MonitoringWindow": {
+   "type": "object",
+   "description": "Окно тишины (тревога заглушена) или обслуживания (тревога подавлена, без уведомлений и инцидентов), макет 60",
+   "properties": {
+    "window_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "kind": {
+     "enum": [
+      "maintenance",
+      "silence"
+     ]
+    },
+    "objects": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 50,
+     "items": {
+      "$ref": "#/$defs/WindowObject"
+     }
+    },
+    "starts_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "ends_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "repeat": {
+     "enum": [
+      "once",
+      "daily",
+      "weekly"
+     ]
+    },
+    "state": {
+     "enum": [
+      "active",
+      "planned",
+      "ended"
+     ]
+    },
+    "author": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "suppressed_7d": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "revision": {
+     "oneOf": [
+      {
+       "type": "string",
+       "pattern": "^[1-9][0-9]{0,19}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "window_id",
+    "kind",
+    "objects",
+    "starts_at",
+    "ends_at",
+    "repeat",
+    "state",
+    "author",
+    "suppressed_7d",
+    "revision"
+   ],
+   "additionalProperties": false
+  },
+  "MonitoringWindowList": {
+   "type": "object",
+   "description": "Вкладка «Тишина и обслуживание»: окна и полоса счётчиков (действуют, запланировано, подавлено за 7 дн)",
+   "properties": {
+    "items": {
+     "type": "array",
+     "maxItems": 500,
+     "items": {
+      "$ref": "#/$defs/MonitoringWindow"
+     }
+    },
+    "active": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "planned": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "suppressed_7d": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "items",
+    "active",
+    "planned",
+    "suppressed_7d"
    ],
    "additionalProperties": false
   }

@@ -296,6 +296,70 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":90,"crit_value":85}`, 422, "")
 	admin("POST", "/api/v1/monitoring/thresholds/"+*saved.RuleID+"/retire", `{}`, 200, "")
 	admin("PUT", "/api/v1/monitoring/settings", `{"incident_enabled":false,"incident_min_criticality":"critical","incident_hold_minutes":10,"incident_impact":1,"incident_urgency":2,"probe_enabled":true,"probe_min_criticality":"any","revision":null}`, 200, "MonitoringSettings")
+
+	// макет 60: окно обслуживания на систему — авария подавлена (без уведомления и цвета); снятие окна её отпускает
+	exec("UPDATE itsm.change_windows SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE ticket_id=$1", ch)
+	send(4, 50, true)
+	if page("open").Total != 0 {
+		t.Fatal("alarm must close before the window test")
+	}
+	ts := func(d time.Duration) string { return time.Now().UTC().Add(d).Format(time.RFC3339) }
+	win := func(kind, repeat, objKind, objID string, from, to time.Duration) string {
+		return `{"window_id":null,"kind":"` + kind + `","repeat":"` + repeat + `","starts_at":"` + ts(from) + `","ends_at":"` + ts(to) + `","objects":[{"kind":"` + objKind + `","id":"` + objID + `","name":""}],"revision":null}`
+	}
+	view("PUT", "/api/v1/monitoring/windows", win("maintenance", "once", "system", system, -time.Hour, time.Hour), 403, "")
+	admin("PUT", "/api/v1/monitoring/windows", win("maintenance", "daily", "system", system, -time.Hour, 24*time.Hour), 422, "")
+	admin("PUT", "/api/v1/monitoring/windows", win("maintenance", "once", "rack", system, -time.Hour, time.Hour), 404, "")
+	var made struct {
+		ID string `json:"window_id"`
+	}
+	_ = json.Unmarshal(admin("PUT", "/api/v1/monitoring/windows", win("maintenance", "once", "system", system, -time.Hour, time.Hour), 200, ""), &made)
+	var wl monitoring.WindowList
+	_ = json.Unmarshal(view("GET", "/api/v1/monitoring/windows", "", 200, "MonitoringWindowList"), &wl)
+	if wl.Active != 1 || len(wl.Items) != 1 || wl.Items[0].Objects[0].Name != "ERP" || wl.Items[0].State != "active" {
+		t.Fatalf("windows: %+v", wl)
+	}
+	before = events("alarm.opened.v1")
+	send(5, 99, true)
+	p = page("open")
+	if p.Total != 1 || p.Items[0].Window == nil || p.Items[0].Window.Kind != "maintenance" || p.Counters.Suppressed != 1 || events("alarm.opened.v1") != before {
+		t.Fatalf("maintenance window: %+v", p)
+	}
+	view("GET", "/api/v1/monitoring/alarms?state=open&view=suppressed&limit=50", "", 200, "AlarmPage")
+	if _, e = f.registry.RecomputeRSMState(ctx, tenant); e != nil {
+		t.Fatal(e)
+	}
+	_ = f.pool.QueryRow(ctx, "SELECT reasons::text FROM cmdb.host_states WHERE asset_uid=$1", asset).Scan(&reasons)
+	if strings.Contains(reasons, "ALARM") {
+		t.Fatal("maintenance alarm must not colour the host", reasons)
+	}
+	admin("POST", "/api/v1/monitoring/windows/"+made.ID+"/retire", `{}`, 200, "")
+	inTx(func(tx pgx.Tx) error {
+		n, e := st.ReleaseWindows(ctx, tx, tenant)
+		if e == nil && n != 1 {
+			t.Fatal("released", n)
+		}
+		return e
+	})
+	if p = page("open"); p.Counters.Suppressed != 0 || p.Items[0].Window != nil || events("alarm.opened.v1") != before+1 {
+		t.Fatalf("released: %+v", p.Counters)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/monitoring/windows", "", 200, "MonitoringWindowList"), &wl)
+	if len(wl.Items) != 0 || wl.Suppressed7d != 1 {
+		t.Fatalf("after retire: %+v", wl)
+	}
+	// ежедневное окно тишины на хост: вчера 23:00–01:00 по «сейчас» → действует, до конца — около часа
+	_ = json.Unmarshal(admin("PUT", "/api/v1/monitoring/windows", win("silence", "daily", "host", asset, -25*time.Hour, -23*time.Hour), 200, ""), &made)
+	tx, _ = f.pool.Begin(ctx)
+	aw, e := st.WindowAt(ctx, tx, tenant, asset, time.Now())
+	tx.Rollback(ctx)
+	if e != nil || aw == nil || aw.Kind != "silence" || aw.Until.Before(time.Now().Add(50*time.Minute)) || aw.Until.After(time.Now().Add(70*time.Minute)) {
+		t.Fatalf("daily silence: %+v %v", aw, e)
+	}
+	_ = json.Unmarshal(view("GET", "/api/v1/monitoring/windows", "", 200, "MonitoringWindowList"), &wl)
+	if wl.Active != 1 || wl.Items[0].Repeat != "daily" {
+		t.Fatalf("daily window list: %+v", wl)
+	}
 }
 
 func itsmCreate(ctx context.Context, f *registryFixture, in itsm.Input) (string, error) {

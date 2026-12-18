@@ -1389,7 +1389,15 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mon-big.bad{color:#C4251A}.mon-big.warn{color:#86600A}
 .mk .kv2.bare{padding:0}.mk .kv2.bare>div{border-bottom:0;padding:3px 0;font-size:13.5px}.mk .kv2.bare>div>span:first-child{flex:none;width:110px}.mk .kv2.bare>div>span:last-child{text-align:left;flex:1}
 /* итоговый макет 16 — администрирование мониторинга */
-.mk.mon-admin .body{display:flex}.mk.mon-admin .mon-side-r{width:440px}
+.mk.mon-admin .page-tabs{margin:0;padding:0 6px;flex:none}
+.mk.mon-admin .frm{padding:12px 14px 14px;display:flex;flex-direction:column;gap:11px}
+.mk.mon-admin .frm .drop.blk>button{width:100%;text-align:left}
+.mk.mon-admin .frm .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mk.mon-admin .inp.pfx{display:flex;align-items:center;gap:6px;width:100%}.mk.mon-admin .inp.pfx input{border:0;outline:0;background:none;flex:1;min-width:0;font:inherit;padding:0}
+.mk.mon-admin .thr-table tr.sel td:first-child,.mk.mon-admin .win-table tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent,#1F6FD1)}
+.mk.mon-admin .win-table tr.muted td{color:var(--muted)}
+.mk.mon-admin .pick-list{max-height:260px;overflow:auto}
+.mk.mon-admin .content>.card,.mk.mon-admin .content>section{max-width:none}
 .mk .src-table td{vertical-align:top}
 .mk .thr-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:12px 14px;border-top:1px solid var(--line-2);align-items:end}
 .mk .thr-form label,.mk .rule-form label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--text-2)}
@@ -1397,7 +1405,6 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 /* №222: флажки правила — не .cb (у .mk .cb ширина 13px, подпись налезала) */
 .mk .rule-form{display:flex;flex-direction:column;gap:10px}.mk .rule-form label.chk-line{display:flex;flex-direction:row;align-items:flex-start;gap:6px;color:var(--text);line-height:1.35}.mk .rule-form label.chk-line input{flex:none;margin:2px 0 0}
 .mk .rule-form label.cb{flex-direction:row;align-items:center;gap:6px;color:var(--text)}
-@media(max-width:1100px){.mk.mon-admin .body{flex-direction:column}.mk.mon-admin .mon-side-r{width:auto}}
 .mk td.amber-text,.mk .amber-text{color:#86600A}.mk td.problem-text,.mk .problem-text{color:var(--bad)}.mk .kv2.bare.pad13{padding:10px 14px}
 /* итоговые макеты 17–18 — оргструктура */
 .mk.org-mk .org-body{display:flex}

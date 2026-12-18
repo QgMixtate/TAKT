@@ -183,12 +183,37 @@ func (st Store) open(ctx context.Context, tx pgx.Tx, tenant, asset string, s Sam
 	if e != nil {
 		return Change{}, e
 	}
-	if _, e = tx.Exec(ctx, `INSERT INTO monitoring.alarms(tenant_id,alarm_id,asset_uid,metric,label,severity,state,opened_at,last_value,rule,suppressed_by) VALUES($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10)`,
-		tenant, id, asset, s.Metric, s.Label, level, opened, s.Value, Rule(t, level), suppressed); e != nil {
+	var w *ActiveWindow
+	if suppressed == nil {
+		if w, e = st.WindowAt(ctx, tx, tenant, asset, s.At); e != nil {
+			return Change{}, e
+		}
+	}
+	var wid *string
+	var silenced *time.Time
+	maintenance := false
+	if w != nil {
+		wid, maintenance = &w.ID, w.Kind == "maintenance"
+		if !maintenance {
+			silenced = &w.Until
+		}
+	}
+	if _, e = tx.Exec(ctx, `INSERT INTO monitoring.alarms(tenant_id,alarm_id,asset_uid,metric,label,severity,state,opened_at,last_value,rule,suppressed_by,window_id,window_maintenance,silenced_until)
+VALUES($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,$12,$13)`,
+		tenant, id, asset, s.Metric, s.Label, level, opened, s.Value, Rule(t, level), suppressed, wid, maintenance, silenced); e != nil {
 		return Change{}, e
 	}
 	if e = event(ctx, tx, tenant, id, "opened", "monitoring", Rule(t, level)+" · "+strconv.FormatFloat(s.Value, 'f', 1, 64)); e != nil {
 		return Change{}, e
+	}
+	if maintenance {
+		if e = event(ctx, tx, tenant, id, "suppressed", "monitoring", "окно обслуживания до "+w.Until.UTC().Format("02.01 15:04")+" UTC"); e != nil {
+			return Change{}, e
+		}
+	} else if w != nil {
+		if e = event(ctx, tx, tenant, id, "silenced", "monitoring", "окно тишины до "+w.Until.UTC().Format("02.01 15:04")+" UTC"); e != nil {
+			return Change{}, e
+		}
 	}
 	if suppressed != nil {
 		var number string
@@ -212,7 +237,7 @@ func (Store) notify(ctx context.Context, tx pgx.Tx, tenant string, c Change) err
 	var asset, metric, state string
 	var suppressed, silenced, notified bool
 	var version int
-	if e := tx.QueryRow(ctx, `SELECT asset_uid::text,metric,state,suppressed_by IS NOT NULL,COALESCE(silenced_until>now(),false),notified,
+	if e := tx.QueryRow(ctx, `SELECT asset_uid::text,metric,state,suppressed_by IS NOT NULL OR window_maintenance,COALESCE(silenced_until>now(),false),notified,
  (SELECT count(*) FROM monitoring.alarm_events v WHERE v.tenant_id=a.tenant_id AND v.alarm_id=a.alarm_id)::int+1
 FROM monitoring.alarms a WHERE tenant_id=$1 AND alarm_id=$2`, tenant, c.AlarmID).Scan(&asset, &metric, &state, &suppressed, &silenced, &notified, &version); e != nil {
 		return e
