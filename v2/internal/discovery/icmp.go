@@ -20,7 +20,8 @@ var ErrICMPNotPermitted = errors.New("icmp not permitted")
 
 // ProbeICMP отправляет ICMP echo каждому адресу scope не чаще interval и ждёт ответы до timeout после последнего
 // запроса. Сначала сырой сокет (CAP_NET_RAW), затем непривилегированный ICMP-сокет Linux.
-func ProbeICMP(ctx context.Context, scope Scope, hosts []netip.Addr, interval, timeout time.Duration) ([]Observation, error) {
+// onSent (необязательно) — ход прохода: запрос узлу отправлен.
+func ProbeICMP(ctx context.Context, scope Scope, hosts []netip.Addr, interval, timeout time.Duration, onSent ...func(netip.Addr)) ([]Observation, error) {
 	for _, h := range hosts {
 		if !scope.Allowed(h) {
 			return nil, ErrOutOfScope
@@ -102,6 +103,9 @@ func ProbeICMP(ctx context.Context, scope Scope, hosts []netip.Addr, interval, t
 			dst = &net.UDPAddr{IP: h.AsSlice()}
 		}
 		_, _ = conn.WriteTo(b, dst)
+		for _, f := range onSent {
+			f(h)
+		}
 	}
 	if sendErr == nil {
 		select {

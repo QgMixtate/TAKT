@@ -989,7 +989,8 @@
       "schedule",
       "all",
       "site_schedule",
-      "scan"
+      "scan",
+      "new_segment"
      ]
     },
     "requested_by": {
@@ -1105,6 +1106,84 @@
        "type": "null"
       }
      ]
+    },
+    "started_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "probes": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "tcp",
+       "arp",
+       "icmp"
+      ]
+     }
+    },
+    "progress_done": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "progress_found": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "progress_new": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "collect": {
+     "type": "boolean"
+    },
+    "collect_credential": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "collected": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -1126,7 +1205,15 @@
     "site_name",
     "collector_id",
     "range_from",
-    "range_to"
+    "range_to",
+    "started_at",
+    "probes",
+    "progress_done",
+    "progress_found",
+    "progress_new",
+    "collect",
+    "collect_credential",
+    "collected"
    ],
    "additionalProperties": false
   },

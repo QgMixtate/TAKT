@@ -1,5 +1,5 @@
 import {Fragment,useEffect,useMemo,useState} from 'react';
-import {api,ApiError,c58,errorMessage,type C58Collector,type CollectCredential,type Device,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComposition,type Segment,type SegmentProposal,type SiteSchedule} from './api';
+import {api,ApiError,c58,errorMessage,type C58Collector,type CollectCredential,type Device,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComposition,type RunRow,type ScanResult,type Segment,type SegmentProposal,type SiteSchedule} from './api';
 import {useLoad} from './ui';
 import {Cb,Drop,Th,hm,n,plural,seen,since,span,useOutside} from './mk';
 import {PartsDialog} from './segment_parts';
@@ -34,6 +34,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
  const [sort,setSort]=useState('first_seen'),[desc,setDesc]=useState(true),[offset,setOffset]=useState(0),[limit,setLimit]=useState(100),[ver,setVer]=useState(0);
  const [sel,setSel]=useState<DeviceRef[]>([]),[allSel,setAllSel]=useState(false),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[err,setErr]=useState<unknown>(null);
  const [bind,setBind]=useState(false),[more,setMore]=useState(false),[side,setSide]=useState(false),[addMenu,setAddMenu]=useState(false);
+ const [scan,setScan]=useState<RunRow|null>(null),[tick,setTick]=useState(0); // макеты 63–64: панель хода/итога сканирования
  useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
  const v=[...builtin,...saved].find(x=>x.key===view)??builtin[0];
  const seenFrom=since7?new Date(Date.now()-Number(since7)*86400000).toISOString().replace(/\.\d+Z$/,'Z'):undefined;
@@ -46,6 +47,13 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
  const [segs]=useLoad(()=>c58.segments({state:'active'}),[ver],onExpired);
  const [props]=useLoad(()=>c58.proposals(),[ver],onExpired);
  const [scheds]=useLoad(()=>c58.siteSchedules(),[ver],onExpired);
+ const [open]=useLoad(()=>c58.runs({state:'open',limit:20}),[ver,tick],onExpired);
+ const [last]=useLoad(()=>c58.runs({limit:1}),[ver],onExpired);
+ // ход — опрос раз в 5 с, пока что-то идёт или открыта панель идущего запуска
+ const polling=!!open?.total||!!scan&&(scan.state==='queued'||scan.state==='running');
+ useEffect(()=>{if(!polling)return;const t=setInterval(()=>setTick(x=>x+1),5000);return()=>clearInterval(t)},[polling]);
+ const showScan=(r:RunRow)=>{setScan(r);setSide(false);setView('all');setNetwork(r.network_id);setOffset(0)};
+ const fresh213=(open?.items??[]).filter(r=>r.trigger==='new_segment');
  useEffect(()=>{setSel([]);setAllSel(false)},[JSON.stringify(filter)]);
  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),9000);return()=>clearTimeout(t)},[note]);
  const items=page?.items??[];
@@ -76,23 +84,25 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
    <button className={'kpi m'+(view==='new'?' on':'')} onClick={()=>{setView('new');setOffset(0);setVer(x=>x+1)}}><b>{fresh?n(fresh.total):'…'}</b>не в учёте</button>
    <button className="kpi" aria-expanded={side} onClick={()=>setSide(true)}><b>{cols?n(cols.total):'…'}</b>{plural(cols?.total??0,'коллектор','коллектора','коллекторов')}{offline?<> · <span style={{color:'var(--bad)'}}>{offline} без связи</span></>:null}</button>
    <button className="kpi w" onClick={()=>setSide(true)}><b>{props?n(props.total):'…'}</b>{plural(props?.total??0,'сеть ждёт','сети ждут','сетей ждут')} решения</button>
+   <button className={'kpi'+(scan?' on':'')} aria-expanded={!!scan} onClick={()=>{const r=open?.items[0]??last?.items[0];if(r)showScan(r)}}><b>{open?n(open.total):'…'}</b>{plural(open?.total??0,'сканирование идёт','сканирования идут','сканирований идёт')}</button>
    <div style={{marginLeft:'auto',display:'flex',gap:8,paddingBottom:8}}>
     {canRun?<ScheduleDrop label={schedText} scheds={targetScheds} disabled={busy} site={site} onSet={(m,at)=>act(async()=>{for(const s of targetScheds)await c58.setSiteSchedule(csrf,s.site_id,s.revision,m,at);return 'Расписание обнаружения'+(site?'':' всех площадок')+': '+(m?periods.find(p=>p[0]===String(m))?.[1]+(at!=null?' '+hm(utcAt(at)):''):'вручную')})}/>:null}
     {canRun?<button className="btn p" disabled={busy} onClick={()=>void act(async()=>{const r=await c58.scanAll(csrf,site?{site_id:site}:{});return 'Обнаружение поставлено: сегментов '+r.queued+(r.busy?', уже идёт: '+r.busy:'')})}>Обнаружить всё</button>:null}
    </div>
   </div>
   <div className="body"><div className="content">
-   {canRun?<ScanCard csrf={csrf} isAdmin={isAdmin} busy={busy} collectors={cols?.items??[]} segments={segs?.items??[]} act={act} onExpired={onExpired}/>:null}
+   {fresh213.map(r=><div key={r.run_id} className="note"><span className="dot ok"/><b>{(cols?.items??[]).find(c=>c.collector_id===r.collector_id)?.name??'коллектор'} подключён</b> <span className="t2">сегмент {r.cidr} включён · <button className="a" onClick={()=>showScan(r)}>сканирование запущено</button></span></div>)}
+   {canRun?<ScanCard onStarted={x=>void c58.runs({network:x.network_id,limit:1}).then(p=>{if(p.items[0])showScan(p.items[0])}).catch(()=>{})} csrf={csrf} isAdmin={isAdmin} busy={busy} collectors={cols?.items??[]} segments={segs?.items??[]} act={act} onExpired={onExpired}/>:null}
    <div style={{display:'flex',flexDirection:'column',gap:7}}>
     <div className="toolbar">
-     <Drop aria="Представление" label={'Представление: '+v.label} value={view} options={[...builtin,...saved].map(x=>[x.key,x.mine?'Моё: '+x.label:x.label] as [string,string])} onChange={k=>{setView(k);const s=saved.find(x=>x.key===k);if(s){setSite(s.q.site??'');setKind((s.q.kind??'') as DeviceKind|'');setNetwork(s.q.network??'');setPort(s.q.port?String(s.q.port):'')}setOffset(0)}}/>
+     <Drop aria="Представление" label={'Представление: '+(scan&&network===scan.network_id?'Сканирование '+scan.cidr:v.label)} value={view} options={[...builtin,...saved].map(x=>[x.key,x.mine?'Моё: '+x.label:x.label] as [string,string])} onChange={k=>{setView(k);const s=saved.find(x=>x.key===k);if(s){setSite(s.q.site??'');setKind((s.q.kind??'') as DeviceKind|'');setNetwork(s.q.network??'');setPort(s.q.port?String(s.q.port):'')}setOffset(0)}}/>
      <input className="inp" style={{flex:1,width:'auto'}} aria-label="Поиск устройств" placeholder="Поиск: адрес, имя, ОС, порт" value={typed} onChange={e=>setTyped(e.target.value)}/>
      <Drop aria="Группировать" label={'Группировать: '+(groups.find(g=>g[0]===group)?.[1]??'нет')} value={group} options={groups} onChange={g=>{setGroup(g);setOffset(0)}}/>
      <button className="btn s" onClick={saveView}>Сохранить</button>
     </div>
     <div className="toolbar">
      {site?chip('Площадка: '+(siteName??'…'),()=>setSite(''),'Убрать фильтр площадки'):null}
-     {network?chip('Сегмент: '+((segs?.items??[]).find(s=>s.network_id===network)?.name??'…'),()=>setNetwork(''),'Убрать фильтр сегмента'):null}
+     {network&&scan?.network_id===network?chip('Подсеть: '+scan.cidr,()=>setNetwork(''),'Убрать фильтр подсети'):network?chip('Сегмент: '+((segs?.items??[]).find(s=>s.network_id===network)?.name??'…'),()=>setNetwork(''),'Убрать фильтр сегмента'):null}
      {kind?chip('Тип: '+kindName[kind][1],()=>setKind(''),'Убрать фильтр типа'):null}
      {since7?chip('Впервые: '+since7+' дн',()=>setSince(''),'Убрать фильтр «Впервые»'):null}
      {port?chip('Порт: '+port,()=>setPort(''),'Убрать фильтр порта'):null}
@@ -127,6 +137,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
      {page&&shown<page.total?<> · <button className="a" onClick={()=>setOffset(offset+limit)}>дальше →</button></>:null}</div>
    </div>
   </div>
+  {scan?<ScanPanel key={scan.run_id} run={scan} tick={tick} csrf={csrf} canRun={canRun} collectors={cols?.items??[]} busy={busy} act={act} onClose={()=>setScan(null)} onRun={setScan} onFinished={()=>setVer(x=>x+1)} onExpired={onExpired}/>:null}
   {side?<CollectorsDrawer csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} network={network} onClose={()=>setSide(false)} onOpenSites={onOpenSites}
     onNetwork={id=>{setNetwork(network===id?'':id);setOffset(0);setSide(false)}} onChanged={t=>{setNote(t);setVer(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/>:null}
   </div>
@@ -172,7 +183,7 @@ function ScheduleDrop({label,scheds,disabled,site,onSet}:{label:string;scheds:Si
 
 // «Сканировать адрес, диапазон или подсеть · только внутри сегментов» — коллектор (авто — чей сегмент), учётные данные
 // (из сегмента или выбранная), «собрать подробно» (цели сбора найденным узлам — администратор).
-function ScanCard({csrf,isAdmin,busy,collectors,segments,act,onExpired}:{csrf:string;isAdmin:boolean;busy:boolean;collectors:C58Collector[];segments:Segment[];act:(fn:()=>Promise<string>)=>Promise<void>;onExpired:()=>void}){
+function ScanCard({csrf,isAdmin,busy,collectors,segments,act,onExpired,onStarted}:{onStarted:(r:ScanResult)=>void;csrf:string;isAdmin:boolean;busy:boolean;collectors:C58Collector[];segments:Segment[];act:(fn:()=>Promise<string>)=>Promise<void>;onExpired:()=>void}){
  const [target,setTarget]=useState(''),[collector,setCollector]=useState(''),[cred,setCred]=useState(''),[detail,setDetail]=useState(isAdmin);
  const [creds]=useLoad<{items:CollectCredential[]}>(()=>isAdmin?api.collectCredentials():Promise.resolve({items:[]}),[isAdmin],onExpired);
  const addr=firstAddr(target);
@@ -182,7 +193,7 @@ function ScanCard({csrf,isAdmin,busy,collectors,segments,act,onExpired}:{csrf:st
  const inScope=(c:CollectCredential)=>c.active&&c.purpose==='collect'&&(c.scope.all||!seg||c.scope.collector_ids.includes(seg.collector_id)||c.scope.network_ids.includes(seg.network_id));
  const scoped=(creds?.items??[]).filter(inScope);
  const credLabel=cred?((creds?.items??[]).find(c=>c.credential_id===cred)?.name??'…'):'из сегмента'+(isAdmin?': '+scoped.length:'');
- return <form className="card" style={{padding:'12px 14px',display:'flex',gap:12,alignItems:'flex-end',overflow:'visible',minHeight:62}} onSubmit={e=>{e.preventDefault();if(!target.trim())return;void act(async()=>{const r=await c58.scan(csrf,target.trim(),collector||undefined,detail&&isAdmin?{credential_id:cred||undefined}:undefined);setTarget('');return 'Сканирование поставлено: '+r.network_name+' ('+r.cidr+'), адресов '+n(r.addresses)+(detail&&isAdmin?' · затем собрать подробно':'')})}}>
+ return <form className="card" style={{padding:'12px 14px',display:'flex',gap:12,alignItems:'flex-end',overflow:'visible',minHeight:62}} onSubmit={e=>{e.preventDefault();if(!target.trim())return;void act(async()=>{const r=await c58.scan(csrf,target.trim(),collector||undefined,detail&&isAdmin?{credential_id:cred||undefined}:undefined);setTarget('');onStarted(r);return 'Сканирование поставлено: '+r.network_name+' ('+r.cidr+'), адресов '+n(r.addresses)+(detail&&isAdmin?' · затем собрать подробно':'')})}}>
   <div style={{flex:1.6,minWidth:0}}><div className="lbl">Сканировать адрес, диапазон или подсеть <span style={{color:'var(--text-2)'}}>· только внутри сегментов</span></div><input className="inp" aria-label="Адрес, диапазон или подсеть" placeholder="10.10.4.50-10.10.4.80" value={target} onChange={e=>setTarget(e.target.value)}/></div>
   <div style={{flex:1,minWidth:0}}><div className="lbl">Коллектор</div><Drop block variant="inp" aria="Коллектор для сканирования" style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}} label={collector?colName(collector):autoLabel} value={collector} options={[['','авто (чей сегмент)'],...collectors.map(c=>[c.collector_id,c.name+(c.address?' · '+c.address:'')] as [string,string])]} onChange={setCollector}/></div>
   <div style={{flex:1,minWidth:0}}><div className="lbl">Учётные данные</div><Drop block variant="inp" aria="Учётные данные для сбора" disabled={!isAdmin} style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}} label={credLabel} value={cred} options={[['','из сегмента (подходящая по портам)'],...scoped.map(c=>[c.credential_id,c.name+' · '+c.kind.toUpperCase()] as [string,string])]} onChange={setCred}/></div>
@@ -256,5 +267,47 @@ function CollectorsDrawer({csrf,isAdmin,collectors,segments,proposals,network,on
    </Fragment>})}
    {hidden.length?<tr className="grp click" onClick={()=>setRest(true)}><td>▸ Ещё {hidden.length} {plural(hidden.length,'площадка','площадки','площадок')}</td><td style={{fontWeight:400}} className="t2">{hiddenCols} {plural(hiddenCols,'коллектор','коллектора','коллекторов')}</td></tr>:null}
   </tbody></table>
+ </div>;
+}
+
+// макеты 63–64 (№219): что сканируется и каким коллектором, ход с «Остановить», итог со ссылками на действия
+const probeName:Record<string,string>={icmp:'ping',arp:'ARP',tcp:'TCP 22 135 443 3389 5985 +8'}; // shortcut: порты — sources.DiscoveryPorts (13), при их смене поправить подпись
+function ScanPanel({run,tick,csrf,canRun,collectors,busy,act,onClose,onRun,onFinished,onExpired}:{run:RunRow;tick:number;csrf:string;canRun:boolean;collectors:C58Collector[];busy:boolean;act:(fn:()=>Promise<string>)=>Promise<void>;onClose:()=>void;onRun:(r:RunRow)=>void;onFinished:()=>void;onExpired:()=>void}){
+ const [fresh]=useLoad(()=>c58.runs({network:run.network_id,limit:1}),[run.run_id,tick],onExpired);
+ const r=fresh?.items[0]?.run_id===run.run_id?fresh.items[0]:run;
+ const going=r.state==='queued'||r.state==='running';
+ const [was]=useState(going);
+ useEffect(()=>{if(was&&!going)onFinished()},[going]);
+ useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[]);
+ const col=collectors.find(c=>c.collector_id===r.collector_id)?.name??'коллектор';
+ const start=r.started_at??r.requested_at,total=r.addresses??0,done=r.progress_done??0;
+ const left=r.state==='running'&&done>0&&total>done?Math.max(1,Math.round((Date.now()-Date.parse(start))/done*(total-done)/60000)):null;
+ const cancelled=r.errors.includes('cancelled');
+ const target=r.range_from&&r.range_to?r.range_from+'-'+r.range_to:r.cidr;
+ const who=r.requested_by==='collector'?'новый сегмент':r.trigger==='schedule'||r.trigger==='site_schedule'?'по расписанию':'';
+ const take=()=>act(async()=>{const p=await c58.devices({network:r.network_id,disposition:'new',state:'present',sort:'ip',limit:500});const out=await c58.deviceAction(csrf,'take',p.items.map(d=>({network_id:d.network_id,ip:d.ip})));return 'Взять в учёт: '+summary(out.items)});
+ const row=(k:string,v:React.ReactNode)=><tr><td style={{whiteSpace:'nowrap'}}>{k}</td><td className="muted">{v}</td></tr>;
+ return <div className="side-r slide" role="complementary" aria-label={(going?'Сканирование ':'Итог ')+target} style={{width:440}}>
+  <div className="dh"><h2>{going?'Сканирование':'Итог'} · {target}</h2><span className={'tag'+(going?' b':r.state==='done'?' g':' m')}>{going?(r.state==='queued'?'в очереди':'идёт'):r.state==='done'?'завершено':cancelled?'остановлено':'ошибка'}</span><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="sub">{going?[(col.startsWith('коллектор')?'':'коллектор ')+col,r.state==='queued'?'ждёт коллектор':'запущено '+hm(start),who].filter(Boolean).join(' · '):hm(start)+'–'+(r.finished_at?hm(r.finished_at):'…')+' · '+col}</div>
+  {going?<div className="card" style={{overflow:'hidden'}}>
+   <div style={{padding:'12px 14px 4px'}}><div style={{display:'flex',fontSize:13.5}}><b>{n(done)} из {n(total)} адресов</b>{left?<span className="t2" style={{marginLeft:'auto'}}>осталось ~{left} мин</span>:null}</div>
+    <div className="meter" role="progressbar" aria-label="Ход сканирования" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} style={{display:'block',width:'100%',marginTop:8}}><i style={{width:(total?Math.min(100,done*100/total):0)+'%',background:'var(--blue)'}}/></div></div>
+   <table className="panel-table"><tbody>
+    {row('Найдено',n(r.progress_found??0)+' · новых '+n(r.progress_new??0))}
+    {row('Проверки',r.probes.map(p=>probeName[p]??p).join(', '))}
+    {row('Сегмент',r.network_name)}
+    {row('Учётные данные',r.collect?(r.collect_credential??'из сегмента')+' · после сканирования':'без сбора')}
+   </tbody></table></div>
+  :<div className="card" style={{overflow:'hidden'}}><table className="panel-table"><tbody>
+    {row('Ответили',n(r.found??0)+' из '+n(total))}
+    {row('Новые, не в учёте',n(r.new_hosts??0))}
+    {row('Пропали с прошлого раза',n(r.missing??0))}
+    {r.collect||r.collected?row('Собраны подробно',n(r.collected??0)+(r.collect_credential?' · '+r.collect_credential:'')):null}
+    {r.state==='failed'&&!cancelled?row('Ошибки',r.errors.join(', ')||'—'):null}
+   </tbody></table></div>}
+  {canRun?<div className="toolbar">{going
+   ?<><button className="btn p" disabled={busy} onClick={()=>void act(async()=>{await api.cancelDiscovery(r.network_id,r.run_id,csrf);return 'Сканирование '+target+' остановлено'})}>Остановить</button><button className="btn" onClick={onClose}>Свернуть</button></>
+   :<><button className="btn p" disabled={busy||!r.new_hosts} onClick={()=>void take()}>Взять в учёт · {n(r.new_hosts??0)}</button><button className="btn" disabled={busy} onClick={()=>void act(async()=>{const x=await c58.scan(csrf,target,r.collector_id);const p=await c58.runs({network:x.network_id,limit:1});if(p.items[0])onRun(p.items[0]);return 'Сканирование '+target+' поставлено'})}>Повторить</button></>}</div>:null}
  </div>;
 }

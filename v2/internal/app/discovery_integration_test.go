@@ -218,9 +218,34 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 		t.Fatalf("hosts %+v", hl.Items)
 	}
 	// второе обследование: .20 пропал, .30 новый
+	firstRun := run.Run
 	_ = json.Unmarshal(call("op51", "POST", "/api/v1/discovery/networks/"+n.ID+"/runs", "{}", 202), &run)
 	if code, _ = post("/api/v1/machine/discovery-jobs", []byte("{}")); code != 200 {
 		t.Fatal(code)
+	}
+	// макет 63: ход прохода — пройдено, ответили, новые (кого нет среди узлов сегмента); закрытый запуск — cancel
+	progress := func(r string, done int, found string) (int, string) {
+		code, raw := post("/api/v1/machine/discovery-progress", []byte(`{"run_id":"`+r+`","addresses":254,"done":`+fmt.Sprint(done)+`,"found":[`+found+`]}`))
+		return code, strings.TrimSpace(string(raw))
+	}
+	if code, body := progress(run.Run, 120, `"10.51.0.10","10.51.0.30"`); code != 200 || body != `{"cancel":false}` {
+		t.Fatalf("progress %d %s", code, body)
+	}
+	if code, body := progress(firstRun, 10, ""); code != 200 || body != `{"cancel":true}` {
+		t.Fatalf("progress of a finished run %d %s", code, body)
+	}
+	if code, _ := progress(run.Run, 300, ""); code != 422 {
+		t.Fatal("done beyond addresses accepted", code)
+	}
+	if code, _ := progress(identifier.New(), 1, ""); code != 404 {
+		t.Fatal("progress of an unknown run", code)
+	}
+	var runs struct {
+		Items []sources.RunRow `json:"items"`
+	}
+	_ = json.Unmarshal(call("view51", "GET", "/api/v1/discovery/runs?network="+n.ID, "", 200), &runs)
+	if len(runs.Items) == 0 || runs.Items[0].ID != run.Run || runs.Items[0].StartedAt == nil || *runs.Items[0].ProgressDone != 120 || *runs.Items[0].ProgressFound != 2 || *runs.Items[0].ProgressNew != 1 || *runs.Items[0].Addresses != 254 {
+		t.Fatalf("running run %+v", runs.Items)
 	}
 	code, raw = submit([]sources.FoundHost{{IP: "10.51.0.10", Ports: []int{22}}, {IP: "10.51.0.30", Ports: []int{443}}}, nil, signKey)
 	// C21: один пропуск — ещё не «пропал» (порог — 3 полных обследования подряд)

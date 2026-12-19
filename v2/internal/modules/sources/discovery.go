@@ -760,18 +760,51 @@ WHERE tenant_id=$1 AND network_id=$2 AND state='present' AND last_run_id<>$3 AND
 		ips = append(ips, ip)
 	}
 	sort.Strings(ips)
+	queued := map[string]bool{} // макет 64 «Собраны подробно»: узлы, которым поставлен сбор
 	if collect {
 		items := make([]DeviceRef, 0, len(ips))
 		for _, ip := range ips {
 			items = append(items, DeviceRef{Network: network, IP: ip})
 		}
-		if _, e = (Store{}).CollectDevices(ctx, tx, tenant, items, CollectInput{Credential: collectCredential}); e != nil {
+		got, e := (Store{}).CollectDevices(ctx, tx, tenant, items, CollectInput{Credential: collectCredential})
+		if e != nil {
 			return out, e
+		}
+		for _, o := range got {
+			if o.Result == "done" {
+				queued[o.IP] = true
+			}
 		}
 	}
 	// C58.15: автосбор найденных узлов сегмента (после «собрать подробно»: заданная учётка — раньше)
-	_, e = Store{}.AutoCollect(ctx, tx, tenant, network, ips)
+	auto, e := Store{}.AutoCollect(ctx, tx, tenant, network, ips)
+	if e != nil {
+		return out, e
+	}
+	for ip, st := range auto.States {
+		if st == "target" || st == "platform" {
+			queued[ip] = true
+		}
+	}
+	_, e = tx.Exec(ctx, "UPDATE sources.discovery_runs SET collected=$3 WHERE tenant_id=$1 AND run_id=$2", tenant, run, len(queued))
 	return out, e
+}
+
+// DiscoveryProgress — ход прохода от collector (макет 63): пройдено адресов и кто ответил; новые — кого нет среди узлов
+// сегмента. Возвращает состояние запуска: не running (снят «Остановить», закрыт по тайм-ауту) — collector прекращает проход.
+func (Store) DiscoveryProgress(ctx context.Context, tx pgx.Tx, tenant, collector, run string, addresses, done int, found []string) (string, error) {
+	var state string
+	e := tx.QueryRow(ctx, `UPDATE sources.discovery_runs r SET addresses=$4,progress_done=$5,progress_found=cardinality($6::inet[]),progress_at=now(),
+ progress_new=(SELECT count(*) FROM unnest($6::inet[]) f(ip) WHERE NOT EXISTS (SELECT 1 FROM sources.discovery_hosts h WHERE h.tenant_id=r.tenant_id AND h.network_id=r.network_id AND h.ip=f.ip))
+FROM sources.discovery_networks n WHERE r.tenant_id=$1 AND r.run_id=$2 AND n.tenant_id=r.tenant_id AND n.network_id=r.network_id AND n.collector_id=$3 AND r.state='running'
+RETURNING r.state`, tenant, run, collector, addresses, done, found).Scan(&state)
+	if errors.Is(e, pgx.ErrNoRows) {
+		e = tx.QueryRow(ctx, `SELECT r.state FROM sources.discovery_runs r JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE r.tenant_id=$1 AND r.run_id=$2 AND n.collector_id=$3`, tenant, run, collector).Scan(&state)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return "", domain.NotFound
+		}
+	}
+	return state, e
 }
 
 // DiscoveryTenants — организации с заведёнными подсетями (для фоновой работы расписания).

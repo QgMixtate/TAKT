@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"time"
 
 	"github.com/QgMixtate/surveyscan/v2/contracts"
@@ -85,6 +86,41 @@ func (s *MachineService) DiscoveryJob(ctx context.Context, fp string) (*Discover
 		return nil, e
 	}
 	return job, tx.Commit(ctx)
+}
+
+// DiscoveryProgressReport — ход прохода (макет 63): не подписывается (только сведения для экрана, mTLS collector).
+type DiscoveryProgressReport struct {
+	Run       string   `json:"run_id"`
+	Addresses int      `json:"addresses"`
+	Done      int      `json:"done"`
+	Found     []string `json:"found"`
+}
+
+// DiscoveryProgress принимает ход прохода; ответ cancel=true — запуск уже не идёт, collector прекращает проход.
+func (s *MachineService) DiscoveryProgress(ctx context.Context, fp string, raw []byte) (map[string]bool, error) {
+	var p DiscoveryProgressReport
+	if e := strict(raw, &p); e != nil || !identifier.Valid(p.Run) || p.Addresses < 0 || p.Addresses > 1024 || p.Done < 0 || p.Done > p.Addresses || p.Found == nil || len(p.Found) > p.Addresses {
+		return nil, domain.Invalid
+	}
+	for _, ip := range p.Found {
+		if a, e := netip.ParseAddr(ip); e != nil || !a.Is4() {
+			return nil, domain.Invalid
+		}
+	}
+	tx, e := s.Pool.Begin(ctx)
+	if e != nil {
+		return nil, e
+	}
+	defer tx.Rollback(ctx)
+	actor, e := s.collectorActor(ctx, tx, fp)
+	if e != nil {
+		return nil, e
+	}
+	state, e := Store{}.DiscoveryProgress(ctx, tx, actor.Tenant, actor.Source, p.Run, p.Addresses, p.Done, p.Found)
+	if e != nil {
+		return nil, e
+	}
+	return map[string]bool{"cancel": state != "running"}, tx.Commit(ctx)
 }
 
 // SubmitDiscovery проверяет подпись результата ключом collector и принимает его.

@@ -10,7 +10,7 @@ import {api,ApiError,errorMessage,type CollectCredential,type CollectKind,type C
 const time=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const expired=(e:unknown,onExpired:()=>void)=>{if(e instanceof ApiError&&e.status===401)onExpired()};
 // C58.03: вид запуска — «Обнаружить всё», расписание площадки, «Сканировать сейчас» (часть сегмента)
-const runTrigger:Record<DiscoveryRun['trigger'],string>={manual:'вручную',schedule:'по расписанию',all:'«Обнаружить всё»',site_schedule:'по расписанию площадки',scan:'«Сканировать сейчас»'};
+const runTrigger:Record<DiscoveryRun['trigger'],string>={manual:'вручную',schedule:'по расписанию',all:'«Обнаружить всё»',site_schedule:'по расписанию площадки',scan:'«Сканировать сейчас»',new_segment:'новый сегмент коллектора'};
 const runState:{[k in DiscoveryRun['state']]:[string,string]}={queued:['в очереди','state-pending'],running:['идёт','state-pending'],done:['завершено','state-ok'],failed:['ошибка','state-unavailable']};
 const probeName:{[k in DiscoveryProbe]:string}={tcp:'TCP-порты',arp:'ARP',icmp:'пинг'};
 const kindName:{[k in CollectKind]:string}={ssh:'SSH · Linux',winrm:'WinRM · Windows',snmp:'SNMPv3 · сетевое устройство',vsphere:'vSphere · vCenter / ESXi',ovirt:'zVirt / oVirt · engine',proxmox:'Proxmox VE · API-токен',redfish:'Redfish · BMC сервера',kubernetes:'Kubernetes · API-сервер (токен)',yandex_cloud:'Yandex Cloud · ключ сервисного аккаунта',vk_cloud:'VK Cloud · пользователь проекта',sber_cloud:'SberCloud · IAM-пользователь'};

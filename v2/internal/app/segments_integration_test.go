@@ -105,6 +105,12 @@ func TestC58CollectorNetworksSegments(t *testing.T) {
 		Scan(&seg.id, &seg.origin, &seg.iface, &seg.probes, &seg.active); e != nil || seg.origin != "reported" || seg.iface != "eth0" || !seg.active || len(seg.probes) != 3 {
 		t.Fatalf("segment from interface %+v %v", seg, e)
 	}
+	// №213: новый сегмент своей подсети сразу ставится в очередь обнаружения; здесь закрываем запуск, чтобы перенос не упёрся в него
+	var auto int
+	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM sources.discovery_runs WHERE tenant_id=$1 AND network_id=$2 AND trigger='new_segment' AND requested_by='collector' AND state='queued'", tenant, seg.id).Scan(&auto); e != nil || auto != 1 {
+		t.Fatalf("new segment run %d %v", auto, e)
+	}
+	exec("UPDATE sources.discovery_runs SET state='done',finished_at=now() WHERE tenant_id=$1 AND trigger='new_segment'", tenant)
 	// отказы: чужой домен подписи, старый отчёт, неизвестный collector, чужой источник в отчёте
 	if _, e := machine.SubmitNetworks(ctx, a.fp, sign(a, report(a, now, ifacesA, routesA), contracts.ProbesSignaturePrefix), now); !errors.Is(e, domain.Invalid) {
 		t.Fatal("foreign signature domain", e)

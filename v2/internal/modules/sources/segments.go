@@ -206,8 +206,13 @@ func reportedSegment(ctx context.Context, tx pgx.Tx, tenant, collector, site str
 	if other {
 		return false, propose(ctx, tx, tenant, collector, site, c.CIDR, "other_collector", c.Interface, now)
 	}
-	_, e = tx.Exec(ctx, `INSERT INTO sources.discovery_networks(tenant_id,network_id,site_id,collector_id,name,cidr,probes,origin,interface,reported_at)
-VALUES($1,$2,$3,$4,$5,$6::cidr,ARRAY['tcp','arp','icmp'],'reported',$7,$8)`, tenant, identifier.New(), site, collector, c.Interface+" "+c.CIDR, c.CIDR, c.Interface, now)
+	network := identifier.New()
+	if _, e = tx.Exec(ctx, `INSERT INTO sources.discovery_networks(tenant_id,network_id,site_id,collector_id,name,cidr,probes,origin,interface,reported_at)
+VALUES($1,$2,$3,$4,$5,$6::cidr,ARRAY['tcp','arp','icmp'],'reported',$7,$8)`, tenant, network, site, collector, c.Interface+" "+c.CIDR, c.CIDR, c.Interface, now); e != nil {
+		return false, e
+	}
+	// №213: «установил коллектор → вижу узлы» — новый сегмент своей подсети обследуется сразу
+	_, e = tx.Exec(ctx, `INSERT INTO sources.discovery_runs(tenant_id,run_id,network_id,trigger,requested_by) VALUES($1,$2,$3,'new_segment','collector')`, tenant, identifier.New(), network)
 	return e == nil, e
 }
 

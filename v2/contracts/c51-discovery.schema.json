@@ -20,7 +20,8 @@
       "schedule",
       "all",
       "site_schedule",
-      "scan"
+      "scan",
+      "new_segment"
      ]
     },
     "requested_by": {

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -79,7 +80,7 @@ var grabCerts = discovery.GrabCerts
 var reverseLookup discovery.LookupAddr = net.DefaultResolver.LookupAddr
 
 // runDiscovery выполняет задание. Ошибки вида «проба:причина» не прерывают другие пробы.
-func runDiscovery(ctx context.Context, job discoveryJob) (addresses int, hosts []foundHost, errs []string, e error) {
+func runDiscovery(ctx context.Context, job discoveryJob, prog *scanProgress) (addresses int, hosts []foundHost, errs []string, e error) {
 	prefix, e := netip.ParsePrefix(job.CIDR)
 	if e != nil || !prefix.Addr().Is4() || prefix.Bits() < 22 || job.Rate < 1 || job.Rate > 50 || job.TimeoutMS < 100 || job.TimeoutMS > 5000 {
 		return 0, nil, nil, errors.New("invalid discovery job") // за пределами D-13 не выполняем даже по просьбе центра
@@ -105,13 +106,14 @@ func runDiscovery(ctx context.Context, job discoveryJob) (addresses int, hosts [
 		return 0, nil, nil, e
 	}
 	timeout := time.Duration(job.TimeoutMS) * time.Millisecond
+	prog.start(len(addrs), job.Probes)
 	var obs []discovery.Observation
 	ports := map[netip.Addr][]int{}
 	icmpSeen := map[netip.Addr]bool{}
 	for _, p := range job.Probes {
 		switch p {
 		case "icmp":
-			got, err := discovery.ProbeICMP(ctx, scope, addrs, time.Second/time.Duration(job.Rate), timeout)
+			got, err := discovery.ProbeICMP(ctx, scope, addrs, time.Second/time.Duration(job.Rate), timeout, func(ip netip.Addr) { prog.host(ip, false) })
 			if errors.Is(err, discovery.ErrICMPNotPermitted) {
 				errs = append(errs, "icmp:not_permitted")
 			} else if err != nil {
@@ -119,12 +121,13 @@ func runDiscovery(ctx context.Context, job discoveryJob) (addresses int, hosts [
 			}
 			for _, o := range got {
 				icmpSeen[o.IP] = true
+				prog.seen(o.IP)
 			}
 			obs = append(obs, got...)
 		case "tcp":
 			// одна «проба» = одна попытка соединения: интервал между узлами — число портов / предел в секунду
 			interval := time.Duration(len(job.Ports)) * time.Second / time.Duration(job.Rate)
-			got, err := discovery.ProbeTCP(ctx, scope, addrs, discovery.ProbeOptions{Ports: job.Ports, Timeout: timeout, Concurrency: 16, MinInterval: interval})
+			got, err := discovery.ProbeTCP(ctx, scope, addrs, discovery.ProbeOptions{Ports: job.Ports, Timeout: timeout, Concurrency: 16, MinInterval: interval, OnHost: prog.host})
 			if err != nil {
 				errs = append(errs, "tcp:failed")
 			}
@@ -232,8 +235,18 @@ func (c *Collector) discoveryTick(ctx context.Context) error {
 	}
 	started := time.Now().UTC()
 	work, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	addresses, hosts, errs, e := runDiscovery(work, *got.Job)
+	prog := &scanProgress{}
+	stopped := make(chan struct{})
+	reported := make(chan bool, 1)
+	go func() { reported <- c.reportProgress(work, got.Job.Run, prog, cancel, stopped) }()
+	addresses, hosts, errs, e := runDiscovery(work, *got.Job, prog)
+	close(stopped)
+	cancelled := <-reported
 	cancel()
+	if cancelled { // «Остановить» в центре: запуск уже закрыт, результат не нужен
+		telemetry.Log(os.Stderr, "collector", "discovery_run_cancelled")
+		return nil
+	}
 	if e != nil {
 		errs = append(errs, "job:invalid")
 	}
@@ -274,3 +287,97 @@ func (c *Collector) discoveryLoop(ctx context.Context, busy *atomic.Bool) {
 		telemetry.Log(os.Stderr, "collector", "discovery_unavailable")
 	}
 }
+
+// scanProgress — ход прохода для экрана центра (макет 63): пройдено адресов (по всем пробам icmp/tcp) и кто ответил.
+type scanProgress struct {
+	mu                   sync.Mutex
+	total, steps, phases int
+	found                map[netip.Addr]bool
+}
+
+func (p *scanProgress) start(total int, probes []string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.total, p.phases, p.found = total, 0, map[netip.Addr]bool{}
+	for _, x := range probes {
+		if x == "icmp" || x == "tcp" {
+			p.phases++
+		}
+	}
+	p.phases = max(p.phases, 1)
+}
+
+// host — узел проверен пробой (шаг хода); alive — ответил.
+func (p *scanProgress) host(ip netip.Addr, alive bool) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.steps++
+	if alive {
+		p.found[ip] = true
+	}
+}
+
+// seen — ответ ICMP (приходят после отправки, шагом не считаются).
+func (p *scanProgress) seen(ip netip.Addr) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.found[ip] = true
+}
+
+func (p *scanProgress) snapshot() (total, done int, found []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	found = []string{}
+	for ip := range p.found {
+		found = append(found, ip.String())
+	}
+	sort.Strings(found)
+	if p.phases == 0 {
+		return p.total, 0, found
+	}
+	return p.total, min(p.steps/p.phases, p.total), found
+}
+
+// reportProgress — раз в 5 с сообщает центру ход прохода; ответ cancel — «Остановить»: проход прекращается (true).
+// Центр без приёма хода (404) — молча не сообщаем.
+func (c *Collector) reportProgress(ctx context.Context, run string, p *scanProgress, cancel context.CancelFunc, stopped <-chan struct{}) bool {
+	t := time.NewTicker(progressEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-stopped:
+			return false
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+		}
+		total, done, found := p.snapshot()
+		body, _ := json.Marshal(map[string]any{"run_id": run, "addresses": total, "done": done, "found": found})
+		code, raw, e := c.post(ctx, "/api/v1/machine/discovery-progress", body, "")
+		if e != nil {
+			continue
+		}
+		if code == 404 || code == 501 {
+			return false
+		}
+		var r struct {
+			Cancel bool `json:"cancel"`
+		}
+		if code == 200 && json.Unmarshal(raw, &r) == nil && r.Cancel {
+			cancel()
+			return true
+		}
+	}
+}
+
+// progressEvery — период отчёта о ходе; подменяется в тестах.
+var progressEvery = 5 * time.Second

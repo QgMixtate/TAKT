@@ -322,6 +322,15 @@ type RunRow struct {
 	Collector   string  `json:"collector_id"`
 	RangeFrom   *string `json:"range_from"`
 	RangeTo     *string `json:"range_to"`
+	// макеты 63–64: ход (что пройдено, кто ответил — от collector во время прохода) и итог (сколько поставлено на сбор)
+	StartedAt     *time.Time `json:"started_at"`
+	Probes        []string   `json:"probes"`
+	ProgressDone  *int       `json:"progress_done"`
+	ProgressFound *int       `json:"progress_found"`
+	ProgressNew   *int       `json:"progress_new"`
+	Collect       bool       `json:"collect"`
+	CollectWith   *string    `json:"collect_credential"`
+	Collected     *int       `json:"collected"`
 }
 
 type RunQuery struct {
@@ -336,7 +345,7 @@ var runSorts = map[string]bool{"": true, "requested_at": true, "finished_at": tr
 
 func ValidRunQuery(q RunQuery) bool {
 	states := map[string]bool{"": true, "queued": true, "running": true, "done": true, "failed": true, "open": true}
-	triggers := map[string]bool{"": true, "manual": true, "schedule": true, "all": true, "site_schedule": true, "scan": true}
+	triggers := map[string]bool{"": true, "manual": true, "schedule": true, "all": true, "site_schedule": true, "scan": true, "new_segment": true}
 	for _, id := range []string{q.Site, q.Collector, q.Network} {
 		if id != "" && !identifier.Valid(id) {
 			return false
@@ -352,8 +361,10 @@ func (Store) Runs(ctx context.Context, tx pgx.Tx, tenant string, q RunQuery) ([]
 		desc = !desc // по умолчанию новые сверху; order=desc — старые сверху
 	}
 	rows, e := tx.Query(ctx, `SELECT r.run_id::text,r.network_id::text,r.trigger,r.requested_by,r.requested_at,r.state,r.finished_at,r.addresses,r.found,r.new_hosts,r.missing,r.errors,
- n.name,host(n.cidr)||'/'||masklen(n.cidr),n.site_id::text,COALESCE(st.name,''),n.collector_id::text,host(r.range_from),host(r.range_to),count(*) OVER()
+ n.name,host(n.cidr)||'/'||masklen(n.cidr),n.site_id::text,COALESCE(st.name,''),n.collector_id::text,host(r.range_from),host(r.range_to),
+ r.claimed_at,COALESCE(r.probes,n.probes),r.progress_done,r.progress_found,r.progress_new,r.collect,cc.name,r.collected,count(*) OVER()
 FROM sources.discovery_runs r JOIN sources.discovery_networks n USING(tenant_id,network_id) LEFT JOIN scope.sites st ON st.tenant_id=n.tenant_id AND st.site_id=n.site_id
+LEFT JOIN sources.collect_credentials cc ON cc.tenant_id=r.tenant_id AND cc.credential_id=r.collect_credential
 WHERE r.tenant_id=$1 AND ($2='' OR n.site_id::text=$2) AND ($3='' OR n.collector_id::text=$3) AND ($4='' OR r.network_id::text=$4)
  AND ($5='' OR r.state=$5 OR ($5='open' AND r.state IN ('queued','running'))) AND ($6='' OR r.trigger=$6) AND ($7::timestamptz IS NULL OR r.requested_at >= $7)
 ORDER BY
@@ -372,12 +383,14 @@ OFFSET $10 LIMIT $11`, tenant, q.Site, q.Collector, q.Network, q.State, q.Trigge
 	out, total := []RunRow{}, 0
 	for rows.Next() {
 		var x RunRow
-		var addr, found, nw, miss *int32
+		var addr, found, nw, miss, pd, pf, pn, coll *int32
 		if e = rows.Scan(&x.ID, &x.Network, &x.Trigger, &x.RequestedBy, &x.RequestedAt, &x.State, &x.FinishedAt, &addr, &found, &nw, &miss, &x.Errors,
-			&x.NetworkName, &x.CIDR, &x.Site, &x.SiteName, &x.Collector, &x.RangeFrom, &x.RangeTo, &total); e != nil {
+			&x.NetworkName, &x.CIDR, &x.Site, &x.SiteName, &x.Collector, &x.RangeFrom, &x.RangeTo,
+			&x.StartedAt, &x.Probes, &pd, &pf, &pn, &x.Collect, &x.CollectWith, &coll, &total); e != nil {
 			return nil, 0, e
 		}
 		x.Addresses, x.Found, x.New, x.Missing = intp(addr), intp(found), intp(nw), intp(miss)
+		x.ProgressDone, x.ProgressFound, x.ProgressNew, x.Collected = intp(pd), intp(pf), intp(pn), intp(coll)
 		if x.Errors == nil {
 			x.Errors = []string{}
 		}

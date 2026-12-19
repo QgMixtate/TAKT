@@ -230,7 +230,7 @@ async function call<T>(path:string,name:string|undefined,init:RequestInit&{maxBy
 }
 // C51 — обнаружения (contracts/c51-discovery.schema.json)
 export type DiscoveryProbe='tcp'|'arp'|'icmp';
-export type DiscoveryRun={run_id:string;network_id:string;trigger:'manual'|'schedule'|'all'|'site_schedule'|'scan';requested_by:string;requested_at:string;state:'queued'|'running'|'done'|'failed';finished_at:string|null;addresses:number|null;found:number|null;new_hosts:number|null;missing:number|null;errors:string[]};
+export type DiscoveryRun={run_id:string;network_id:string;trigger:'manual'|'schedule'|'all'|'site_schedule'|'scan'|'new_segment';requested_by:string;requested_at:string;state:'queued'|'running'|'done'|'failed';finished_at:string|null;addresses:number|null;found:number|null;new_hosts:number|null;missing:number|null;errors:string[]};
 export type DiscoveryNetwork={network_id:string;site_id:string;collector_id:string;name:string;cidr:string;probes:DiscoveryProbe[];schedule_minutes:number|null;active:boolean;auto_collect:boolean;revision:string;last_run:DiscoveryRun|null;present_hosts:number;missing_hosts:number};
 export type DiscoveryNetworkPage={items:DiscoveryNetwork[];limits:{max_prefix:number;rate_per_second:number;min_schedule_minutes:number;miss_after:number;tcp_ports:number[]}};
 export type DiscoveryHost={ip:string;mac:string|null;ports:number[];icmp:boolean;first_seen:string;last_seen:string;state:'present'|'missing';misses:number;missing_since:string|null;ptr_name:string|null;asset_uid:string|null};
@@ -542,7 +542,7 @@ export type DeviceOutcome={network_id:string;ip:string;result:'done'|'skipped'|'
 export type DeviceQuery={group?:string;site?:string;collector?:string;network?:string;q?:string;kind?:DeviceKind|'';disposition?:Device['disposition']|'';state?:Device['state']|'';port?:number;in_registry?:'true'|'false'|'';bound?:'true'|'false'|'';auto?:'problem'|AutoState|'';seen_from?:string;sort?:string;order?:'asc'|'desc';offset?:number;limit?:number};
 export type ScanResult={run_id:string;network_id:string;network_name:string;collector_id:string;cidr:string;range_from:string;range_to:string;addresses:number;state:'queued'};
 export type SiteSchedule={site_id:string;site_name:string;schedule_minutes:number|null;at_minute:number|null;active:boolean;segments:number;changed_by:string|null;changed_at:string|null;last_run_at:string|null;revision:string};
-export type RunRow=DiscoveryRun&{network_name:string;cidr:string;site_id:string;site_name:string;collector_id:string;range_from:string|null;range_to:string|null};
+export type RunRow=DiscoveryRun&{network_name:string;cidr:string;site_id:string;site_name:string;collector_id:string;range_from:string|null;range_to:string|null;started_at:string|null;probes:DiscoveryProbe[];progress_done:number|null;progress_found:number|null;progress_new:number|null;collect:boolean;collect_credential:string|null;collected:number|null};
 export type CertAddress={ip:string;port:number;ptr_name:string|null;asset_uid:string|null;systems:string[];site_name:string;last_seen:string};
 export type Certificate=CertAddress&{sha256:string;subject:string;names:string[];issuer:string;self_signed:boolean;not_before:string;not_after:string;key:string;sig_hash:string;first_seen:string;collector_name:string;addresses:number};
 export type CertCounters={all:number;expired:number;expiring:number;self_signed:number;no_system:number};
@@ -575,7 +575,7 @@ export const c58={
  scanAll:(csrf:string,scope:{site_id?:string;collector_id?:string}={})=>call<{segments:number;queued:number;busy:number;run_ids:string[]}>('/api/v1/discovery/scan-all','ScanAllResult',send(csrf,'POST',scope)),
  siteSchedules:(site?:string)=>call<{items:SiteSchedule[]}>('/api/v1/discovery/site-schedules'+qs({site}),'SiteScheduleList'),
  setSiteSchedule:(csrf:string,site:string,revision:string,minutes:number|null,at?:number|null)=>call<SiteSchedule>('/api/v1/discovery/site-schedules/'+encodeURIComponent(site),'SiteSchedule',send(csrf,'PUT',{revision,schedule_minutes:minutes,...(at!=null&&minutes?{at_minute:at}:{})})),
- runs:(q:{site?:string;collector?:string;state?:string;limit?:number}={})=>call<{items:RunRow[];total:number}>('/api/v1/discovery/runs'+qs({...q,limit:q.limit??20}),'RunPage'),
+ runs:(q:{site?:string;collector?:string;network?:string;state?:string;limit?:number}={})=>call<{items:RunRow[];total:number}>('/api/v1/discovery/runs'+qs({...q,limit:q.limit??20}),'RunPage'),
  setCredentialScope:(csrf:string,id:string,revision:string,scope:CredentialScope)=>call<CollectCredential>('/api/v1/discovery/credentials/'+encodeURIComponent(id)+'/scope','CollectCredential',send(csrf,'PUT',{revision,...scope})),
  certificates:(q:CertQuery)=>call<{items:Certificate[];total:number;counters:CertCounters}>('/api/v1/discovery/certificates'+qs({...q,limit:q.limit??100}),'CertificatePage'),
  certificate:(sha:string)=>call<Certificate&{where:CertAddress[]}>('/api/v1/discovery/certificates/'+encodeURIComponent(sha),'CertificateDetail'),

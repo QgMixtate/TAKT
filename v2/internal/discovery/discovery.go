@@ -83,7 +83,8 @@ type ProbeOptions struct {
 	Ports       []int
 	Timeout     time.Duration
 	Concurrency int
-	MinInterval time.Duration // пауза между запусками проб (общая)
+	MinInterval time.Duration                   // пауза между запусками проб (общая)
+	OnHost      func(ip netip.Addr, alive bool) // ход прохода (макет 63): узел проверен; вызывается из разных горутин
 }
 
 // ProbeTCP пробует TCP-подключения к портам хостов scope. Хост «жив», если порт принял соединение или ответил RST
@@ -151,6 +152,9 @@ func ProbeTCP(ctx context.Context, scope Scope, hosts []netip.Addr, o ProbeOptio
 				mu.Lock()
 				out = append(out, Observation{IP: h, Source: "probe-tcp", Detail: "open=" + strings.Join(open, ","), At: time.Now().UTC()})
 				mu.Unlock()
+			}
+			if o.OnHost != nil {
+				o.OnHost(h, alive)
 			}
 		}(h)
 	}

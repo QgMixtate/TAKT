@@ -234,6 +234,13 @@ func (m *MachineAPI) discoveryMachine(w http.ResponseWriter, req *http.Request) 
 			return
 		}
 		registryJSON(w, map[string]any{"job": job})
+	case "/api/v1/machine/discovery-progress": // макет 63: ход прохода, ответ — остановить ли
+		out, e := m.Sources.DiscoveryProgress(ctx, fp, raw)
+		if e != nil {
+			m.fail(w, e)
+			return
+		}
+		registryJSON(w, out)
 	case "/api/v1/machine/discovery-results":
 		out, e := m.Sources.SubmitDiscovery(ctx, fp, raw)
 		if e != nil {

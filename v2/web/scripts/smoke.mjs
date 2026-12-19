@@ -184,8 +184,27 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  // «Сканировать» у коллектора ставит в очередь все его сегменты (и его /24 из отчёта сетей — долго); здесь — только адрес
  await expect(page.getByRole('button',{name:'Сканировать',exact:true}).first()).toBeVisible();
  await page.getByRole('button',{name:/Обнаружение/}).click();await page.getByRole('button',{name:/обнаружено/}).click();
+ // №213: свой сегмент коллектора обследуется сразу (плашка «подключён · сканирование запущено»); здесь его останавливаем из панели хода — иначе адрес ждёт в очереди
+ await expect(page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/сканировани/})).not.toContainText('…');
+ for(let i=0;i<4&&await page.getByRole('button',{name:'сканирование запущено'}).count();i++){await page.getByRole('button',{name:'сканирование запущено'}).first().click();const sp=page.getByRole('complementary',{name:/^Сканирование /});
+  if(await sp.getByRole('button',{name:'Остановить'}).count()){await sp.getByRole('button',{name:'Остановить'}).click();await expect(page.getByRole('status')).toContainText('остановлено')}
+  await expect(page.getByRole('complementary',{name:/^Итог /})).toBeVisible({timeout:15000});await page.getByRole('complementary',{name:/^Итог /}).getByRole('button',{name:'Закрыть'}).click();checks.push('№213 сегмент коллектора сканируется сразу; «Остановить» в панели хода')}
  await page.getByLabel('Адрес, диапазон или подсеть').fill('127.0.0.1');await page.getByRole('button',{name:'Сканировать сейчас'}).click();await expect(page.getByRole('status')).toContainText('Сканирование поставлено: Loopback');
  await expect(async()=>{await page.getByRole('button',{name:/обнаружено/}).click();await expect(page.getByRole('cell',{name:/^127\.0\.0\.1(\s|$)/})).toBeVisible({timeout:3000})}).toPass({timeout:150000});
+ // макеты 63–64 (№219): «Сканировать сейчас» открывает панель запуска; ход с «Остановить» и итог — на подставленном запуске
+ await expect(page.getByRole('complementary',{name:/^(Сканирование|Итог) 127\.0\.0\.1/})).toBeVisible();
+ {const real=(await (await context.request.get(config.origin+'/api/v1/discovery/runs?limit=1')).json()).items[0];const t0=Date.now()-120000,iso=x=>new Date(x).toISOString();
+  const going={...real,cidr:'10.10.4.0/24',network_name:'app-prod',range_from:null,range_to:null,state:'running',trigger:'scan',started_at:iso(t0),finished_at:null,addresses:254,progress_done:158,progress_found:41,progress_new:6,probes:['icmp','arp','tcp'],collect:true,collect_credential:'svc-winrm-msk',collected:null,found:null,new_hosts:null,missing:null,errors:[]};
+  let run=going;await page.route('**/api/v1/discovery/runs?*',route=>route.fulfill({json:{items:route.request().url().includes('state=open')&&run.state!=='running'?[]:[run],total:route.request().url().includes('state=open')&&run.state!=='running'?0:1}}));
+  await page.getByRole('complementary',{name:/127\.0\.0\.1/}).getByRole('button',{name:'Закрыть'}).click();
+  await page.getByRole('button',{name:/обнаружено/}).click();await page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/сканирование идёт/}).click();const sp=page.getByRole('complementary',{name:'Сканирование 10.10.4.0/24'});
+  await expect(sp).toContainText('158 из 254 адресов');await expect(sp).toContainText('осталось ~');await expect(sp).toContainText('svc-winrm-msk · после сканирования');await expect(sp.getByRole('button',{name:'Остановить'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Представление',exact:true})).toContainText('Сканирование 10.10.4.0/24');await expect(page.getByRole('button',{name:'Убрать фильтр подсети'})).toBeVisible();
+  await page.screenshot({path:'../.local/c58-63-scan-progress.png'});
+  run={...going,state:'done',finished_at:iso(t0+360000),found:41,new_hosts:6,missing:2,collected:3};
+  const ip=page.getByRole('complementary',{name:'Итог 10.10.4.0/24'});await expect(ip).toBeVisible({timeout:15000});await expect(ip).toContainText('41 из 254');await expect(ip).toContainText('Пропали с прошлого раза');await expect(ip.getByRole('button',{name:'Взять в учёт · 6'})).toBeVisible();await expect(ip.getByRole('button',{name:'Повторить'})).toBeVisible();
+  await page.screenshot({path:'../.local/c58-64-scan-result.png'});await ip.getByRole('button',{name:'Закрыть'}).click();await page.unroute('**/api/v1/discovery/runs?*');
+  checks.push('макеты 63–64: ход сканирования с «Остановить» и итог с «Взять в учёт» и «Повторить»')}
  await page.setViewportSize({width:1600,height:1000});await page.screenshot({path:'../.local/c58-discovery-web.png'});
  // №229: 125 % на 1280 (CSS-ширина 1024) — без горизонтальной прокрутки, «Обнаружить всё» целиком видна, счётчики в одну строку
  {await page.setViewportSize({width:1024,height:800});await page.screenshot({path:'../.local/c58-discovery-1024.png'});
