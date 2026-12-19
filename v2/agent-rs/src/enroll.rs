@@ -1,7 +1,7 @@
 //! Конфигурация агента, enroll через collector и установка по коду — как agent.Enroll/agent.Register в Go.
 
 use crate::{claims, machineid, state, tls};
-use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+use rustls_pki_types::{CertificateDer, PrivateKeyDer, UnixTime};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -69,11 +69,33 @@ pub(crate) fn chain_der(pem_chain: &str) -> Result<Vec<CertificateDer<'static>>,
 /// Проверка ответа enroll — как pki.VerifyEnrollmentResult: цепочка до УЦ (клиентское назначение), утверждения
 /// совпадают с источником и ключом подписи, срок сертификата = expires_at.
 pub fn verify_result(r: &EnrollmentResult, ca: &[u8], source: &str, signing_public: &[u8]) -> Result<claims::Claims, String> {
+    verify_result_at(r, ca, source, signing_public, UnixTime::now())
+}
+
+/// №257: сколько после истечения сертификата агент ещё продлевает его сам через collector (как agentGrace в Go).
+pub const RENEW_GRACE: time::Duration = time::Duration::days(30);
+
+/// Момент проверки сохранённого сертификата: истёкший не больше RENEW_GRACE назад проверяется на минуту до своего
+/// окончания — агент запускается и продлевает его; иначе — сейчас (и проверка не проходит).
+pub fn stored_time(expires: time::OffsetDateTime, now: time::OffsetDateTime) -> UnixTime {
+    if now > expires && now - expires <= RENEW_GRACE {
+        return UnixTime::since_unix_epoch(std::time::Duration::from_secs((expires.unix_timestamp() - 60).max(0) as u64));
+    }
+    UnixTime::since_unix_epoch(std::time::Duration::from_secs(now.unix_timestamp().max(0) as u64))
+}
+
+/// Сохранённая личность (identity.json / tls-identity.json) при запуске — с допуском истёкшего, см. stored_time.
+pub fn verify_stored(r: &EnrollmentResult, ca: &[u8], source: &str, signing_public: &[u8]) -> Result<claims::Claims, String> {
+    let expires = time::OffsetDateTime::parse(&r.expires_at, &time::format_description::well_known::Rfc3339).map_err(|_| "expires_at")?;
+    verify_result_at(r, ca, source, signing_public, stored_time(expires, time::OffsetDateTime::now_utc()))
+}
+
+fn verify_result_at(r: &EnrollmentResult, ca: &[u8], source: &str, signing_public: &[u8], at: UnixTime) -> Result<claims::Claims, String> {
     if r.source_id != source || r.certificate_chain_pem.len() > 32768 {
         return Err("invalid".into());
     }
     let chain = chain_der(&r.certificate_chain_pem)?;
-    tls::verify_chain(ca, &chain, true)?;
+    tls::verify_chain_at(ca, &chain, true, at)?;
     let c = claims::from_der(&chain[0])?;
     let (_, cert) = x509_parser::parse_x509_certificate(&chain[0]).map_err(|_| "certificate")?;
     let expires = time::OffsetDateTime::parse(&r.expires_at, &time::format_description::well_known::Rfc3339).map_err(|_| "expires_at")?;
@@ -215,4 +237,22 @@ pub fn read_config(path: &Path) -> Result<Config, String> {
         return Err("agent intervals or spool bounds invalid".into());
     }
     Ok(c)
+}
+
+#[cfg(test)]
+mod grace_tests {
+    use super::*;
+    use time::{Duration, OffsetDateTime};
+
+    // №257: истёкший до 30 дней — проверяется на минуту до окончания, старше — на «сейчас» (и не проходит).
+    #[test]
+    fn stored_time_grace() {
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+        let at = |e: OffsetDateTime| stored_time(e, now).as_secs() as i64;
+        assert_eq!(at(now + Duration::hours(1)), now.unix_timestamp());
+        let e = now - Duration::days(2);
+        assert_eq!(at(e), e.unix_timestamp() - 60);
+        assert_eq!(at(now - Duration::days(30)), (now - Duration::days(30)).unix_timestamp() - 60);
+        assert_eq!(at(now - Duration::days(31)), now.unix_timestamp());
+    }
 }

@@ -96,6 +96,14 @@ func (s *MachineService) Renew(ctx context.Context, fp string, raw []byte) (cont
 	if o.Origin != payload.Origin {
 		return out, domain.Unauthorized
 	}
+	// №257: агент продлевает истёкший сертификат через collector не позже 30 дней после его окончания; дальше — перевыпуск
+	var recent bool
+	if e = tx.QueryRow(ctx, `SELECT COALESCE(max(expires_at) > clock_timestamp()-interval '30 days',false) FROM sources.machine_identities WHERE tenant_id=$1 AND source_id=$2 AND generation_id=$3 AND NOT revoked`, payload.Tenant, payload.Origin.SourceID, payload.Origin.GenerationID).Scan(&recent); e != nil {
+		return out, e
+	}
+	if !recent {
+		return out, domain.Unauthorized
+	}
 	var public []byte
 	e = tx.QueryRow(ctx, `SELECT public_key FROM sources.ingest_bindings WHERE tenant_id=$1 AND source_id=$2 AND generation_id=$3 AND key_id=$4 AND active LIMIT 1 FOR SHARE`, payload.Tenant, payload.Origin.SourceID, payload.Origin.GenerationID, req.KeyID).Scan(&public)
 	if e == pgx.ErrNoRows {

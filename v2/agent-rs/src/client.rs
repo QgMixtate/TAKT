@@ -63,7 +63,7 @@ impl Client {
             (r, std::fs::read_to_string(st.join("tls.key")).map_err(|_| "agent TLS key unavailable")?)
         };
         let ca = enroll::read_ca(&cfg)?;
-        let claims = enroll::verify_result(&result, &ca, &prep.source_id, &key.verifying_key().to_bytes()).map_err(|_| "agent identity not trusted")?;
+        let claims = enroll::verify_stored(&result, &ca, &prep.source_id, &key.verifying_key().to_bytes()).map_err(|_| "agent identity not trusted")?;
         if claims.kind != "agent" || claims.tenant != cfg.tenant_id {
             return Err("agent identity not trusted".into());
         }

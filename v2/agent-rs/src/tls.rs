@@ -14,11 +14,16 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 
 /// Цепочка до закреплённого УЦ (без проверки имени) с нужным назначением ключа.
 pub fn verify_chain(ca: &[u8], chain: &[CertificateDer<'_>], client_auth: bool) -> Result<(), String> {
+    verify_chain_at(ca, chain, client_auth, UnixTime::now())
+}
+
+/// То же на заданный момент (сохранённый сертификат в пределах продления после истечения — enroll::stored_time).
+pub fn verify_chain_at(ca: &[u8], chain: &[CertificateDer<'_>], client_auth: bool, at: UnixTime) -> Result<(), String> {
     let anchor_der = CertificateDer::from(ca.to_vec());
     let anchor = webpki::anchor_from_trusted_cert(&anchor_der).map_err(|e| format!("ca: {e}"))?;
     let leaf = webpki::EndEntityCert::try_from(&chain[0]).map_err(|e| format!("leaf: {e}"))?;
     let usage = if client_auth { webpki::KeyUsage::client_auth() } else { webpki::KeyUsage::server_auth() };
-    leaf.verify_for_usage(&[webpki::ring::ED25519, webpki::ring::ECDSA_P256_SHA256, webpki::ring::ECDSA_P384_SHA384], &[anchor], &chain[1..], UnixTime::now(), usage, None, None)
+    leaf.verify_for_usage(&[webpki::ring::ED25519, webpki::ring::ECDSA_P256_SHA256, webpki::ring::ECDSA_P384_SHA384], &[anchor], &chain[1..], at, usage, None, None)
         .map(|_| ())
         .map_err(|e| format!("chain: {e}"))
 }

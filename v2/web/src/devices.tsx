@@ -122,7 +122,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
     {isAdmin&&onInstallAgent&&!allSel?<button className="btn s" disabled={busy} title="Источники → Установка → «Установить удалённо» с адресами выбранных; способ — по найденным портам" onClick={()=>{
      // №233: способ по портам (5985/5986 — WinRM, 22 — SSH), площадка — первого выбранного
      const ds=items.filter(isSel);const win=ds.filter(d=>d.ports.includes(5985)||d.ports.includes(5986)).length,ssh=ds.filter(d=>d.ports.includes(22)).length;
-     onInstallAgent({addresses:ds.map(d=>d.ip).join('\n'),kind:win>ssh?'winrm':ssh?'ssh':'winrm',site:ds[0]?.site_id??''})}}>Установить агент</button>:null}
+     onInstallAgent({addresses:ds.map(d=>d.ip).join('\n'),kind:ssh>win?'ssh':'winrm',site:ds[0]?.site_id??''})}}>Установить агент</button>:null}
     <MoreMenu open={more} setOpen={setMore} isAdmin={isAdmin} count={count} onIgnore={r=>void device('ignore',{reason:r})} onUnignore={()=>void device('unignore')} onInstall={()=>void device('install')}/>
    </div>:null}
    <div className="card" style={{overflow:'hidden'}}>

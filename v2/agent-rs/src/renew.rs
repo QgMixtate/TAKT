@@ -10,9 +10,10 @@ use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 pub const RENEWAL_DOMAIN: &[u8] = b"SURVEYSCAN-RENEWAL-V1\n";
 const PENDING: &str = "renewal.pending.json";
 
-/// Пора ли продлевать: есть незавершённый запрос или до конца срока меньше часа.
+/// Пора ли продлевать: есть незавершённый запрос или до конца срока меньше 12 ч (№257: половина суточного срока —
+/// узел, выключенный на ночь, успевает продлить; истёкший — продлевается в пределах enroll::RENEW_GRACE).
 pub fn due(c: &Client) -> bool {
-    c.state_dir().join(PENDING).exists() || OffsetDateTime::now_utc() >= c.expires - Duration::hours(1)
+    c.state_dir().join(PENDING).exists() || OffsetDateTime::now_utc() >= c.expires - Duration::hours(12)
 }
 
 impl Client {

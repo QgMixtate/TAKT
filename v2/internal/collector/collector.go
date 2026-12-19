@@ -192,7 +192,8 @@ func newCollector(cfg Config, expiredOK bool) (*Collector, error) {
 		}
 	}
 	out.client = &http.Client{Timeout: 12 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return out.certificate.Load(), nil }}}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-	out.TLS = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return out.certificate.Load(), nil }, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven}
+	// №257: проверка сертификата агента — своя (verifyAgent), чтобы истёкший не больше 30 дней назад мог продлиться
+	out.TLS = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return out.certificate.Load(), nil }, ClientCAs: roots, ClientAuth: tls.RequestClientCert, VerifyPeerCertificate: out.verifyAgent}
 	return out, nil
 }
 
@@ -232,9 +233,50 @@ func readPacket(path string) (packet, error) {
 	}
 	return p, e
 }
-func (c *Collector) peer(r *http.Request) (pki.Claims, error) {
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 {
+
+// agentGrace — №257: сколько после истечения сертификата агент ещё может продлить его сам (дальше — перевыпуск с grant).
+const agentGrace = 30 * 24 * time.Hour
+
+// verifyAgent — цепочка до УЦ центра и назначение clientAuth, как VerifyClientCertIfGiven; истёкший в пределах
+// agentGrace проверяется на момент своего окончания, а пускает его только peerRenewal.
+func (c *Collector) verifyAgent(raw [][]byte, _ [][]*x509.Certificate) error {
+	if len(raw) == 0 {
+		return nil // без сертификата — регистрация и enroll; peer откажет
+	}
+	certs := make([]*x509.Certificate, len(raw))
+	for i, b := range raw {
+		x, e := x509.ParseCertificate(b)
+		if e != nil {
+			return e
+		}
+		certs[i] = x
+	}
+	inter := x509.NewCertPool()
+	for _, x := range certs[1:] {
+		inter.AddCert(x)
+	}
+	opts := x509.VerifyOptions{Roots: c.roots, Intermediates: inter, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, CurrentTime: c.clock()}
+	if leaf := certs[0]; opts.CurrentTime.After(leaf.NotAfter) && opts.CurrentTime.Sub(leaf.NotAfter) <= agentGrace {
+		opts.CurrentTime = leaf.NotAfter.Add(-time.Minute)
+	}
+	_, e := certs[0].Verify(opts)
+	return e
+}
+
+func (c *Collector) peer(r *http.Request) (pki.Claims, error) { return c.agentPeer(r, false) }
+
+// peerRenewal — только продление: допускает сертификат, истёкший не больше agentGrace назад.
+func (c *Collector) peerRenewal(r *http.Request) (pki.Claims, bool, error) {
+	claims, e := c.agentPeer(r, true)
+	return claims, e == nil && c.clock().After(r.TLS.PeerCertificates[0].NotAfter), e
+}
+
+func (c *Collector) agentPeer(r *http.Request, renewal bool) (pki.Claims, error) {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return pki.Claims{}, errors.New("client authentication required")
+	}
+	if !renewal && c.clock().After(r.TLS.PeerCertificates[0].NotAfter) {
+		return pki.Claims{}, errors.New("agent certificate expired")
 	}
 	claims, e := pki.ClaimsFromCertificate(r.TLS.PeerCertificates[0])
 	if e != nil || claims.Kind != "agent" || claims.Tenant != c.Claims.Tenant || claims.Collector != c.Claims.Collector {
@@ -326,7 +368,7 @@ func (c *Collector) Handler() http.Handler {
 	})
 	// Heartbeat relay не хранит старые ответы для имитации свежего контакта.
 	mux.HandleFunc("POST /api/v1/machine/heartbeat-challenges", func(w http.ResponseWriter, r *http.Request) {
-		claims, e := c.peer(r)
+		claims, expired, e := c.peerRenewal(r)
 		if e != nil {
 			failure(w, 401, "AUTHENTICATION_REQUIRED")
 			return
@@ -340,6 +382,10 @@ func (c *Collector) Handler() http.Handler {
 		_ = json.Unmarshal(raw, &req)
 		if (req.Purpose != "heartbeat" && req.Purpose != "cert_renew") || len(req.Sources) != 1 || req.Sources[0] != claims.Source {
 			failure(w, 403, "FORBIDDEN")
+			return
+		}
+		if expired && req.Purpose != "cert_renew" {
+			failure(w, 401, "AUTHENTICATION_REQUIRED")
 			return
 		}
 		status, b, e := c.post(r.Context(), "/api/v1/machine/heartbeat-challenges", raw, "")
@@ -399,7 +445,7 @@ func (c *Collector) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("POST /api/v1/machine/renewals", func(w http.ResponseWriter, r *http.Request) {
-		claims, e := c.peer(r)
+		claims, _, e := c.peerRenewal(r)
 		if e != nil {
 			failure(w, 401, "AUTHENTICATION_REQUIRED")
 			return

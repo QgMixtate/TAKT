@@ -181,5 +181,5 @@ func Due(directory string, expiry, now time.Time) bool {
 	if _, e := os.Lstat(filepath.Join(directory, "renewal.pending.json")); e == nil {
 		return true
 	}
-	return !now.Before(expiry.Add(-time.Hour))
+	return !now.Before(expiry.Add(-12 * time.Hour)) // №257: половина суточного срока — переживает выключение узла на ночь
 }
