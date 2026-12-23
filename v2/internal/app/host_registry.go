@@ -189,6 +189,9 @@ FROM assets.source_records r JOIN sources.sources s ON s.tenant_id=r.tenant_id A
 			name = *a.Hostname
 		}
 		if name == "" {
+			name = ips[a.UID] // №252: как в карточке и «Тревогах»
+		}
+		if name == "" {
 			name = a.UID[:8]
 		}
 		if t, ok := platformSeen[a.UID]; ok && (a.LastInventory == nil || t.After(*a.LastInventory)) {

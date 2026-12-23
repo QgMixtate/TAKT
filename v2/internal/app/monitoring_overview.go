@@ -192,7 +192,7 @@ FROM sources.remote_targets WHERE tenant_id=$1 AND state<>'disabled' GROUP BY ki
 			for i, x := range silent {
 				uids[i] = x.AssetUID
 			}
-			names, e := rsmNames(ctx, tx, tenant, uids)
+			names, e := hostNames(ctx, tx, tenant, uids)
 			if e != nil {
 				return out, e
 			}

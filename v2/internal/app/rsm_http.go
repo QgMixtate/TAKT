@@ -145,6 +145,28 @@ WHERE a.tenant_id=$1 AND a.asset_uid=ANY($2::uuid[])`, tenant, uids)
 	return out, rows.Err()
 }
 
+// hostNames — №252: имя для показа; у хоста без имени (найден только по адресу) — его IP, а не пусто.
+func hostNames(ctx context.Context, tx pgx.Tx, tenant string, uids []string) (map[string]string, error) {
+	names, e := rsmNames(ctx, tx, tenant, uids)
+	if e != nil {
+		return nil, e
+	}
+	unnamed := []string{}
+	for _, u := range uids {
+		if names[u] == "" {
+			unnamed = append(unnamed, u)
+		}
+	}
+	ips, e := rsmIPs(ctx, tx, tenant, unnamed)
+	if e != nil {
+		return nil, e
+	}
+	for u, ip := range ips {
+		names[u] = ip
+	}
+	return names, nil
+}
+
 func (r *Registry) RSMOverview(ctx context.Context, id accessport.Identity) (RSMOverview, error) {
 	out := RSMOverview{Tenant: id.TenantID, Directions: []RSMDirection{}}
 	tx, e := r.readTx(ctx, id)

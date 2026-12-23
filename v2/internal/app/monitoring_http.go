@@ -81,7 +81,7 @@ func (r *Registry) alarmViews(ctx context.Context, tx pgx.Tx, tenant string, lis
 	for _, a := range list {
 		uids = append(uids, a.AssetUID)
 	}
-	names, e := rsmNames(ctx, tx, tenant, uids)
+	names, e := hostNames(ctx, tx, tenant, uids)
 	if e != nil {
 		return nil, e
 	}
@@ -313,7 +313,7 @@ func (r *Registry) MonitoringIncidents(ctx context.Context, tenant string) (crea
 	if e != nil {
 		return 0, 0, e
 	}
-	names, e := rsmNames(ctx, tx, tenant, uids)
+	names, e := hostNames(ctx, tx, tenant, uids)
 	if e != nil {
 		return 0, 0, e
 	}

@@ -80,7 +80,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{
     <table className="alarms-table"><thead><tr><th>Тревога</th><th>Объект</th><th>Система · компонент</th><th>С какого времени</th><th>Инцидент</th><th>Состояние</th></tr></thead><tbody>
     {items.map(a=><tr key={a.alarm_id} className={'click'+(open===a.alarm_id?' sel':'')} onClick={()=>setOpen(a.alarm_id)}>
      <td><span className={'hdot h-'+dot(a)}/> {alarmTitle(a)}</td>
-     <td>{a.host_name||'—'}</td>
+     <td>{a.host_name||a.asset_uid.slice(0,8)}</td>
      <td>{a.systems[0]?a.systems[0].system_name+' · '+a.systems[0].component_name:<span className="muted">вне систем</span>}{a.systems.length>1?<span className="muted"> +{a.systems.length-1}</span>:null}</td>
      <td>{a.state==='closed'?when(a.opened_at)+'–'+when(a.closed_at).slice(-5):when(a.opened_at)+' · '+span(a.opened_at)}</td>
      <td>{a.incident?<span className="a">{a.incident.number}</span>:'—'}</td>

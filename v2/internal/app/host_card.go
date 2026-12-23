@@ -117,6 +117,12 @@ func (r *Registry) HostOverview(ctx context.Context, id accessport.Identity, uid
 		return out, e
 	}
 	out.IP = ips[uid]
+	if out.Name == "" && a.Hostname != nil {
+		out.Name = *a.Hostname
+	}
+	if out.Name == "" { // №252: найден только по адресу
+		out.Name = out.IP
+	}
 	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT m.value #>> '{}' FROM inventory.record_facts12 m LEFT JOIN inventory.record_facts12 n ON n.tenant_id=m.tenant_id AND n.asset_uid=m.asset_uid AND n.section_name='network' AND n.record_key=m.record_key AND n.field_name='name'
 WHERE m.tenant_id=$1 AND m.asset_uid=$2 AND m.section_name='network' AND m.field_name='mac' AND jsonb_typeof(m.value)='string' AND m.value #>> '{}' NOT IN ('','00:00:00:00:00:00')
 ORDER BY (COALESCE(n.value #>> '{}','') ~* '^(docker|br-|veth|virbr|cni|flannel|cali|tun|lo$|lxc|podman|vethernet)'),m.record_key LIMIT 1),

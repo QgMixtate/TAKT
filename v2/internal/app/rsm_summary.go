@@ -123,7 +123,7 @@ FROM x`, id.TenantID, kind, node, site).Scan(&out.Hosts, &out.Green, &out.Yellow
 	for i, s := range list {
 		uids[i] = s.uid
 	}
-	names, e := rsmNames(ctx, tx, id.TenantID, uids)
+	names, e := hostNames(ctx, tx, id.TenantID, uids)
 	if e != nil {
 		return out, e
 	}

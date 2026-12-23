@@ -104,6 +104,14 @@ func TestC55ProbesAvailability(t *testing.T) {
 	if p.Items[0].Rule != "Нет ответа дольше 3 мин" || p.Items[0].Severity != "crit" {
 		t.Fatalf("rule %+v", p.Items[0])
 	}
+	// №252: у хоста без имени в «Тревогах» и карточке — адрес, а не пусто
+	exec("UPDATE assets.asset_identifiers SET valid_to=now() WHERE tenant_id=$1 AND asset_uid=$2 AND kind='hostname' AND valid_to IS NULL", tenant, asset)
+	if p, _ = f.registry.AlarmList(ctx, f.identity, monitoring.AlarmFilter{State: "open", Limit: 10}); p.Items[0].HostName != "192.0.2.1" {
+		t.Fatalf("unnamed host in alarms: %q", p.Items[0].HostName)
+	}
+	if o, e := f.registry.HostOverview(ctx, f.identity, asset); e != nil || o.Name == "" {
+		t.Fatalf("unnamed host card: %q %v", o.Name, e)
+	}
 	if _, e = f.registry.SubmitProbes(ctx, fp, sign(batch(now.Add(-time.Minute), true), contracts.ProbesSignaturePrefix), now); e != nil || open() != 0 {
 		t.Fatal("reply must close the alarm", e, open())
 	}
