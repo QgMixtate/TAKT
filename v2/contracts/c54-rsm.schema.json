@@ -663,6 +663,12 @@
      ],
      "minLength": 0,
      "maxLength": 256
+    },
+    "rules": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Rule"
+     }
     }
    },
    "required": [
@@ -673,7 +679,8 @@
     "baseline",
     "revision",
     "state",
-    "role"
+    "role",
+    "rules"
    ],
    "additionalProperties": false
   },

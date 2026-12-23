@@ -1,24 +1,19 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import {SystemsScreen,ComponentsScreen} from './systems';
 import {SystemCardPage,ComponentCardPage} from './cards';
-import {Split,Strip,classRuleOptions} from './ui';
+import {Split,Strip} from './ui';
 import {SystemWizard} from './wizard';
-import {api,ApiError,errorMessage,type AssetRSM,type RSMColor,type RSMComponentDetail,type RSMEnvKind,type RSMImportResult,type RSMNodeState,type RSMOverview,type RSMProposal,type RSMReason,type RSMSystemDetail,type RSMUnassignedPage} from './api';
+import {api,ApiError,errorMessage,type AssetRSM,type RSMColor,type RSMImportResult,type RSMOverview,type RSMProposal,type RSMReason,type RSMSystemDetail,type RSMUnassignedPage} from './api';
 
 // C54.04 — РСМ в Web: системы со светофором (сначала проблемные), карточки системы и компонента, предложения правил,
 // хосты вне систем, импорт CSV; блок «Входит в системы» в карточке актива. Цвет считает центр раз в 5 минут.
 
 const colorNames:Record<RSMColor,string>={red:'Авария',yellow:'Внимание',green:'Норма',grey:'Нет данных'};
-const envNames:Record<RSMEnvKind,string>={prod:'Прод',dr:'DR',stage:'Предпрод',test:'Тест',dev:'Разработка',other:'Другая'};
-const critNames:Record<string,string>={unknown:'не задана',low:'низкая',medium:'средняя',high:'высокая',critical:'критичная'};
-const ruleKinds:Record<string,string>={hostname_glob:'Маска имени',subnet:'Подсеть',software:'Установлено ПО',asset_class:'Класс актива'};
-const originNames:Record<string,string>={manual:'вручную',import:'импорт',rule:'правило'};
 const reasonNames:Record<string,string>={HOST_MISSING:'пропал из подсети',NO_INVENTORY:'нет инвентаризации',INVENTORY_LOST:'инвентаризация старше 7 сут',INVENTORY_STALE:'инвентаризация старше суток',RECONCILIATION_CONFLICT:'расхождение сопоставления',BASELINE_OS:'ОС не по эталону',BASELINE_SOFTWARE_MISSING:'нет ПО из эталона',BASELINE_SOFTWARE_VERSION:'версия ПО не по эталону',ALARM_CRIT:'тревога: авария',ALARM_WARN:'тревога: внимание',NO_HOSTS:'нет хостов',NO_DATA:'нет данных по хостам',HOSTS_RED:'красные хосты',HOSTS_YELLOW:'жёлтые хосты',HOSTS_NO_DATA:'хосты без данных',CRITICAL_COMPONENT_RED:'критичный компонент красный',COMPONENT_RED:'компонент красный',COMPONENT_YELLOW:'компонент жёлтый',NO_COMPONENTS:'нет компонентов',ENVIRONMENT_RED:'среда красная',NONPROD_ENVIRONMENT_RED:'непрод-среда красная',ENVIRONMENT_YELLOW:'среда жёлтая',NO_ENVIRONMENTS:'нет сред',CRITICAL_SYSTEM_RED:'важная система красная',SYSTEM_RED:'система красная',SYSTEM_YELLOW:'система жёлтая',UNASSIGNED_HOSTS:'хосты вне систем',MORE:'и ещё'};
 const time=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 export const reasonText=(r:RSMReason)=>(reasonNames[r.code]??r.code)+(r.name?' «'+r.name+'»':'')+(r.detail?': '+r.detail:r.count?': '+r.count:'');
 
 export function Dot({color,label}:{color:RSMColor;label?:boolean}){return <span className={'rsm-dot rsm-'+color} title={colorNames[color]}>{label?colorNames[color]:''}</span>}
-function Counts({s}:{s:RSMNodeState|null}){if(!s)return <span className="muted">не рассчитано</span>;return <span className="rsm-counts">{s.hosts} хост.{s.red?<b className="rsm-t-red"> {s.red}</b>:null}{s.yellow?<b className="rsm-t-yellow"> {s.yellow}</b>:null}{s.grey?<b className="rsm-t-grey"> {s.grey}</b>:null}</span>}
 function Reasons({list,max=3}:{list:RSMReason[];max?:number}){if(!list.length)return null;return <small className="rsm-reasons">{list.slice(0,max).map(reasonText).join(' · ')}{list.length>max?' · ещё '+(list.length-max):''}</small>}
 
 function useLoad<T>(load:()=>Promise<T>,deps:unknown[],onExpired:()=>void):[T|null,unknown,()=>void]{
@@ -55,90 +50,11 @@ export function RSMView({start='list',open,csrf,canWrite,onOpenAsset,onNavigate,
   <Err e={error}/><Err e={actError}/>{note?<p className="rsm-note" role="status">{note} <button className="link" onClick={()=>setNote('')}>скрыть</button></p>:null}
   {mode.kind==='components'?<ComponentsScreen onOpen={id=>setMode({kind:'component',id})} onOpenSystem={uid=>setMode({kind:'system',uid})} onExpired={onExpired}/>:null}
   {mode.kind==='list'?<SystemsScreen csrf={csrf} canWrite={canWrite} overview={overview} actions={actions} onOpenSystem={uid=>setMode({kind:'system',uid})} onOpenComponent={id=>setMode({kind:'component',id})} onOpenAsset={onOpenAsset} onUnassigned={()=>setMode({kind:'unassigned'})} onProposals={()=>setMode({kind:'proposals'})} onExpired={onExpired}/>:null}
-  {mode.kind==='system'?<SystemCardPage uid={mode.uid} csrf={csrf} canWrite={canWrite} directions={overview?.directions??[]} onBack={()=>{setMode(home);setV(x=>x+1)}} onComponent={(id,from)=>setMode({kind:'component',id,from})} onOpenAsset={onOpenAsset} onOpenSystem={uid=>setMode({kind:'system',uid})} onExpired={onExpired} onChanged={()=>setV(x=>x+1)} onCrumbs={onCrumbs}/>:null}
-  {mode.kind==='component'?<ComponentCardPage key={mode.id} id={mode.id} csrf={csrf} canWrite={canWrite} backLabel={mode.from?'Карточка системы':start==='components'?'Все компоненты':'Все системы'} onBack={()=>mode.from?setMode({kind:'system',uid:mode.from}):setMode(home)} onCrumbs={onCrumbs} onOpenSystem={uid=>setMode({kind:'system',uid})} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
+  {mode.kind==='system'?<SystemCardPage uid={mode.uid} csrf={csrf} canWrite={canWrite} directions={overview?.directions??[]} onComponent={(id,from)=>setMode({kind:'component',id,from})} onOpenAsset={onOpenAsset} onOpenSystem={uid=>setMode({kind:'system',uid})} onExpired={onExpired} onChanged={()=>setV(x=>x+1)} onUnassigned={()=>setMode({kind:'unassigned'})} onCrumbs={onCrumbs}/>:null}
+  {mode.kind==='component'?<ComponentCardPage key={mode.id} id={mode.id} csrf={csrf} canWrite={canWrite} onCrumbs={onCrumbs} onOpenSystem={uid=>setMode({kind:'system',uid})} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
   {mode.kind==='wizard'?<SystemWizard csrf={csrf} onDone={uid=>setMode({kind:'system',uid})} onCancel={()=>setMode(home)} onExpired={onExpired}/>:null}
   {mode.kind==='proposals'||mode.kind==='unassigned'||mode.kind==='import'?<UnassignedScreen key={mode.kind} start={mode.kind} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired} onChange={()=>setV(x=>x+1)}/>:null}
  </section>;
-}
-
-export function SystemCard({uid,csrf,canWrite,directions,onBack,onComponent,onExpired,onDirection,embedded=false}:{uid:string;csrf:string;canWrite:boolean;directions:RSMOverview['directions'];onBack:()=>void;onComponent:(id:string)=>void;onExpired:()=>void;onDirection:()=>void;embedded?:boolean}){
- const [d,error,reload]=useLoad<RSMSystemDetail>(()=>api.rsmSystem(uid),[uid],onExpired);
- const [busy,actError,act]=useAct(onExpired);
- const [owner,setOwner]=useState<string|null>(null),[window_,setWindow]=useState<string|null>(null);
- const [envKind,setEnvKind]=useState<RSMEnvKind>('prod'),[envName,setEnvName]=useState('');
- const [comp,setComp]=useState<{env:string;name:string;critical:boolean;baseline:string}|null>(null);
- if(error)return <Err e={error}/>;
- if(!d)return <div className="empty" role="status">Загрузка…</div>;
- const sys=d.system;
- const patch=(body:{direction_uid?:string;business_owner?:string;maintenance_window?:string})=>void act(()=>api.rsmPatchSystem(uid,csrf,{revision:sys.revision,...body}),()=>{reload();onDirection();setOwner(null);setWindow(null)});
- let baselineError='';let baseline:Record<string,unknown>|undefined;
- if(comp?.baseline.trim()){try{const v=JSON.parse(comp.baseline);if(typeof v!=='object'||Array.isArray(v)||v===null)baselineError='эталон — JSON-объект';else baseline=v}catch{baselineError='эталон — неверный JSON'}}
- return <div className="table-panel rsm-card">
-  {embedded?null:<div className="table-toolbar"><button className="text-link" onClick={onBack}>← Все системы</button><h2>{sys.name}</h2>{d.state?<Dot color={d.state.color} label/>:null}</div>}
-  <Err e={actError}/>
-  <div className="rsm-fields">
-   <div><span className="muted">Важность</span><strong>{critNames[sys.criticality]}</strong><small>меняется в разделе «Сервисы»</small></div>
-   <div><span className="muted">Направление</span>{canWrite?<select aria-label="Направление" disabled={busy} value={sys.direction_uid??''} onChange={e=>patch({direction_uid:e.target.value})}><option value="">не задано</option>{directions.map(x=><option key={x.direction_uid} value={x.direction_uid}>{x.name}</option>)}</select>:<strong>{directions.find(x=>x.direction_uid===sys.direction_uid)?.name??'не задано'}</strong>}</div>
-   <div><span className="muted">Владелец от бизнеса</span>{owner===null?<><strong>{sys.business_owner??'не задан'}</strong>{canWrite?<button className="text-link" onClick={()=>setOwner(sys.business_owner??'')}>Изменить</button>:null}</>:<form onSubmit={e=>{e.preventDefault();patch({business_owner:owner})}}><input aria-label="Владелец" value={owner} onChange={e=>setOwner(e.target.value)} placeholder="например, Финансовый департамент"/><button className="button small" disabled={busy}>Сохранить</button></form>}</div>
-   <div><span className="muted">Окно обслуживания</span>{window_===null?<><strong>{sys.maintenance_window??'не задано'}</strong>{canWrite?<button className="text-link" onClick={()=>setWindow(sys.maintenance_window??'')}>Изменить</button>:null}</>:<form onSubmit={e=>{e.preventDefault();patch({maintenance_window:window_})}}><input aria-label="Окно обслуживания" value={window_} onChange={e=>setWindow(e.target.value)} placeholder="например, вс 02:00–06:00"/><button className="button small" disabled={busy}>Сохранить</button></form>}</div>
-  </div>
-  {d.state?<p className="panel-note"><Counts s={d.state}/> <Reasons list={d.state.reasons} max={6}/></p>:<p className="panel-note">Состояние появится после пересчёта.</p>}
-  {d.environments.length===0?<div className="empty"><span>◇</span><h3>Сред нет</h3><p>Добавьте среду (прод, тест…), затем компоненты — роли хостов в системе.</p></div>:null}
-  {d.environments.map(env=><div key={env.environment_id} className="rsm-env">
-   <h3>{env.state?<Dot color={env.state.color}/>:null}{env.name} <small className="muted">{envNames[env.kind]}</small> <Counts s={env.state}/></h3>
-   {env.state?.reasons.length?<Reasons list={env.state.reasons}/>:null}
-   <table><tbody>{env.components.map(c=><tr key={c.component_id}><td>{c.state?<Dot color={c.state.color}/>:<Dot color="grey"/>}</td><td><button className="asset-link" onClick={()=>onComponent(c.component_id)}><strong>{c.name}</strong></button>{c.critical?<span className="badge state-unavailable"><i/>критичный</span>:null}{Object.keys(c.baseline).length?<small className="muted"> · есть эталон</small>:null}</td><td><Counts s={c.state}/></td><td>{c.state?<Reasons list={c.state.reasons}/>:null}</td></tr>)}</tbody></table>
-   {canWrite?(comp?.env===env.environment_id?<form className="rsm-inline" onSubmit={e=>{e.preventDefault();if(baselineError)return;void act(()=>api.rsmCreateComponent(env.environment_id,csrf,{name:comp.name.trim(),critical:comp.critical,baseline}),()=>{setComp(null);reload()})}}>
-     <label>Компонент<input value={comp.name} onChange={e=>setComp({...comp,name:e.target.value})} placeholder="например, Сервер приложений 1С" autoFocus/></label>
-     <label className="rsm-check"><input type="checkbox" checked={comp.critical} onChange={e=>setComp({...comp,critical:e.target.checked})}/> критичный</label>
-     <label>Эталон (необязательно, JSON)<textarea className="mono" rows={3} value={comp.baseline} onChange={e=>setComp({...comp,baseline:e.target.value})} placeholder={'{"os":"Windows Server 2022","software":{"1С:Предприятие":"8.3.24"}}'}/></label>
-     {baselineError?<small className="error-text">{baselineError}</small>:null}
-     <span><button className="button small" disabled={busy||!comp.name.trim()||!!baselineError}>Добавить</button> <button type="button" className="text-link" onClick={()=>setComp(null)}>Отмена</button></span></form>
-    :<button className="text-link" onClick={()=>setComp({env:env.environment_id,name:'',critical:false,baseline:''})}>+ Компонент</button>):null}
-  </div>)}
-  {canWrite?<form className="rsm-inline" onSubmit={e=>{e.preventDefault();if(!envName.trim())return;void act(()=>api.rsmCreateEnvironment(uid,csrf,{kind:envKind,name:envName.trim()}),()=>{setEnvName('');reload()})}}>
-   <label>Новая среда<select value={envKind} onChange={e=>setEnvKind(e.target.value as RSMEnvKind)}>{Object.entries(envNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-   <label>Название<input value={envName} onChange={e=>setEnvName(e.target.value)} placeholder="например, Прод"/></label><button className="button small" disabled={busy||!envName.trim()}>Добавить среду</button></form>:null}
- </div>;
-}
-
-export function ComponentCard({id,csrf,canWrite,onBack,onOpenAsset,onExpired,embedded=false,onChanged}:{id:string;csrf:string;canWrite:boolean;onBack:()=>void;onOpenAsset:(uid:string)=>void;onExpired:()=>void;embedded?:boolean;onChanged?:()=>void}){
- const [offset,setOffset]=useState(0);
- const [d,error,reload0]=useLoad<RSMComponentDetail>(()=>api.rsmComponent(id,offset),[id,offset],onExpired);
- // №113: изменения в «Привязка и правила» сразу обновляют список хостов карточки компонента
- const reload=()=>{reload0();onChanged?.()};
- const [busy,actError,act]=useAct(onExpired);
- const [rule,setRule]=useState({kind:'hostname_glob',pattern:'',mode:'propose'}),[bulk,setBulk]=useState(''),[note,setNote]=useState('');
- if(error)return <Err e={error}/>;
- if(!d)return <div className="empty" role="status">Загрузка…</div>;
- const uids=bulk.split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(Boolean);
- const badUID=uids.find(u=>!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(u));
- const baseline=Object.keys(d.component.baseline).length?JSON.stringify(d.component.baseline):'';
- return <div className="table-panel rsm-card">
-  {embedded?null:<div className="table-toolbar"><button className="text-link" onClick={onBack}>← {d.system_name}</button><h2>{d.component.name}</h2>{d.state?<Dot color={d.state.color} label/>:null}<small className="muted">{d.system_name} / {d.environment.name}{d.component.critical?' · критичный':''}</small></div>}
-  <Err e={actError}/>{note?<p className="panel-note" role="status">{note}</p>:null}
-  {baseline?<p className="panel-note">Эталон: <span className="mono">{baseline}</span></p>:null}
-  {d.state?<p className="panel-note"><Counts s={d.state}/> <Reasons list={d.state.reasons} max={6}/></p>:null}
-  {embedded?null:<><h3>Хосты</h3>
-  {d.hosts.length===0?<div className="empty"><span>◌</span><h3>Хостов нет</h3><p>Привяжите хосты списком ниже или правилом — новые хосты под правилом попадут в предложения.</p></div>:
-  <div className="table-scroll"><table><thead><tr><th/><th>Хост</th><th>Причина</th><th>Инвентаризация</th><th>Привязка</th>{canWrite?<th/>:null}</tr></thead><tbody>{d.hosts.map(h=><tr key={h.asset_uid}>
-   <td><Dot color={h.color}/></td><td><button className="asset-link" onClick={()=>onOpenAsset(h.asset_uid)}><span><strong>{h.name||h.asset_uid.slice(0,8)}</strong><small className="mono">{h.asset_uid}</small></span></button></td>
-   <td><Reasons list={h.reasons} max={4}/></td><td>{time(h.last_inventory_at)}</td><td>{h.is_primary?'основная':'дополнительная (общий хост)'}<small> · {originNames[h.origin]??h.origin}</small></td>
-   {canWrite?<td className="actions">{!h.is_primary&&h.binding_id?<button className="text-link" disabled={busy} onClick={()=>void act(()=>api.rsmPrimary(h.binding_id,csrf),reload)}>Сделать основной</button>:null}{h.binding_id?<button className="text-link" disabled={busy} onClick={()=>{if(window.confirm('Отвязать хост от компонента? Изменение попадёт в историю.'))void act(()=>api.rsmUnbind(h.binding_id,csrf),reload)}}>Отвязать</button>:null}</td>:null}</tr>)}</tbody></table></div>}
-  <div className="pager"><small>Сначала проблемные</small><div><button className="button small" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-100))}>← Назад</button><button className="button small" disabled={d.next_offset==null} onClick={()=>setOffset(d.next_offset!)}>Далее →</button></div></div></>}
-  <h3>Правила автопривязки</h3>
-  {d.rules.length===0?<p className="muted">Правил нет.</p>:<table><tbody>{d.rules.map(r=><tr key={r.rule_id}><td>{ruleKinds[r.kind]??r.kind}</td><td className="mono">{r.pattern}</td><td>{r.mode==='auto'?'привязывать сразу':'предлагать оператору'}</td>{canWrite?<td className="actions"><button className="text-link" disabled={busy} onClick={()=>void act(()=>api.rsmRetireRule(r.rule_id,csrf),reload)}>Снять</button></td>:null}</tr>)}</tbody></table>}
-  {canWrite?<form className="rsm-inline" onSubmit={e=>{e.preventDefault();void act(()=>api.rsmCreateRule(id,csrf,rule),()=>{setRule({...rule,pattern:''});setNote('Правило добавлено: новые хосты проверяются при приёме данных; для уже известных — «Применить правила ко всем хостам».');reload()})}}>
-   <label>Правило<select value={rule.kind} onChange={e=>setRule({...rule,kind:e.target.value})}>{Object.entries(ruleKinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-   <label>Образец{rule.kind==='asset_class'?<select value={rule.pattern} onChange={e=>setRule({...rule,pattern:e.target.value})}><option value="">класс…</option>{classRuleOptions.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select>:<input value={rule.pattern} onChange={e=>setRule({...rule,pattern:e.target.value})} placeholder={rule.kind==='subnet'?'10.20.0.0/24':rule.kind==='software'?'1С:Предприятие':rule.kind==='asset_class'?'server':'msk1-app-*'}/>}</label>
-   <label>Режим<select value={rule.mode} onChange={e=>setRule({...rule,mode:e.target.value})}><option value="propose">предлагать оператору</option><option value="auto">привязывать сразу</option></select></label>
-   <button className="button small" disabled={busy||!rule.pattern.trim()}>Добавить правило</button></form>:null}
-  {canWrite?<form className="rsm-inline" onSubmit={e=>{e.preventDefault();if(badUID||!uids.length)return;void act(async()=>{const r=await api.rsmBind(id,csrf,uids);setNote('Привязано: '+r.bound+(r.existing?', уже были: '+r.existing:'')+(r.missing?', не найдено: '+r.missing:''));setBulk('')},reload)}}>
-   <label>Привязать хосты списком (UID активов, по одному в строке; до 10 000)<textarea className="mono" rows={3} value={bulk} onChange={e=>setBulk(e.target.value)}/></label>
-   {badUID?<small className="error-text">не UID актива: {badUID}</small>:null}
-   <button className="button small" disabled={busy||!uids.length||!!badUID}>Привязать {uids.length||''}</button></form>:null}
- </div>;
 }
 
 // C53.07 (макет «Хосты вне систем · предложения · импорт»): сводка как вкладки, таблица с выбором, справа — привязка
@@ -177,6 +93,7 @@ function UnassignedScreen({csrf,canWrite,start,onOpenAsset,onExpired,onChange}:{
  </>;
  const allIds=tab==='unassigned'?items.map(x=>x.asset_uid):(props?.items??[]).map(p=>p.binding.binding_id);
  return <>
+  <div className="screen-head"><h1>Хосты вне систем</h1></div>
   <Strip label="Хосты вне систем" items={[{key:'u',n:page?page.total:null,label:'хостов вне систем',tone:'warn',active:tab==='unassigned',onClick:()=>{setTab('unassigned');setSel([])}},{key:'p',n:props?props.items.length:null,label:'предложений правил',active:tab==='proposals',onClick:()=>{setTab('proposals');setSel([])}}]}/>
   <Split wide side={side}>
    <Err e={error}/><Err e={perr}/><Err e={actError}/>{note?<div className="notice" role="status">{note}</div>:null}

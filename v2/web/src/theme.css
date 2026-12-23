@@ -444,14 +444,6 @@ input::placeholder,textarea::placeholder{color:var(--muted);font-style:italic}
 .rsm-filters{display:flex;flex-wrap:wrap;gap:6px}
 .rsm-filter{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:#fff;cursor:pointer;font:inherit;font-size:13px}
 .rsm-filter.active{border-color:var(--text);background:var(--text);color:#fff}
-.rsm-card h3{margin:18px 0 8px}
-.rsm-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:8px 0}
-.rsm-fields>div{display:flex;flex-direction:column;gap:4px}
-.rsm-env{border-top:1px solid var(--line);padding:10px 0}
-.rsm-env h3{display:flex;align-items:center;gap:8px;margin:6px 0}
-.rsm-inline{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:12px 0}
-.rsm-inline label{display:flex;flex-direction:column;gap:4px;font-size:13px}
-.rsm-inline textarea{min-width:min(520px,100%)}
 .rsm-check{flex-direction:row!important;align-items:center}
 .rsm-row-bad td{background:var(--bad-soft)}
 .rsm-file{display:flex;gap:8px;align-items:center;margin:8px 0}
@@ -460,13 +452,9 @@ input::placeholder,textarea::placeholder{color:var(--muted);font-style:italic}
 .rsm-tabs{margin:16px 0}
 .rsm-summary{margin-bottom:0}
 .rsm-filter.active{border-color:var(--text);background:var(--text)}
-.rsm-card>h3,.rsm-card>.rsm-inline,.rsm-card>.rsm-fields,.rsm-card>.rsm-env,.rsm-card>table,.rsm-card>p.muted,.table-panel>.rsm-inline,.table-panel>textarea,.table-panel>.rsm-actions,.table-panel>.rsm-file{margin-left:22px;margin-right:22px}
-.rsm-card>h3{font-size:13px;font-weight:600}
-.rsm-inline input,.rsm-inline select,.rsm-inline textarea,.rsm-fields input,.rsm-fields select,.table-panel>textarea{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:7px 9px;background:#fff;color:var(--text)}
+.table-panel>textarea,.table-panel>.rsm-actions,.table-panel>.rsm-file{margin-left:22px;margin-right:22px}
+.table-panel>textarea{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:7px 9px;background:#fff;color:var(--text)}
 .table-panel>textarea{display:block;width:calc(100% - 44px);margin-top:8px}
-.rsm-fields form{display:flex;gap:6px;flex-wrap:wrap}
-.rsm-env{padding:10px 0 4px}
-.rsm-env table{margin:4px 0}
 .rsm-summary .panel-note{border:0;padding:0;width:100%}
 .button.secondary{background:var(--panel)}
 /* ISSUES №119: вкладка «Установка» в «Источниках» — на всю ширину */
@@ -649,7 +637,7 @@ input::placeholder,textarea::placeholder{font-style:normal;color:#9AA4B2}
 .card-tabs-bar button{border:0;background:none;padding:12px 14px 10px;font-size:15px;color:var(--text-2);border-bottom:2px solid transparent;white-space:nowrap}
 .card-tabs-bar button.active{color:var(--text);font-weight:600;border-bottom-color:var(--magenta)}
 .card-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,0.5fr);gap:16px;padding:16px 20px 20px}
-.card-page>.panel,.card-page>section.rsm-card{margin:16px 20px}
+.card-page>.panel{margin:16px 20px}
 .card-col{display:flex;flex-direction:column;gap:16px;min-width:0}
 .card-wide{grid-column:1/-1}
 .panel{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -693,7 +681,7 @@ a.button{text-decoration:none;display:inline-flex}
 .panel>header .right,.panel>header .header-actions{margin-left:auto}
 .header-actions{display:flex;gap:8px;align-items:center}
 .manage-box{padding:4px 16px 12px;border-bottom:1px solid var(--line-2);background:#FAFBFD}
-.manage-box .rsm-card,.manage-box .table-panel{border:0;background:transparent}
+.manage-box .table-panel{border:0;background:transparent}
 .modal-shade{position:fixed;inset:0;background:#0F1A2B66;display:flex;align-items:flex-start;justify-content:center;padding:8vh 16px;z-index:40}
 .modal{background:#fff;border-radius:10px;box-shadow:0 20px 60px #0F1A2B44;padding:20px 22px;width:min(560px,100%);display:flex;flex-direction:column;gap:12px}
 .modal h2{font-size:20px;margin:0}
@@ -915,7 +903,6 @@ tr.src-row{cursor:pointer}.src-panel{display:flex;flex-direction:column;gap:12px
 .label-swatch.on{box-shadow:0 0 0 2px var(--text)}
 .label-add{margin-left:6px;padding:1px 8px;font-size:12px}
 .label-pop-note{padding:6px}
-.labels-new{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line-2)}
 .label-swatches{display:inline-flex;gap:6px;align-items:center}
 .sw-magenta{background:var(--magenta)}.sw-blue{background:var(--blue)}.sw-green{background:var(--ok)}.sw-amber{background:var(--warn)}.sw-violet{background:#6741B5}.sw-teal{background:#1D7C78}.sw-grey{background:var(--muted)}
 /* C55.01: вкладка «Мониторинг» (макет 16) */
@@ -1608,3 +1595,21 @@ button.chip{cursor:pointer}
 .mk .ne-links button.on{background:#EEF5FB}
 .mk .ne-kind{padding:8px 14px 12px}
 .mk .ne-actions{display:flex;gap:8px}
+
+/* №267: старые классы в общем виде — ссылки, кнопки, поля и карточки как в .mk */
+.mk .side-r>*{flex:none}
+.mk .frm{padding:12px 14px 14px;display:flex;flex-direction:column;gap:11px}
+.mk .frm .drop.blk>button{width:100%;text-align:left}
+.mk .side-r .pick-list{max-height:260px;overflow:auto}
+.screen-head{margin-bottom:12px}.screen-head+.count-strip{margin-top:0;margin-bottom:14px}.mk .side-r td[colspan]:last-child{text-align:left}.screen-head .spacer{flex:1}.mk>.screen-head .btn{align-self:center}
+.text-link,.link{color:var(--blue);text-decoration:none}.text-link:hover,.link:hover{text-decoration:underline}.text-link.danger{color:var(--bad)}
+.content:not([data-view=tickets]):not([data-view=warehouse]){
+ .button:not(.primary){padding:6px 12px;line-height:normal}.button.small{padding:4px 9px;font-size:12px}
+ .table-toolbar{padding:11px 14px}.table-toolbar h2{font-size:13.5px;font-weight:600}
+ .field input:not([type=checkbox]):not([type=radio]),.field select,.field textarea,.form-grid input:not([type=checkbox]):not([type=radio]),.form-grid select,.form-grid textarea{border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:13px;background:#fff}
+ .csv-panel,.retired-panel{margin-top:12px}.csv-panel>p{margin:12px 0}
+}
+@media(min-width:1200px){.content:not([data-view=tickets]):not([data-view=warehouse]) .systems-grid:has(>.side-panel){grid-template-columns:minmax(0,1fr) 400px!important}}
+.panel-table tr.click{cursor:pointer}
+.systems-grid>.side-panel{min-width:0}.side-panel form,.side-panel form>*{min-width:0;max-width:100%}.side-panel select{width:100%;min-width:0}.side-panel .inline-check{white-space:normal}
+.mk label.lbl{display:block}

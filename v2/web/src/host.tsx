@@ -1,6 +1,6 @@
 import {LabelEditor} from './labels';
 import {Fragment,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
-import {api,ApiError,errorMessage,type Asset,type AssetPlatform,type HostOverview,type InventoryDetail} from './api';
+import {api,ApiError,c58,errorMessage,type Asset,type AssetPlatform,type CollectKind,type HostOverview,type InventoryDetail} from './api';
 import {TicketDialog,TicketsPanel} from './cards';
 import {CompositionPanel} from './systems';
 import {ComponentsTab,RelationsTab,AssetClassBlock} from './cmdb';
@@ -11,6 +11,7 @@ import {AssetOperations} from './assetops';
 import {AssetWarehouseBlock} from './warehouse';
 import {AssetRSMBlock} from './rsm';
 import {useLoad} from './ui';
+import {autoNote,needsCredential} from './devices';
 import {Drop} from './mk';
 import {stateName} from './itsm';
 const kindRu=(k:string)=>({ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'} as Record<string,string>)[k]||k;
@@ -32,7 +33,20 @@ const Err=({e}:{e:unknown})=>e?<div className="error" role="alert">{errorMessage
 const sourceLabel=(kind:string|null,acq:string|null)=>kind==='portable'?'Автономный аудит':kind==='collector'?'Collector':acq==='ssh'?'SSH через коллектор':acq==='winrm'?'WinRM через коллектор':acq==='snmp'?'SNMP через коллектор':'Агент';
 
 type Tab='vms'|'storage'|'overview'|'monitoring'|'sections'|'software'|'network'|'users'|'history'|'sources'|'tickets'|'accounting';
-export function HostCardPage({startTab,asset:a,inventory,csrf,canWrite,onClose,onOpenAsset,onOpenTopology,onOpenSystem,onOpenComponent,onExpired,onName}:{onName?:(name:string)=>void;asset:Asset;inventory:InventoryDetail|null;csrf:string;canWrite:boolean;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenTopology:(focus:string)=>void;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string,system:string)=>void;onExpired:()=>void;startTab?:Tab}){
+// №267: узел найден, но подробных данных нет — почему и что сделать прямо отсюда
+function NoDataCard({asset,ip,onCredential,onInstall,onExpired}:{asset:string;ip:string;onCredential?:(kind:CollectKind)=>void;onInstall?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void;onExpired:()=>void}){
+ const [page]=useLoad(()=>ip?c58.devices({q:ip,limit:100}):Promise.resolve(null),[ip],onExpired);
+ const dev=page?.items.find(x=>x.asset_uid===asset)??page?.items.find(x=>x.ip===ip);
+ const reason=dev?autoNote(dev):'';
+ return <section className="card"><h3>Подробных данных нет</h3><div className="pad13">
+  <p style={{margin:'0 0 10px'}}>Обнаружение узнаёт только адрес, MAC и имя. ОС, оборудование и ПО собирает агент на самом хосте или коллектор по сети — ему нужна учётка (SSH, WinRM, SNMP). ESXi, vCenter и другие платформы агента не требуют: достаточно учётки «только чтение».{reason?<> Сейчас: <b>{reason}</b>.</>:null}</p>
+  {onCredential||onInstall?<div className="toolbar">{onInstall&&dev&&(dev.kind==='windows'||dev.kind==='linux')?<button className="btn p" onClick={()=>onInstall({addresses:ip,kind:dev.kind==='windows'?'winrm':'ssh',site:dev.site_id})}>Установить агента</button>:null}
+   {onCredential?<button className="btn" onClick={()=>onCredential(dev&&needsCredential(dev)?dev.auto_kind as CollectKind:dev?.kind==='windows'?'winrm':dev?.kind==='network'?'snmp':'ssh')}>Добавить учётку для сбора</button>:null}
+   {onCredential?<button className="btn" onClick={()=>onCredential('vsphere')}>Это ESXi или vCenter</button>:null}</div>:<p className="muted" style={{margin:0}}>Учётку или агента добавляет администратор.</p>}
+ </div></section>;
+}
+
+export function HostCardPage({startTab,asset:a,inventory,csrf,canWrite,onClose,onOpenAsset,onOpenTopology,onOpenSystem,onOpenComponent,onExpired,onName,onCredential,onInstall}:{onCredential?:(kind:CollectKind)=>void;onInstall?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void;onName?:(name:string)=>void;asset:Asset;inventory:InventoryDetail|null;csrf:string;canWrite:boolean;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenTopology:(focus:string)=>void;onOpenSystem:(uid:string)=>void;onOpenComponent:(id:string,system:string)=>void;onExpired:()=>void;startTab?:Tab}){
  const [tab,setTab]=useState<Tab>(startTab??'overview'),[d,setD]=useState<HostOverview|null>(null),[error,setError]=useState<unknown>(null),[n,setN]=useState(0),[ticket,setTicket]=useState(false),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
  const [hostAlarms]=useLoad(()=>api.alarms({state:'open',asset:a.asset_uid,limit:20}).catch(()=>null),[a.asset_uid],onExpired);
  const topAlarm=[...(hostAlarms?.items??[])].sort((x,y)=>(x.severity==='crit'?0:1)-(y.severity==='crit'?0:1))[0];
@@ -142,6 +156,7 @@ export function HostCardPage({startTab,asset:a,inventory,csrf,canWrite,onClose,o
   </div>
   <aside className="syscard-side flush-side">{primary?<CompositionPanel uid={primary.service_uid} onOpenSystem={onOpenSystem} onOpenComponent={id=>onOpenComponent(id,primary.service_uid)} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:<section className="card"><h3>Последние изменения</h3><ul className="chg-list">{history.slice(0,5).map((h,i)=><li key={i}><span className="muted">{when(h.at)}</span><span>{h.text}</span></li>)}</ul></section>}</aside></div>:null}
   {tab==='overview'&&!isHv&&!vm?<div className="mk syscard-body"><div className="syscard-main">
+   {d&&!d.os&&!a.observed_os&&!d.hardware&&!d.software_count?<NoDataCard asset={a.asset_uid} ip={d.ip??''} onCredential={onCredential} onInstall={onInstall} onExpired={onExpired}/>:null}
    <section className="card"><h3>Размещение</h3><div className="kv3">
     <div><span className="muted">Система</span><span>{primary?<><button className="a" onClick={()=>onOpenSystem(primary.service_uid)}>{primary.system_name}</button>{sep}{primary.environment_name.toLowerCase()}{sep}<button className="a" onClick={()=>onOpenComponent(primary.binding.component_id,primary.service_uid)}>{primary.component_name}</button></>:<span className="muted">вне систем</span>}{d?.placement.systems.map(x=><span key={x.service_uid}><span className="muted"> · </span><button className="a" title="Система-платформа" onClick={()=>onOpenSystem(x.service_uid)}>◆ {x.name}</button></span>)}</span></div>
     <div><span className="muted">Площадка</span><span>{d?.site||<span className="muted">—</span>}{presence?<>{sep}сегмент {presence.network_name}</>:null}{d?.placement.vm?<>{sep}гипервизор {d.placement.vm.hypervisor_asset_uid?<button className="a" onClick={()=>onOpenAsset(d.placement.vm!.hypervisor_asset_uid!)}>{d.placement.vm.hypervisor}</button>:d.placement.vm.hypervisor}{d.placement.vm.cluster?' (кластер '+d.placement.vm.cluster+')':''}</>:null}{g?.rack?<>{sep}стойка {g.rack}</>:null}</span></div>

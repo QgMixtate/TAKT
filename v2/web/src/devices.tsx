@@ -1,5 +1,5 @@
 import {Fragment,useEffect,useMemo,useRef,useState} from 'react';
-import {api,ApiError,c58,errorMessage,type C58Collector,type CollectCredential,type Device,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComposition,type RunRow,type ScanResult,type Segment,type SegmentProposal,type SiteSchedule} from './api';
+import {api,ApiError,c58,errorMessage,type C58Collector,type CollectCredential,type CollectKind,type Device,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComposition,type RunRow,type ScanResult,type Segment,type SegmentProposal,type SiteSchedule} from './api';
 import {useLoad} from './ui';
 import {Cb,Drop,Th,hm,n,plural,seen,since,span,useOutside} from './mk';
 import {PartsDialog} from './segment_parts';
@@ -27,7 +27,7 @@ const firstAddr=(t:string)=>{const m=t.trim().match(/^(\d+\.\d+\.\d+\.\d+)/);ret
 const utcAt=(at:number)=>{const d=new Date();d.setUTCHours(Math.floor(at/60),at%60,0,0);return d.toISOString()};
 const ALL_LIMIT=5000;
 
-export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpenSites,onInstallAgent}:{csrf:string;isAdmin:boolean;canRun:boolean;head?:React.ReactNode;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
+export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpenSites,onInstallAgent,onCredential}:{onCredential?:(kind:CollectKind)=>void;csrf:string;isAdmin:boolean;canRun:boolean;head?:React.ReactNode;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
  const [saved,setSaved]=useState<View[]>(loadSaved);
  const [view,setView]=useState('new'),[q,setQ]=useState(''),[typed,setTyped]=useState(''),[group,setGroup]=useState('network');
  const [site,setSite]=useState(''),[kind,setKind]=useState<DeviceKind|''>(''),[since7,setSince]=useState(''),[port,setPort]=useState(''),[network,setNetwork]=useState('');
@@ -136,7 +136,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
     <table><thead><tr><th style={{width:30}}/>
      <Th k="ip" label="Адрес" sort={sort} desc={desc} onSort={onSort}/><Th k="ptr" label="Имя" sort={sort} desc={desc} onSort={onSort}/><Th k="kind" label="ОС / устройство" sort={sort} desc={desc} onSort={onSort}/><th>Открытые порты</th>
      <Th k="network" label="Сегмент" sort={sort} desc={desc} onSort={onSort}/><Th k="first_seen" label="Впервые" sort={sort} desc={desc} onSort={onSort}/><Th k="disposition" label="Учёт" sort={sort} desc={desc} onSort={onSort}/></tr></thead>
-     <tbody>{items.map(d=><Row key={key(d)} d={d} sel={isSel(d)} canRun={canRun} onSel={on=>toggle(d,on)} onOpenAsset={onOpenAsset}/>)}
+     <tbody>{items.map(d=><Row key={key(d)} d={d} sel={isSel(d)} canRun={canRun} onSel={on=>toggle(d,on)} onOpenAsset={onOpenAsset} onCredential={onCredential}/>)}
       {page&&!items.length?<tr className="empty-row"><td colSpan={8}>{all?.total?'Совпадений нет — измените представление, поиск или фильтры':'Устройств пока нет — включите сегменты коллекторов и нажмите «Обнаружить всё»'}</td></tr>:!page?<tr className="empty-row"><td colSpan={8}>Загрузка…</td></tr>:null}</tbody></table>
     <div className="t2" style={{padding:'8px 12px',fontSize:12,display:'flex',alignItems:'center',gap:4}}>Показаны {page?(items.length&&offset?n(offset+1)+'–'+n(shown):n(shown)):'…'} из {n(page?.total??0)} ·
      <Drop aria="Строк на странице" style={{border:0,padding:0,fontWeight:400,fontSize:12,color:'var(--text-2)',background:'none'}} label={limit+' на странице'} value={String(limit)} options={[['50','50 на странице'],['100','100 на странице'],['200','200 на странице'],['500','500 на странице']]} onChange={x=>{setLimit(Number(x));setOffset(0)}}/>
@@ -155,7 +155,9 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
 const methodName:Record<string,string>={ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'};
 export const autoNote=(d:Device)=>{const k=d.auto_kind?methodName[d.auto_kind]??d.auto_kind:'';const silent=d.agent_silent_since?'агент не отвечает с '+new Date(d.agent_silent_since).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}):'';return [silent,autoReason(d,k)].filter(Boolean).join(' · ')};
 const autoReason=(d:Device,k:string)=>d.auto_state==='no_credential'||d.auto_state==='platform_no_credential'?'нет учётки '+k:d.auto_state==='credentials_failed'?'учётки '+k+' не подошли':d.auto_state==='no_method'?'нет способа сбора':'';
-function Row({d,sel,canRun,onSel,onOpenAsset}:{d:Device;sel:boolean;canRun:boolean;onSel:(on:boolean)=>void;onOpenAsset?:(uid:string)=>void}){
+// needsCredential — сбор ждёт учётку: её можно добавить прямо отсюда
+export const needsCredential=(d:Device)=>!!d.auto_kind&&(d.auto_state==='no_credential'||d.auto_state==='platform_no_credential'||d.auto_state==='credentials_failed');
+function Row({d,sel,canRun,onSel,onOpenAsset,onCredential}:{onCredential?:(kind:CollectKind)=>void;d:Device;sel:boolean;canRun:boolean;onSel:(on:boolean)=>void;onOpenAsset?:(uid:string)=>void}){
  const [letter,os]=kindName[d.kind];
  const tag=d.disposition==='ignored'?<span className="tag" title={d.disposition_reason??''}>не учитывать</span>:d.take_state==='requested'?<span className="tag y">ждёт коллектор</span>:d.asset_uid?<span className="tag g">в учёте{d.systems.length?' · '+d.systems.join(', '):''}</span>:<span className="tag m">не в учёте</span>;
  return <tr className={sel?'sel':''}>
@@ -166,7 +168,7 @@ function Row({d,sel,canRun,onSel,onOpenAsset}:{d:Device;sel:boolean;canRun:boole
   <td className="mono t2">{d.ports.length?d.ports.join(' '):(d.icmp?'пинг':'—')}</td>
   <td className="t2" title={d.cidr}>{d.network_name}</td>
   <td className="t2">{seen(d.first_seen)}</td>
-  <td>{tag}{autoNote(d)?<span className="t2" style={{fontSize:11.5}}> · {autoNote(d)}</span>:null}</td>
+  <td>{tag}{autoNote(d)?<span className="t2" style={{fontSize:11.5}}> · {autoNote(d)}{onCredential&&needsCredential(d)?<> · <button className="a" style={{fontSize:11.5}} onClick={()=>onCredential(d.auto_kind as CollectKind)}>добавить</button></>:null}</span>:null}</td>
  </tr>;
 }
 

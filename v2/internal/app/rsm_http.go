@@ -45,6 +45,7 @@ type RSMSystemPage struct {
 type RSMComponentNode struct {
 	cmdb.Component
 	State *cmdb.NodeState `json:"state"`
+	Rules []cmdb.Rule     `json:"rules"` // №267: как хосты попадают в компонент
 }
 
 type RSMEnvironment struct {
@@ -281,11 +282,19 @@ func (r *Registry) RSMSystem(ctx context.Context, id accessport.Identity, uid st
 	if e != nil {
 		return out, e
 	}
+	active, e := r.CMDB.ActiveRules(ctx, tx, id.TenantID)
+	if e != nil {
+		return out, e
+	}
+	rules := map[string][]cmdb.Rule{}
+	for _, x := range active {
+		rules[x.ComponentID] = append(rules[x.ComponentID], x)
+	}
 	out.State = nodePtr(sys, uid)
 	for _, x := range envs {
 		node := RSMEnvironment{Environment: x, State: nodePtr(envStates, x.ID), Components: []RSMComponentNode{}}
 		for _, c := range comps[x.ID] {
-			node.Components = append(node.Components, RSMComponentNode{Component: c, State: nodePtr(compStates, c.ID)})
+			node.Components = append(node.Components, RSMComponentNode{Component: c, State: nodePtr(compStates, c.ID), Rules: append([]cmdb.Rule{}, rules[c.ID]...)})
 		}
 		out.Environments = append(out.Environments, node)
 	}

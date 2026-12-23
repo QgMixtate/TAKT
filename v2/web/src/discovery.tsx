@@ -22,7 +22,7 @@ const schedName=(m:number|null)=>!m?'вручную':m%1440===0?(m===1440?'ра�
 
 // C58.07 (итоговый макет 14, решение пользователя 09.12): «Обнаружение» — только экран обнаруженных устройств;
 // сегменты — в «Площадках», «Цели сбора» и «Учётные данные» — вкладками в «Источниках» (ниже экспортируются туда).
-export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites,onInstallAgent}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
+export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites,onInstallAgent,onCredential}:{onCredential?:(kind:CollectKind)=>void;csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
  // C58.08 (макет 32): вкладки «Устройства · Сертификаты» под заголовком «Обнаружение N»
  const [tab,setTab]=useState<'devices'|'certs'>('devices'),[total,setTotal]=useState<number|null>(null);
  useEffect(()=>{c58.devices({limit:1}).then(p=>setTotal(p.total)).catch(()=>{})},[tab]);
@@ -30,7 +30,7 @@ export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenS
   <h1>Обнаружение <span className="muted" style={{fontSize:13,fontFamily:'Inter',fontWeight:400}}>{total==null?'':total.toLocaleString('ru-RU')}</span></h1>
   <div className="tabs" role="tablist" aria-label="Разделы обнаружения" style={{borderBottom:'1px solid var(--line)'}}>{([['devices','Устройства'],['certs','Сертификаты']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
  </div>;
- return tab==='devices'?<DevicesTab head={head} csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset} onOpenSites={onOpenSites} onInstallAgent={onInstallAgent}/>
+ return tab==='devices'?<DevicesTab head={head} csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset} onOpenSites={onOpenSites} onInstallAgent={onInstallAgent} onCredential={onCredential}/>
   :<CertificatesTab head={head} csrf={csrf} canWrite={canRun} onExpired={onExpired} onOpenAsset={onOpenAsset}/>;
 }
 
@@ -131,9 +131,9 @@ export function DomainCAPanel({csrf,onExpired}:{csrf:string;onExpired:()=>void})
  </div>;
 }
 
-export function CredentialForm({busy,onSave}:{busy:boolean;onSave:(b:{name:string;kind:CollectKind;username:string;secret:CollectSecret;purpose?:'collect'|'install';scope?:CredentialScope})=>void}){
+export function CredentialForm({busy,onSave,initial='ssh'}:{initial?:CollectKind;busy:boolean;onSave:(b:{name:string;kind:CollectKind;username:string;secret:CollectSecret;purpose?:'collect'|'install';scope?:CredentialScope})=>void}){
  const [purpose,setPurpose]=useState<'collect'|'install'>('collect'),[scope,setScope]=useState<CredentialScope>({all:true,collector_ids:[],network_ids:[]});
- const [name,setName]=useState(''),[kind,setKind]=useState<CollectKind>('ssh'),[username,setUsername]=useState(''),[mode,setMode]=useState<'password'|'key'|'generate'>('generate'),[password,setPassword]=useState(''),[key,setKey]=useState('');
+ const [name,setName]=useState(''),[kind,setKind]=useState<CollectKind>(initial),[username,setUsername]=useState(''),[mode,setMode]=useState<'password'|'key'|'generate'>('generate'),[password,setPassword]=useState(''),[key,setKey]=useState('');
  const [authProto,setAuthProto]=useState('SHA256'),[authKey,setAuthKey]=useState(''),[privProto,setPrivProto]=useState('AES'),[privKey,setPrivKey]=useState('');
  const secret=():CollectSecret=>kind==='snmp'?{auth_protocol:authProto,auth_key:authKey,priv_protocol:privProto,priv_key:privKey}:kind==='ssh'&&mode==='key'?{private_key:key}:kind==='ssh'&&mode==='generate'?{generate:true}:kind==='yandex_cloud'?{private_key:key}:{password};
  return <form className="form-stack" autoComplete="off" onSubmit={e=>{e.preventDefault();if((purpose==='install'||!scope.all)&&!scope.collector_ids.length&&!scope.network_ids.length){alert('Выберите коллекторы или сегменты области');return}onSave({name:name.trim(),kind,username:username.trim(),secret:secret(),purpose,...(purpose==='install'||!scope.all?{scope:{...scope,all:purpose==='install'?false:scope.all}}:{})})}}>

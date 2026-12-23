@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {api,ApiError,errorMessage,type CloudAccount,type CloudCheck,type CloudProvider,type CollectCredential,type PlatformSourceList,type PlatformSourceRow} from './api';
+import {api,ApiError,errorMessage,type CloudAccount,type CloudCheck,type CloudProvider,type CollectCredential,type CollectKind,type PlatformSourceList,type PlatformSourceRow} from './api';
 import {useLoad} from './ui';
 import {Drop,Th,n,plural,seen,since} from './mk';
 
@@ -30,9 +30,9 @@ const lastCell=(r:PlatformSourceRow)=>r.state==='error'?<span className="bad-t">
 const siteText=(r:PlatformSourceRow)=>r.kind==='cloud'?'облако':r.kind==='directory'?'все':r.site??'—';
 type View='all'|'clouds'|'problems';
 
-export function PlatformsPage({csrf,isAdmin,canRun,onExpired,tabs}:{csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;tabs:React.ReactNode}){
+export function PlatformsPage({csrf,isAdmin,canRun,onExpired,tabs,onCredential,onOpenDiscovery,onOpenTargets,onOpenHooks}:{onCredential:(kind:CollectKind)=>void;onOpenDiscovery:()=>void;onOpenTargets:()=>void;onOpenHooks:()=>void;csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;tabs:React.ReactNode}){
  const [list,error,reload]=useLoad<PlatformSourceList>(()=>api.platformSources(),[],onExpired);
- const [view,setView]=useState<View>('all'),[q,setQ]=useState(''),[type,setType]=useState(''),[pick,setPick]=useState(''),[creating,setCreating]=useState(false);
+ const [view,setView]=useState<View>('all'),[q,setQ]=useState(''),[type,setType]=useState(''),[pick,setPick]=useState(''),[creating,setCreating]=useState(false),[guide,setGuide]=useState<PlatformKindGuide|null>(null);
  const [sort,setSort]=useState('last'),[desc,setDesc]=useState(true);
  const onSort=(k:string)=>{if(k===sort)setDesc(!desc);else{setSort(k);setDesc(k==='last')}};
  const types=useMemo(()=>[...new Set((list?.items??[]).map(x=>x.platform))],[list]);
@@ -57,7 +57,7 @@ export function PlatformsPage({csrf,isAdmin,canRun,onExpired,tabs}:{csrf:string;
     <div className="toolbar">
      <Drop aria="Представление" label={'Представление: '+({all:'Все платформы',clouds:'Облака',problems:'С ошибками'} as const)[view]} value={view} options={[['all','Все платформы'],['clouds','Облака'],['problems','С ошибками']]} onChange={setView}/>
      <input className="inp" style={{flex:1,width:'auto'}} aria-label="Поиск платформ" placeholder="Название, тип" value={q} onChange={e=>setQ(e.target.value)}/>
-     {isAdmin?<button className="btn" onClick={()=>{setPick('');setCreating(true)}}>+ Облако</button>:null}
+     {isAdmin?<><Drop variant="inp" aria="Подключить платформу" label="+ Платформа" value={guide??''} options={[...(Object.entries(guides) as [PlatformKindGuide,Guide][]).map(([k,g])=>[k,g.name] as [string,string]),['cloud','Облако: Yandex, VK, Sber']]} onChange={v=>{setPick('');setCreating(v==='cloud');setGuide(v==='cloud'?null:v as PlatformKindGuide)}}/></>:null}
     </div>
     <div className="toolbar">
      <span className="chip">{type?'Тип: '+typeName[type as PlatformSourceRow['platform']]:'Тип: все'}{type?<button className="chip-x" aria-label="Убрать фильтр типа" onClick={()=>setType('')}>×</button>:<span aria-hidden="true" style={{paddingLeft:4}}>×</span>}</span>
@@ -66,21 +66,43 @@ export function PlatformsPage({csrf,isAdmin,canRun,onExpired,tabs}:{csrf:string;
     </div>
    </div>
    <div className="card" style={{overflow:'hidden'}}><table><thead><tr><Th k="name" label="Платформа" {...{sort,desc,onSort}}/><Th k="last" label="Последний сбор" {...{sort,desc,onSort}}/><Th k="type" label="Тип" {...{sort,desc,onSort}}/><Th k="site" label="Площадка" {...{sort,desc,onSort}}/><th style={{textAlign:'right'}}>ВМ</th></tr></thead><tbody>
-    {rows.map(x=><tr key={x.id} className={'click'+(pick===x.id?' sel':'')} aria-selected={pick===x.id} onClick={()=>{setCreating(false);setPick(pick===x.id?'':x.id)}}>
+    {rows.map(x=><tr key={x.id} className={'click'+(pick===x.id?' sel':'')} aria-selected={pick===x.id} onClick={()=>{setCreating(false);setGuide(null);setPick(pick===x.id?'':x.id)}}>
      <td><span className="ico">{letter[x.platform]}</span>{x.name}</td><td>{lastCell(x)}</td><td>{typeName[x.platform]}</td><td>{siteText(x)}</td><td style={{textAlign:'right'}}>{x.vms?n(x.vms):'—'}</td></tr>)}
-    {!list?<tr className="empty-row"><td colSpan={5}>Загрузка…</td></tr>:!rows.length?<tr className="empty-row"><td colSpan={5}>{list.items.length?'По фильтру платформ нет':'Платформ нет: подключите облако («+ Облако») или цель vSphere, zVirt, Proxmox, Kubernetes в «Обнаружении»'}</td></tr>:null}
+    {!list?<tr className="empty-row"><td colSpan={5}>Загрузка…</td></tr>:!rows.length?<tr className="empty-row"><td colSpan={5}>{list.items.length?'По фильтру платформ нет':<>Платформ нет.{isAdmin?<> Подключить: {(Object.entries(guides) as [PlatformKindGuide,Guide][]).map(([k,g],i)=><span key={k}>{i?', ':''}<button className="a" onClick={()=>setGuide(k)}>{g.name}</button></span>)}</>:null}</>}</td></tr>:null}
    </tbody></table></div>
   </div></div>
-  {creating?<CloudPanel key="new" csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onClose={()=>setCreating(false)} onChanged={(id)=>{reload();if(id){setCreating(false);setPick(id)}}}/>
+  {guide?<GuidePanel k={guide} onClose={()=>setGuide(null)} onCredential={onCredential} onOpenDiscovery={onOpenDiscovery}/>
+   :creating?<CloudPanel key="new" csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onClose={()=>setCreating(false)} onChanged={(id)=>{reload();if(id){setCreating(false);setPick(id)}}}/>
    :cur?.kind==='cloud'?<CloudPanel key={cur.id} id={cur.id} row={cur} csrf={csrf} isAdmin={isAdmin} canRun={canRun} onExpired={onExpired} onClose={()=>setPick('')} onChanged={()=>reload()}/>
-   :cur?<SourcePanel row={cur} csrf={csrf} canRun={canRun} onExpired={onExpired} onClose={()=>setPick('')} onChanged={reload}/>:null}
+   :cur?<SourcePanel row={cur} csrf={csrf} canRun={canRun} onExpired={onExpired} onClose={()=>setPick('')} onChanged={reload} onOpenTargets={onOpenTargets} onOpenHooks={onOpenHooks}/>:null}
+ </div>;
+}
+
+// №267: как подключить платформу, куда агента не поставить: учётка только для чтения, остальное делает коллектор
+type PlatformKindGuide='vsphere'|'ovirt'|'proxmox'|'kubernetes'|'redfish';
+type Guide={name:string;account:string;gets:string};
+const guides:Record<PlatformKindGuide,Guide>={
+ vsphere:{name:'VMware vCenter / ESXi',account:'В vCenter (или на отдельном ESXi) заведите учётку с ролью «Только чтение» (Read-only) на корень, с распространением на дочерние объекты.',gets:'версию и оборудование хостов ESXi, кластеры, хранилища, все ВМ и на каком хосте каждая работает'},
+ ovirt:{name:'zVirt / oVirt',account:'В engine заведите учётку с ролью ReadOnlyAdmin.',gets:'хосты, кластеры, хранилища, ВМ и на каком хосте каждая работает'},
+ proxmox:{name:'Proxmox VE',account:'Создайте API-токен с ролью PVEAuditor на «/».',gets:'узлы, хранилища, ВМ и контейнеры'},
+ kubernetes:{name:'Kubernetes',account:'Создайте ServiceAccount с правами только на чтение (ClusterRole view и чтение узлов).',gets:'узлы, пространства имён и образы'},
+ redfish:{name:'Серверы через BMC (Redfish)',account:'На iLO, iDRAC или другом BMC заведите учётку с ролью ReadOnly.',gets:'модель, серийный номер, процессоры, память и диски сервера без агента и ОС'}};
+function GuidePanel({k,onClose,onCredential,onOpenDiscovery}:{k:PlatformKindGuide;onClose:()=>void;onCredential:(kind:CollectKind)=>void;onOpenDiscovery:()=>void}){
+ const g=guides[k];
+ return <div className="side-r slide" role="complementary" aria-label={'Подключить '+g.name} style={{width:440}}>
+  <div className="dh"><h2>{g.name}</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="sub">агент не нужен: коллектор площадки читает API платформы</div>
+  <div className="card"><h3>1. Учётка в самой платформе</h3><p className="pad13" style={{margin:0}}>{g.account}</p></div>
+  <div className="card"><h3>2. Учётка в каталоге</h3><div className="pad13"><p style={{margin:'0 0 10px'}}>Добавьте её здесь. Коллектор сам попробует её на найденных адресах своих сегментов.</p><button className="btn p" onClick={()=>onCredential(k)}>Добавить учётку</button></div></div>
+  <div className="card"><h3>3. Сбор</h3><div className="pad13"><p style={{margin:'0 0 10px'}}>Начнётся сам, если в сегменте включён автосбор. Чтобы не ждать, выберите адрес в «Обнаружении» и нажмите «Собрать подробно».</p><button className="btn" onClick={onOpenDiscovery}>Открыть «Обнаружение»</button></div></div>
+  <div className="card"><h3>Что появится</h3><p className="pad13" style={{margin:0}}>В каталог попадут {g.gets}. Платформа появится в этом списке.</p></div>
  </div>;
 }
 
 const stateTag=(r?:PlatformSourceRow)=>!r||r.state==='pending'?<span className="tag">ждёт сбора</span>:r.state==='ok'?<span className="tag g">сбор идёт</span>:r.state==='stale'?<span className="tag y">устарело</span>:r.state==='error'?<span className="tag m">ошибка</span>:<span className="tag">отключено</span>;
 
 // Панель цели коллектора или каталога AD: что собрано и «Собрать сейчас» (подключение — в «Целях сбора»).
-function SourcePanel({row,csrf,canRun,onExpired,onClose,onChanged}:{row:PlatformSourceRow;csrf:string;canRun:boolean;onExpired:()=>void;onClose:()=>void;onChanged:()=>void}){
+function SourcePanel({row,csrf,canRun,onExpired,onClose,onChanged,onOpenTargets,onOpenHooks}:{onOpenTargets:()=>void;onOpenHooks:()=>void;row:PlatformSourceRow;csrf:string;canRun:boolean;onExpired:()=>void;onClose:()=>void;onChanged:()=>void}){
  const [note,setNote]=useState(''),[err,setErr]=useState<unknown>(null),[busy,setBusy]=useState(false);
  async function collect(){setBusy(true);setErr(null);try{await api.collectTargetNow(row.id,csrf);setNote('Сбор запрошен: коллектор выполнит его в ближайшие минуты');onChanged()}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  return <div className="side-r slide" role="complementary" aria-label={'Платформа '+row.name} style={{width:420}}>
@@ -91,7 +113,7 @@ function SourcePanel({row,csrf,canRun,onExpired,onClose,onChanged}:{row:Platform
    {row.kind!=='directory'?<div>ВМ<b>{n(row.vms)}</b></div>:null}
    {row.error?<div>Ошибка<b className="bad-t">{reasonText(row.error,row.platform)}</b></div>:null}
   </div></div>
-  {row.kind==='target'?<p className="note">Адрес, учётка и доверие к сертификату — в «Источники → Цели сбора».</p>:row.kind==='hypervisor'?<p className="note">Снимок гипервизора присылает сам хост: цель сбора SSH (virsh --readonly) или агент.</p>:<p className="note">Каталог AD синхронизирует центр по настройкам «Интеграции → Каталог».</p>}
+  {row.kind==='target'?<p className="note">Адрес, учётка и доверие к сертификату — в <button className="a" onClick={onOpenTargets}>«Целях сбора»</button>.</p>:row.kind==='hypervisor'?<p className="note">Снимок гипервизора присылает сам хост: цель сбора SSH (virsh --readonly) или агент.</p>:<p className="note">Каталог AD синхронизирует центр по настройкам <button className="a" onClick={onOpenHooks}>«Интеграции → Каталог»</button>.</p>}
   {note?<div className="note" role="status">{note}</div>:null}{err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
   {row.kind==='target'&&canRun?<div className="toolbar"><button className="btn p" disabled={busy} onClick={()=>void collect()}>Собрать сейчас</button></div>:null}
  </div>;

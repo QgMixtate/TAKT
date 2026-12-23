@@ -17,13 +17,14 @@ const checked=(v:string)=>{const d=new Date(v),now=new Date();return d.toDateStr
 const stateOf=(c:CollectCredential,s?:CredentialStat):State=>!c.active?'off':c.purpose==='install'?'install':s&&s.failing>0?'failed':!c.targets?'unused':s?.last_ok_at?'ok':'waiting';
 const way=(c:CollectCredential,s?:CredentialStat)=>method[c.kind]+(s?.secret_form?' · '+s.secret_form:c.public_key?' · ключ':'');
 
-export function CredentialsPage({tabs,csrf,onExpired}:{tabs:React.ReactNode;csrf:string;onExpired:()=>void}){
+export function CredentialsPage({tabs,csrf,onExpired,seed,onSeedUsed}:{seed?:CollectKind|null;onSeedUsed?:()=>void;tabs:React.ReactNode;csrf:string;onExpired:()=>void}){
  const [items,setItems]=useState<CollectCredential[]|null>(null),[stats,setStats]=useState<Record<string,CredentialStat>>({}),[available,setAvailable]=useState(true),[error,setError]=useState<unknown>(null);
  const [view,setView]=useState<View>('all'),[q,setQ]=useState(''),[kind,setKind]=useState(''),[pick,setPick]=useState(''),[note,setNote]=useState('');
- const [sort,setSort]=useState('check'),[desc,setDesc]=useState(true),[creating,setCreating]=useState(false),[ca,setCa]=useState(false),[busy,setBusy]=useState(false),[formErr,setFormErr]=useState<unknown>(null);
+ const [sort,setSort]=useState('check'),[desc,setDesc]=useState(true),[creating,setCreating]=useState(!!seed),[initial]=useState(seed??undefined),[ca,setCa]=useState(false),[busy,setBusy]=useState(false),[formErr,setFormErr]=useState<unknown>(null);
  const fail=(e:unknown)=>{setError(e);if(e instanceof ApiError&&e.status===401)onExpired()};
  const load=()=>{api.collectCredentials().then(p=>{setItems(p.items);setAvailable(p.secrets_available);setError(null)}).catch(fail);api.credentialStats().then(p=>setStats(Object.fromEntries(p.items.map(x=>[x.credential_id,x])))).catch(()=>undefined)};
  useEffect(load,[]);
+ useEffect(()=>{if(seed)onSeedUsed?.()},[]); // №267: из «Обнаружения», «Платформ» и карточки — форма сразу с нужным способом
  const all=items??[];
  const st=(c:CollectCredential)=>stateOf(c,stats[c.credential_id]);
  const failed=all.filter(c=>st(c)==='failed').length,off=all.filter(c=>!c.active).length;
@@ -68,7 +69,7 @@ export function CredentialsPage({tabs,csrf,onExpired}:{tabs:React.ReactNode;csrf
    </tbody></table></div>
   </div></div>
   {cur?<CredentialSide key={cur.credential_id+cur.revision} c={cur} s={stats[cur.credential_id]} csrf={csrf} onError={fail} onClose={()=>setPick('')} onChanged={msg=>{setNote(msg);load()}} onRemoved={msg=>{setPick('');setNote(msg);load()}}/>:null}
-  {creating?<Drawer eyebrow="Учётные данные" title="Новая учётка" onClose={()=>setCreating(false)}><CredentialForm busy={busy} onSave={b=>{setBusy(true);setFormErr(null);api.createCollectCredential(csrf,b).then(c=>{setCreating(false);setNote('Учётные данные «'+c.name+'» сохранены');setPick(c.credential_id);load()}).catch(e=>{setFormErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))}}/>{formErr?<div className="error" role="alert">{errorMessage(formErr)}</div>:null}</Drawer>:null}
+  {creating?<Drawer eyebrow="Учётные данные" title="Новая учётка" onClose={()=>setCreating(false)}><CredentialForm initial={initial} busy={busy} onSave={b=>{setBusy(true);setFormErr(null);api.createCollectCredential(csrf,b).then(c=>{setCreating(false);setNote('Учётные данные «'+c.name+'» сохранены');setPick(c.credential_id);load()}).catch(e=>{setFormErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))}}/>{formErr?<div className="error" role="alert">{errorMessage(formErr)}</div>:null}</Drawer>:null}
   {ca?<Drawer eyebrow="Учётные данные" title="CA домена для WinRM" onClose={()=>setCa(false)}><DomainCAPanel csrf={csrf} onExpired={onExpired}/></Drawer>:null}
  </div>;
 }

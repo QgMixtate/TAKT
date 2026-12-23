@@ -104,7 +104,7 @@ function SiteForm({csrf,site,onClose,onSaved,onDeleted,onExpired,style}:{csrf:st
 type CardTab='segments'|'quality'|'rooms'|'systems'|'history';
 
 function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,form,onForm,onSaved,onDeleted,onOpenInstall,onOpenSystem,onOpenDiscovery,onPickSite,tab,setTab,onExpired}:{onOpenDiscovery?:()=>void;onPickSite?:(id:string)=>void;tab:CardTab;setTab:(t:CardTab)=>void;onDeleted:(name:string)=>void;csrf:string;site:Site;isAdmin:boolean;canRun:boolean;busy:boolean;ver:number;collectors:C58Collector[];act:(fn:()=>Promise<string>)=>Promise<void>;note:string;err:unknown;form:boolean;onForm:(v:boolean)=>void;onSaved:(s:Site)=>void;onOpenInstall?:(site:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
- const [byArea,setByArea]=useState(true);
+ const [byArea,setByArea]=useState(false);
  const online=collectors.filter(c=>c.online).length,total=collectors.length;
  const colFact=!total?'нет':total+' · '+(online===total?(total===1?'в сети':total===2?'оба в сети':'все в сети'):'без связи: '+(total-online));
  const [cls,t]=stateTag[site.state];
@@ -127,13 +127,13 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,for
     <div><small>Хостов · систем</small>{n(site.assets)} · {n(site.systems)}</div>
    </div>
    <div className="tabs" role="tablist" aria-label="Разделы площадки">
-    {([['segments','Коллекторы и сегменты'],['quality','Качество данных'],['rooms','Помещения и стойки · '+site.racks],['systems','Системы · '+site.systems],['history','История']] as [CardTab,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>{setTab(k);if(k==='quality')setByArea(true)}}>{l}</button>)}
+    {([['segments','Коллекторы и сегменты'],['quality','Качество данных'],['rooms','Помещения и стойки · '+site.racks],['systems','Системы · '+site.systems],['history','История']] as [CardTab,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>{setTab(k);}}>{l}</button>)}
    </div>
   </div>
   <div className="body"><div className="content">
    {note?<div className="note" role="status">{note}</div>:null}{err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
    {tab==='segments'?<SegmentsCard csrf={csrf} site={site} isAdmin={isAdmin} canRun={canRun} busy={busy} ver={ver} collectors={collectors} act={act} onExpired={onExpired}/>:null}
-   {tab==='quality'?<QualityCard site={site} byArea={byArea} onCloseArea={()=>setByArea(false)} onPickSite={onPickSite} onOpenDiscovery={onOpenDiscovery} onExpired={onExpired}/>:null}
+   {tab==='quality'?<QualityCard site={site} byArea={byArea} onOpenArea={()=>setByArea(true)} onCloseArea={()=>setByArea(false)} onPickSite={onPickSite} onOpenDiscovery={onOpenDiscovery} onExpired={onExpired}/>:null}
    {tab==='rooms'?<RoomsCard site={site} onExpired={onExpired}/>:null}
    {tab==='systems'?<SystemsCard site={site} onOpenSystem={onOpenSystem} onExpired={onExpired}/>:null}
    {tab==='history'?<HistoryCard site={site} ver={ver} onExpired={onExpired}/>:null}
@@ -284,7 +284,7 @@ const qColor=(v:number|null)=>v===null?'var(--text-2)':v>=90?'var(--ok)':v>=80?'
 const fillColor=(v:number)=>v>=95?'var(--bad)':v>=80?'#86600A':'var(--ok)';
 const pc=(v:number|null)=>v===null?'—':v+' %';
 function Meter({v,color}:{v:number;color:string}){return <><span className="meter"><i style={{width:Math.max(0,Math.min(100,v))+'%',background:color}}/></span> <span className="mono">{v} %</span></>}
-function QualityCard({site,byArea,onCloseArea,onPickSite,onOpenDiscovery,onExpired}:{site:Site;byArea:boolean;onCloseArea:()=>void;onPickSite?:(id:string)=>void;onOpenDiscovery?:()=>void;onExpired:()=>void}){
+function QualityCard({site,byArea,onOpenArea,onCloseArea,onPickSite,onOpenDiscovery,onExpired}:{site:Site;byArea:boolean;onOpenArea:()=>void;onCloseArea:()=>void;onPickSite?:(id:string)=>void;onOpenDiscovery?:()=>void;onExpired:()=>void}){
  const [q,err]=useLoad(()=>c58.siteQuality(site.site_id),[site.site_id],onExpired);
  const [all]=useLoad(()=>c58.sitesQuality(),[],onExpired);
  const s=q?.site;
@@ -295,7 +295,7 @@ function QualityCard({site,byArea,onCloseArea,onPickSite,onOpenDiscovery,onExpir
    <div className="tile"><small>Полнота</small><b style={{color:qColor(s?.completeness??null)}}>{s?pc(s.completeness):'…'}</b><div className="t2" style={{fontSize:12}}>заполнены система, ответственный, площадка</div></div>
    <div className="tile"><small>Корректность</small><b style={{color:qColor(s?.correctness??null)}}>{s?pc(s.correctness):'…'}</b><div className="t2" style={{fontSize:12}}>{n(dis)} {plural(dis,'расхождение','расхождения','расхождений')}, {n(dup)} {plural(dup,'дубль','дубля','дублей')}</div></div>
    <div className="tile"><small>Актуальность</small><b style={{color:qColor(s?.freshness??null)}}>{s?pc(s.freshness):'…'}</b><div className="t2" style={{fontSize:12}}>сбор не старше 24 ч</div></div></div>
-  <div className="card" style={{overflow:'hidden'}}><h3>Полнота по полям</h3><table><thead><tr><th>Поле</th><th>Заполнено</th><th style={{textAlign:'right'}}>Пусто</th></tr></thead><tbody>
+  <div className="card" style={{overflow:'hidden'}}><h3>Полнота по полям<span className="r"><button className="a" onClick={onOpenArea}>сравнить площадки →</button></span></h3><table><thead><tr><th>Поле</th><th>Заполнено</th><th style={{textAlign:'right'}}>Пусто</th></tr></thead><tbody>
    {(s?.fields??[]).map(f=>{const v=f.total?Math.round(f.filled*100/f.total):null;return <tr key={f.field}><td>{fieldName[f.field]}</td><td>{v===null?<span className="t2">{f.field==='rack'?'нет физических хостов':f.field==='criticality'?'нет хостов в системах':'нет хостов'}</span>:<Meter v={v} color={qColor(v)}/>}</td><td className="mono" style={{textAlign:'right'}}>{n(f.total-f.filled)}</td></tr>})}
    {s&&!s.hosts?<tr className="empty-row"><td colSpan={3}>На площадке нет хостов в реестре</td></tr>:null}</tbody></table></div>
   <div className="card" style={{overflow:'hidden'}}><h3>Заполненность сегментов{onOpenDiscovery?<span className="r"><a onClick={onOpenDiscovery}>все адреса →</a></span>:null}</h3><table><thead><tr><th>Сегмент</th><th>Сеть</th><th>Занято адресов</th><th style={{textAlign:'right'}}>Свободно</th><th style={{textAlign:'right'}}>Адреса без хоста в реестре</th></tr></thead><tbody>

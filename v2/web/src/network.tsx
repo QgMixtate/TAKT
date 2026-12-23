@@ -3,6 +3,7 @@ import {NetMap,NodePanel,UnlinkedPanel,buildMap,useNetData,type MapPlace,type Ma
 import {MapEditPanel,newMapId,placeTier,withOverride,type EditSel} from './netedit';
 import {api,c58,errorMessage,type HostRegistryPage,type MapDocument,type NetworkMap,type RSMSystemPage,type Site,type Topology,type TopologyNode} from './api';
 import {Panel,Pill,fmt,useLoad} from './ui';
+import {Drop} from './mk';
 
 // C53.05 (макет «Схема сети»): уровни — площадки, L3 (подсети), L2 (коммутаторы), системы; слева дерево подсетей
 // с числом узлов, справа — паспорт выбранной подсети: шлюз, состав по типам, системы, актуальность данных и аномалии
@@ -61,6 +62,7 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
  const l2=(topo?.links??[]).filter(l=>l.layer==='L2');
  return <div className="network mk-net">
   <div className="mk"><div className="body"><div className="content" style={{gap:12}}>
+  <div className="screen-head" style={{margin:0}}><h1>Схема сети</h1></div>
   {editing?<div className="toolbar ne-bar" role="toolbar" aria-label="Правка схемы">
    <span className="seg" role="radiogroup" aria-label="Режим схемы"><button role="radio" aria-checked={false} onClick={()=>{setEditing(false);setSel(null)}}>Просмотр</button><button role="radio" aria-checked className="on">Редактирование</button></span>
    <button className="btn" disabled={!dirty||saving} onClick={()=>{setDraft(saved?structuredClone(saved.document):null);setSel(null);setTool('select');setLinkNote('')}}>Отменить</button>
@@ -95,7 +97,7 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
   {level==='l3'&&editing&&sel&&draft&&model?<MapEditPanel sel={sel} doc={draft} model={model} hosts={net.hosts} onClose={()=>setSel(null)} onChange={setDraft} onSelect={setSel}/>:null}
   {level==='l3'&&!editing&&pick&&net.topo?<NodePanel csrf={csrf} place={pick} topo={net.topo} hosts={net.hosts} alarms={net.alarms} onClose={()=>setPick(null)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onPick={setPick}/>:null}
   {level==='l2'?<div className="page-pad"><Panel title={'Связи L2 · '+l2.length} flush>{l2.length?<table className="panel-table"><thead><tr><th>Устройство</th><th>Сосед</th><th>Достоверность</th><th>Основание</th></tr></thead><tbody>{l2.map((l,i)=><tr key={i}><td>{nodes.get(l.a)?.label??l.a}</td><td>{nodes.get(l.b)?.label??l.b}</td><td><Pill tone={l.confidence==='confirmed'?'green':l.confidence==='probable'?'blue':'grey'}>{l.confidence==='confirmed'?'подтверждена':l.confidence==='probable'?'вероятна':'слабая'}</Pill></td><td className="muted">{l.evidence.map(e=>e.detail).join('; ')}</td></tr>)}</tbody></table>:<p className="muted pad">Связей L2 нет: соседи по LLDP/CDP и MAC-таблицы коммутаторов ещё не собраны (SNMP-цели коммутаторов — в «Обнаружении»).</p>}</Panel></div>:null}
-  {level==='systems'?<div className="page-pad two-col"><Panel title="Подсветить систему"><select aria-label="Система" value={system} onChange={e=>setSystem(e.target.value)}><option value="">выберите систему…</option>{(systems?.items??[]).map(s=><option key={s.service_uid} value={s.service_uid}>{s.name}</option>)}</select>
+  {level==='systems'?<div className="page-pad two-col"><Panel title="Подсветить систему"><Drop variant="inp" aria="Система" label={systems?.items.find(s=>s.service_uid===system)?.name??'выберите систему'} value={system} options={(systems?.items??[]).map(s=>[s.service_uid,s.name] as [string,string])} onChange={setSystem}/>
     <p className="muted">Показывает, в каких подсетях стоят хосты системы; подсеть открывается на карте L3.</p></Panel>
    <Panel title="Подсети системы" flush>{sysHosts?(()=>{const m=new Map<string,number>();for(const h of sysHosts.items){if(!h.ip)continue;const s=subnets.find(x=>h.ip.startsWith(prefixOf(x.node.label)));const k=s?s.node.id:'';m.set(k,(m.get(k)??0)+1)}return <table className="panel-table"><tbody>{[...m].map(([k,n])=><tr key={k||'none'}><td className="mono">{k?nodes.get(k)?.label:'вне известных подсетей'}</td><td className="num">{fmt(n)} хост.</td><td>{k?<button className="link" onClick={()=>{setMq(nodes.get(k)?.label??'');setLevel('l3')}}>на карте →</button>:null}</td></tr>)}</tbody></table>})():<p className="muted pad">Выберите систему.</p>}</Panel></div>:null}
   </div></div></div>

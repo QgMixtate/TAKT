@@ -6,7 +6,7 @@ import {stateName} from './itsm';
 import {useEffect,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMSystemState,type RSMTicketList,type Subject,type TicketKind} from './api';
 import {critLabel,problemsText} from './systems';
-import {SystemCard as SystemEdit,ComponentCard as ComponentEdit} from './rsm';
+import {SystemComposition,ComponentHosts} from './compose';
 
 // C53.03 — карточки системы (макет C53-mockups/7) и компонента (макет 8) — по макетам: шапка с кнопками «Экспорт»,
 // «Создать обращение» / «Сравнить с эталоном», «Собрать по …», показатели, вкладки. Редактирование — вкладками
@@ -85,7 +85,7 @@ function CollectButton({kind,id,label,csrf,canWrite,onDone,onExpired}:{kind:'sys
 }
 
 type SysTab='overview'|'composition'|'deps'|'software'|'changes'|'tickets'|'people';
-export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,onOpenAsset,onOpenSystem,onExpired,onChanged,onCrumbs}:{uid:string;csrf:string;canWrite:boolean;directions:RSMOverview['directions'];onBack:()=>void;onComponent:(id:string,from:string)=>void;onOpenAsset:(uid:string)=>void;onOpenSystem:(uid:string)=>void;onExpired:()=>void;onChanged:()=>void;onCrumbs:(c:string[])=>void}){
+export function SystemCardPage({uid,csrf,canWrite,directions,onComponent,onOpenAsset,onOpenSystem,onExpired,onChanged,onCrumbs,onUnassigned}:{onUnassigned:()=>void;uid:string;csrf:string;canWrite:boolean;directions:RSMOverview['directions'];onComponent:(id:string,from:string)=>void;onOpenAsset:(uid:string)=>void;onOpenSystem:(uid:string)=>void;onExpired:()=>void;onChanged:()=>void;onCrumbs:(c:string[])=>void}){
  const [tab,setTab]=useState<SysTab>('overview'),[ticket,setTicket]=useState(false),[note,setNote]=useState('');
  const [envF,setEnvF]=useState<RSMEnvKind|''>(''),[stateF,setStateF]=useState(''),[onlyBad,setOnlyBad]=useState(false),[allRows,setAllRows]=useState(false),[reasonF,setReasonF]=useState(''),[compF,setCompF]=useState(''),[aEnvF,setAEnvF]=useState('');
  const [d,error,reload]=useLive<RSMSystemCard>(()=>api.rsmSystemCard(uid),[uid],onExpired);
@@ -149,7 +149,7 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
   <aside className="syscard-side">{depsPanel}
    <section className="card"><h3>Последние изменения<span className="sp"/><button className="a" onClick={()=>setTab('changes')}>все →</button></h3>{d.changes.length===0?<p className="muted pad13">Изменений за 7 дней нет.</p>:<ul className="chg-list">{d.changes.slice(0,3).map((c,i)=><li key={i}><span className="muted">{new Date(c.occurred_at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})}</span><span>{changeText(c)}{c.asset_name?' · '+c.asset_name:''}</span></li>)}</ul>}</section>
   </aside></div>:null}
-  {tab==='composition'?<div className="card-pad"><SystemEdit uid={uid} csrf={csrf} canWrite={canWrite} directions={directions} onBack={onBack} onComponent={id=>onComponent(id,uid)} onExpired={onExpired} onDirection={()=>{reload();onChanged()}} embedded/></div>:null}
+  {tab==='composition'?<SystemComposition uid={uid} csrf={csrf} canWrite={canWrite} onComponent={id=>onComponent(id,uid)} onUnassigned={onUnassigned} onSettings={()=>setTab('people')} onChanged={()=>{reload();onChanged()}} onExpired={onExpired}/>:null}
   {tab==='deps'?<div className="card-pad mk syscard-tab">{depsPanel}<p className="muted small">Связи «зависит от» между системами заводятся в «Действия → Новая система, связи систем».</p></div>:null}
   {tab==='software'?<div className="card-pad"><SoftwarePanel kind="systems" id={uid} onExpired={onExpired}/></div>:null}
   {tab==='changes'?<div className="card-pad"><ChangesPanel list={d.changes} total={d.changes_total} onOpenAsset={onOpenAsset}/></div>:null}
@@ -163,10 +163,10 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onBack,onComponent,
 // Вкладка «Ответственные»: владелец, ИТ, дежурные, резерв, окно обслуживания, направление.
 function PeopleEditor({card,csrf,canWrite,directions,onSaved,onExpired}:{card:RSMSystemCard;csrf:string;canWrite:boolean;directions:RSMOverview['directions'];onSaved:()=>void;onExpired:()=>void}){
  const s=card.system;
- const [f,setF]=useState({owner:s.business_owner??'',it:s.it_subject_id??'',onCall:s.on_call??'',backup:s.backup_subject_id??'',window:s.maintenance_window??'',direction:s.direction_uid??''});
+ const [f,setF]=useState({owner:s.business_owner??'',it:s.it_subject_id??'',onCall:s.on_call??'',backup:s.backup_subject_id??'',window:s.maintenance_window??'',direction:s.direction_uid??'',crit:s.criticality as string});
  const [subjects,setSubjects]=useState<Subject[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null),[saved,setSaved]=useState(false);
  useEffect(()=>{api.subjects('').then(p=>setSubjects(p.items)).catch(()=>setSubjects([]))},[]);
- async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError(null);setSaved(false);try{await api.rsmPatchSystem(s.service_uid,csrf,{revision:s.revision,business_owner:f.owner,it_subject_id:f.it,on_call:f.onCall,backup_subject_id:f.backup,maintenance_window:f.window,direction_uid:f.direction});setSaved(true);onSaved()}catch(x){setError(x);if(x instanceof ApiError&&x.status===401)onExpired()}finally{setBusy(false)}}
+ async function save(e:React.FormEvent){e.preventDefault();setBusy(true);setError(null);setSaved(false);try{const revision=f.crit===s.criticality?s.revision:(await api.patchService(s.service_uid,csrf,{revision:s.revision,criticality:f.crit})).revision;await api.rsmPatchSystem(s.service_uid,csrf,{revision,business_owner:f.owner,it_subject_id:f.it,on_call:f.onCall,backup_subject_id:f.backup,maintenance_window:f.window,direction_uid:f.direction});setSaved(true);onSaved()}catch(x){setError(x);if(x instanceof ApiError&&x.status===401)onExpired()}finally{setBusy(false)}}
  const subj=(v:string,set:(x:string)=>void,label:string)=><label>{label}<select value={v} disabled={!canWrite} onChange={e=>set(e.target.value)}><option value="">не задан</option>{subjects.map(x=><option key={x.subject_id} value={x.subject_id}>{x.name}{x.kind==='team'?' (команда)':''}</option>)}</select></label>;
  return <section className="panel"><header><h3>Ответственные</h3></header><form className="people-form" onSubmit={e=>void save(e)}><Err e={error}/>
   <label>Владелец (бизнес)<input value={f.owner} disabled={!canWrite} onChange={e=>setF({...f,owner:e.target.value})} placeholder="например, Финансовый департамент — И. Петрова" maxLength={512}/></label>
@@ -174,13 +174,14 @@ function PeopleEditor({card,csrf,canWrite,directions,onSaved,onExpired}:{card:RS
   <label>Дежурные<input value={f.onCall} disabled={!canWrite} onChange={e=>setF({...f,onCall:e.target.value})} placeholder="например, Группа приложений, неделя 47" maxLength={256}/></label>
   {subj(f.backup,v=>setF({...f,backup:v}),'Резерв')}
   <label>Окно обслуживания<input value={f.window} disabled={!canWrite} onChange={e=>setF({...f,window:e.target.value})} placeholder="например, вс 02:00–06:00" maxLength={256}/></label>
+  <label>Критичность<select value={f.crit} disabled={!canWrite} onChange={e=>setF({...f,crit:e.target.value})}>{Object.entries(critLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
   <label>Направление<select value={f.direction} disabled={!canWrite} onChange={e=>setF({...f,direction:e.target.value})}><option value="">не задано</option>{directions.map(x=><option key={x.direction_uid} value={x.direction_uid}>{x.name}</option>)}</select></label>
   {canWrite?<div><button className="button primary-sm" disabled={busy}>Сохранить</button>{saved?<span className="muted small"> Сохранено.</span>:null}</div>:null}
  </form></section>;
 }
 
 type CompTab='hosts'|'baseline'|'software'|'changes'|'tickets';
-export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSystem,onOpenAsset,onExpired,onCrumbs}:{id:string;csrf:string;canWrite:boolean;onBack:()=>void;backLabel:string;onOpenSystem:(uid:string)=>void;onOpenAsset:(uid:string)=>void;onExpired:()=>void;onCrumbs:(c:string[])=>void}){
+export function ComponentCardPage({id,csrf,canWrite,onOpenSystem,onOpenAsset,onExpired,onCrumbs}:{id:string;csrf:string;canWrite:boolean;onOpenSystem:(uid:string)=>void;onOpenAsset:(uid:string)=>void;onExpired:()=>void;onCrumbs:(c:string[])=>void}){
  const [tab,setTab]=useState<CompTab>('hosts'),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[site,setSite]=useState(''),[color,setColor]=useState(''),[offset,setOffset]=useState(0);
  const [picked,setPicked]=useState<Set<string>>(new Set()),[busy,setBusy]=useState(false),[actError,setActError]=useState<unknown>(null),[note,setNote]=useState('');
  const [manage,setManage]=useState(false),[setup,setSetup]=useState(false),[view,setView]=useState<'all'|'stale'|'dev'>('all'),[addF,setAddF]=useState(false),[sort,setSort]=useState(''),[desc,setDesc]=useState(false);
@@ -211,8 +212,8 @@ export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSyste
    <small className="kicker">Компонент · <button className="link plain" onClick={()=>onOpenSystem(d.service_uid)}>{d.system_name}</button> · среда {d.environment.name.toLowerCase()}</small>
    <div className="card-title"><h1>{c.name}</h1>{stale?<span className="state-pill st-red">{fmt(stale)} {plural(stale,'устарел','устарели','устарели')}</span>:null}{dev?<span className="state-pill st-yellow">отклонение от эталона</span>:null}{!stale&&!dev&&st?<span className={'state-pill st-'+st.color}>{colorWord[st.color]}</span>:null}
     {d.labels.length?<span className="lbl-count" tabIndex={0}>метки · {d.labels.length}<span className="lbl-pop" role="tooltip">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></span></span>:null}
-    <span className="title-actions"><button className="button" onClick={()=>setTab('baseline')}>Сравнить с эталоном</button>
-     <details className="more-menu"><summary className="button" aria-label="Ещё действия">⋯</summary><div className="popover right"><a className="menu-item" href={'/api/v1/rsm/components/'+encodeURIComponent(id)+'/hosts.csv'} download>Экспорт хостов (CSV)</a>{canWrite?<button className="menu-item" onClick={e=>{setTab('hosts');setManage(true);(e.currentTarget.closest('details') as HTMLDetailsElement).open=false}}>Привязка и правила</button>:null}{!d.labels.length&&canWrite?<div className="menu-item">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></div>:null}</div></details>
+    <span className="title-actions">{canWrite?<button className="button" onClick={()=>{setTab('hosts');setManage(true)}}>+ Хосты</button>:null}<button className="button" onClick={()=>setTab('baseline')}>Сравнить с эталоном</button>
+     <details className="more-menu"><summary className="button" aria-label="Ещё действия">⋯</summary><div className="popover right"><a className="menu-item" href={'/api/v1/rsm/components/'+encodeURIComponent(id)+'/hosts.csv'} download>Экспорт хостов (CSV)</a>{canWrite?<button className="menu-item" onClick={e=>{setTab('hosts');setManage(true);(e.currentTarget.closest('details') as HTMLDetailsElement).open=false}}>Хосты и правила</button>:null}{!d.labels.length&&canWrite?<div className="menu-item">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></div>:null}</div></details>
      <CollectButton kind="components" id={id} label="Собрать по компоненту" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
    <div className="kpis four"><Kpi label="Ответственная группа">{d.it_subject_name??<span className="muted">не задана</span>}</Kpi><Kpi label="Площадки">{d.sites.length?d.sites.map(x=>(x.name||'—')+' · '+x.count).join(', '):'—'}</Kpi><Kpi label="Актуальность">{hosts&&st?fmt(st.fresh)+' из '+fmt(hosts):'—'}</Kpi><Kpi label="Эталон">{baselineSummary||<span className="muted">не задан</span>}</Kpi></div>
   </header>
@@ -227,10 +228,9 @@ export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSyste
      <div><div className="lbl">Площадка</div><select className="inp" aria-label="Площадка" value={site} onChange={e=>{setSite(e.target.value);setOffset(0);setAddF(false)}}><option value="">все</option>{d.sites.map(x=><option key={x.name} value={x.name}>{x.name||'—'}</option>)}</select></div>
      <div><div className="lbl">Состояние</div><select className="inp" aria-label="Состояние" value={color} onChange={e=>{setColor(e.target.value);setView('all');setOffset(0);setAddF(false)}}><option value="">любое</option><option value="red">устарело / пропал</option><option value="yellow">требует внимания</option><option value="grey">нет данных</option><option value="green">актуально</option></select></div></div>:null}</div>
     {site||color||typed||view!=='all'?<button className="a" style={{fontSize:12.5,marginLeft:4,color:'var(--muted)'}} onClick={()=>{setSite('');setColor('');setTyped('');setView('all');setOffset(0)}}>Сбросить</button>:null}</div>
-   {manage?<div className="card manage-box"><ComponentEdit id={id} csrf={csrf} canWrite={canWrite} onBack={onBack} onOpenAsset={onOpenAsset} onExpired={onExpired} embedded onChanged={reload}/><button className="link" onClick={()=>{setManage(false);reload()}}>Готово — обновить список</button></div>:null}
    {picked.size&&canWrite?<div className="bulk-bar">Выбрано: {picked.size} <button className="button small" disabled={busy} onClick={()=>void unbind()}>Отвязать от компонента</button> <button className="link" onClick={()=>setPicked(new Set())}>снять выбор</button></div>:null}
    <div className="card">
-    {rows.length===0?<p className="muted pad13">{hosts===0?'Хостов нет — привяжите их: «⋯» → «Привязка и правила».':'По фильтру хостов нет.'}</p>:
+    {rows.length===0?<p className="muted pad13">{hosts===0?canWrite?<>Хостов нет. <button className="a" onClick={()=>setManage(true)}>Добавить хосты или правило</button></>:'Хостов нет.':'По фильтру хостов нет.'}</p>:
     <table className="hosts-table"><thead><tr><th style={{width:36}}>{canWrite?<input type="checkbox" aria-label="Выбрать все" checked={rows.every(h=>picked.has(h.asset_uid))} onChange={e=>setPicked(e.target.checked?new Set(rows.map(h=>h.asset_uid)):new Set())}/>:null}</th><Th k="name" label="Хост" sort={sort} desc={desc} onSort={onSort}/><Th k="ip" label="IP" sort={sort} desc={desc} onSort={onSort}/><Th k="site" label="Площадка" sort={sort} desc={desc} onSort={onSort}/><Th k="fresh" label="Актуальность" sort={sort} desc={desc} onSort={onSort}/>{keys.map(k=><Th key={k} k={k} label={d.baseline_summary.find(b=>b.key===k)!.label} sort={sort} desc={desc} onSort={onSort}/>)}</tr></thead>
      <tbody>{rows.map(h=><tr key={h.asset_uid}><td>{canWrite?<input type="checkbox" aria-label={'Выбрать '+(h.name||h.asset_uid)} checked={picked.has(h.asset_uid)} onChange={e=>{const n=new Set(picked);if(e.target.checked)n.add(h.asset_uid);else n.delete(h.asset_uid);setPicked(n)}}/>:null}</td>
       <td><button className="a" onClick={()=>onOpenAsset(h.asset_uid)}>{h.name||h.asset_uid.slice(0,8)}</button>{h.is_primary?null:<small className="muted"> · общий</small>}</td>
@@ -242,14 +242,14 @@ export function ComponentCardPage({id,csrf,canWrite,onBack,backLabel,onOpenSyste
      <table><thead><tr><th>Гипервизор</th><th>Кластер</th><th>Хостов</th><th>Хосты</th></tr></thead><tbody>{d.placement.map(g=><tr key={g.platform+g.hypervisor}><td>{g.hypervisor_asset_uid?<button className="a" onClick={()=>onOpenAsset(g.hypervisor_asset_uid!)}>{g.hypervisor}</button>:g.hypervisor}</td><td>{g.cluster??'—'}</td><td className={g.hosts.length>=2?'problem-text':''}>{g.hosts.length}</td><td className="muted">{g.hosts.slice(0,4).map(host).join(', ')}{g.hosts.length>4?' …':''}</td></tr>)}</tbody></table>
      {risky.length?<p className="pad13 problem-text"><span className="hdot h-red"/> {risky.map(g=>g.hosts.length+' из '+d.placement_hosts+' хостов — на одном гипервизоре '+g.hypervisor).join('; ')}: его отказ остановит их одновременно.</p>:null}</section>})():null}
   </div>
-  <aside className="syscard-side"><BaselineSide d={d} onSetup={canWrite?()=>setSetup(true):undefined}/><CompRecent id={id} onAll={()=>setTab('changes')} onExpired={onExpired}/></aside></div>:null}
+  <aside className="syscard-side"><BaselineSide d={d} onSetup={canWrite?()=>setSetup(true):undefined}/><CompRecent id={id} onAll={()=>setTab('changes')} onExpired={onExpired}/></aside>
+   {manage&&canWrite?<ComponentHosts id={id} name={c.name} csrf={csrf} onClose={()=>setManage(false)} onChanged={reload} onExpired={onExpired}/>:null}</div>:null}
   {tab==='baseline'?<div className="card-pad"><BaselinePanel d={d} wide onSetup={canWrite?()=>setSetup(true):undefined}/></div>:null}
   {tab==='software'?<div className="card-pad"><SoftwarePanel kind="components" id={id} onExpired={onExpired}/></div>:null}
   {tab==='changes'?<div className="card-pad"><ComponentChanges id={id} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div>:null}
   {tab==='tickets'?<div className="card-pad"><TicketsPanel kind="components" id={id} onExpired={onExpired}/></div>:null}
   {setup?<BaselineDialog d={d} csrf={csrf} onClose={()=>setSetup(false)} onSaved={()=>{setSetup(false);setNote('Эталон сохранён — отклонения пересчитаются при следующем пересчёте состояния');reload()}} onExpired={onExpired}/>:null}
   <Toast text={note} onClose={()=>setNote('')}/>
-  <span className="sr-only">{backLabel}</span>
  </div>;
 }
 
