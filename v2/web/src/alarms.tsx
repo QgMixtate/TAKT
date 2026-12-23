@@ -1,8 +1,8 @@
 import {useState} from 'react';
 import type {HostsInit} from './hosts';
-import {api,c58,ApiError,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type MonitoringOverview,type MonitoringTargetKind,type MonitoringWindow,type RSMComponentRow,type Threshold,type WindowObject} from './api';
+import {api,c58,ApiError,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type IncidentRule,type Label,type MonitoringSettings,type MonitoringOverview,type MonitoringTargetKind,type MonitoringWindow,type Threshold,type WindowObject} from './api';
 import {Err,PageTabs,Panel,useLoad,when} from './ui';
-import {Acts,Drop,Th,n,plural,since} from './mk';
+import {Acts,Cb,Drop,Th,n,plural,since} from './mk';
 import {FilterBar,useFilter,useRows,type FDef,type FView} from './filters';
 
 // C55.02 (макеты 18–19): «Работа → Тревоги» — список, карточка тревоги справа, подтвердить/заглушить;
@@ -76,7 +76,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{
     <div className="drop"><button type="button" className="chip d" aria-expanded={addF} onClick={()=>setAddF(!addF)}>+ Фильтр</button>{addF?<div className="pop" role="dialog" aria-label="Фильтр тревог" style={{left:0,top:'calc(100% + 4px)',width:260}}><div><div className="lbl">Критичность системы</div><select className="inp" aria-label="Критичность системы" value={q.criticality??''} onChange={e=>{setQ({...q,criticality:(e.target.value||undefined) as AlarmQuery['criticality']});setAddF(false)}}><option value="">любая</option><option value="medium">средняя и выше</option><option value="high">высокая и выше</option><option value="critical">критичная</option></select></div></div>:null}</div>
     {q.criticality||text||q.severity||q.view||q.state!=='open'?<button className="a" style={{fontSize:12.5,marginLeft:4,color:'var(--muted)'}} onClick={()=>{setText('');setQ({state:'open'})}}>Сбросить</button>:null}</div>
    <Err e={error}/>
-   <div className="card">{page&&items.length===0?<div className="pad13"><b>{q.state==='open'?'Открытых тревог нет':'Тревог нет'}</b><p className="muted">Тревога открывается по порогу и закрывается сама, когда метрика вернулась в норму (с гистерезисом). Пороги — «Администрирование → Мониторинг».</p></div>:
+   <div className="card">{page&&items.length===0?<div className="pad13"><b>{q.state==='open'?'Открытых тревог нет':'Тревог нет'}</b><p className="muted">Тревога открывается по порогу и закрывается сама, когда метрика вернулась в норму (с гистерезисом). Пороги и правила — «Мониторинг».</p></div>:
     <table className="alarms-table"><thead><tr><th>Тревога</th><th>Объект</th><th>Система · компонент</th><th>С какого времени</th><th>Инцидент</th><th>Состояние</th></tr></thead><tbody>
     {items.map(a=><tr key={a.alarm_id} className={'click'+(open===a.alarm_id?' sel':'')} onClick={()=>setOpen(a.alarm_id)}>
      <td><span className={'hdot h-'+dot(a)}/> {alarmTitle(a)}</td>
@@ -114,7 +114,10 @@ const monTabs:[MonTab,string][]=[['overview','Обзор'],['rules','Порог�
 let lastMonTab:MonTab='overview'; // вкладка помнится до перезагрузки страницы, без web storage
 const critWord:Record<string,string>={any:'все хосты с адресом',low:'системы: критичность низкая и выше',medium:'системы: критичность средняя и выше',high:'системы: критичность высокая и выше',critical:'системы: критичность критичная'};
 
-export function MonitoringAdminView({csrf,onExpired,onOpenAsset,onOpenHosts}:{csrf:string;onExpired:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void}){
+// MonGo — куда ведут строки «Мониторинга»: цели сбора, платформы, тревоги, интеграции
+export type MonGo=(to:'targets'|'platforms'|'alarms'|'hooks')=>void;
+
+export function MonitoringAdminView({csrf,onExpired,onOpenAsset,onOpenHosts,onGo}:{onGo:MonGo;csrf:string;onExpired:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void}){
  const [tab,setTabS]=useState<MonTab>(lastMonTab);
  const setTab=(t:MonTab)=>{lastMonTab=t;setTabS(t)};
  const [n,setN]=useState(0);
@@ -123,9 +126,9 @@ export function MonitoringAdminView({csrf,onExpired,onOpenAsset,onOpenHosts}:{cs
   <div className="ttl"><h1>Мониторинг</h1></div>
   <PageTabs tabs={monTabs} value={tab} onChange={setTab} label="Разделы мониторинга"/>
   {lerr?<div className="body"><div className="content"><Err e={lerr}/></div></div>:null}
-  {tab==='overview'?<MonOverview onRule={()=>setTab('incident')} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onExpired={onExpired}/>
+  {tab==='overview'?<MonOverview onGo={onGo} settings={data?.settings??null} csrf={csrf} onSaved={()=>setN(x=>x+1)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onExpired={onExpired}/>
    :tab==='rules'?<MonRules data={data} csrf={csrf} onExpired={onExpired} onChanged={()=>setN(x=>x+1)}/>
-   :tab==='incident'?<MonIncident data={data} csrf={csrf} onExpired={onExpired} onChanged={()=>setN(x=>x+1)}/>
+   :tab==='incident'?<MonIncident csrf={csrf} onExpired={onExpired} onGo={onGo}/>
    :<MonWindows csrf={csrf} onExpired={onExpired}/>}
  </div>;
 }
@@ -160,10 +163,11 @@ function overviewRows(o:MonitoringOverview):SrcRow[]{
 const gb=(b:number)=>b>=1e9?n(Math.round(b/1e9))+' ГБ':b>=1e6?n(Math.round(b/1e6))+' МБ':n(Math.round(b/1e3))+' КБ';
 const retention=(r:string)=>{const m=/^(\d+)([dwy]?)$/.exec(r);return m?m[1]+' '+({'':'мес','d':'дн','w':'нед','y':'г'} as Record<string,string>)[m[2]]:r};
 
-function MonOverview({onRule,onOpenAsset,onOpenHosts,onExpired}:{onRule:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void;onExpired:()=>void}){
+function MonOverview({onGo,settings,csrf,onSaved,onOpenAsset,onOpenHosts,onExpired}:{onGo:MonGo;settings:MonitoringSettings|null;csrf:string;onSaved:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void;onExpired:()=>void}){
  const [k,setK]=useState(0);
  const [o,err]=useLoad(()=>api.monitoringOverview(),[k],onExpired);
- const [side,setSide]=useState(false);
+ const [side,setSide]=useState<''|'agents'|'probe'|'external'>('');
+ const toggle=(k:typeof side)=>setSide(side===k?'':k);
  const [sort,setSort]=useState<{k:string;desc:boolean}>({k:'state',desc:true});
  const onSort=(key:string)=>setSort(s=>({k:key,desc:s.k===key?!s.desc:key!=='title'}));
  const rows=o?overviewRows(o):[];
@@ -173,23 +177,45 @@ function MonOverview({onRule,onOpenAsset,onOpenHosts,onExpired}:{onRule:()=>void
  const st=o?.storage;
  return <>
   <div className="kpis" role="toolbar" aria-label="Сводка мониторинга">
-   <span className="kpi"><b>{o?n(o.monitored):'…'}</b>{o?plural(o.monitored,'объект','объекта','объектов'):'объектов'} под мониторингом</span>
-   {silent!=null?<button className={'kpi'+(silent?' m':'')+(side?' on':'')} aria-pressed={side} disabled={!silent} onClick={()=>setSide(!side)}><b>{n(silent)}</b>молчат</button>:null}
-   <span className={'kpi'+(o?.open_alarms?' w':'')}><b>{o?n(o.open_alarms):'…'}</b>{o?plural(o.open_alarms,'открытая тревога','открытые тревоги','открытых тревог'):'открытых тревог'}</span>
-   {o?o.metrics_configured?<span className="kpi"><b>VictoriaMetrics</b>{[st?.size_bytes!=null?gb(st.size_bytes):'',st?.retention?'хранение '+retention(st.retention):''].filter(Boolean).join(' · ')||'подключено'}</span>:<span className="kpi w"><b>Хранилище</b>не настроено — metrics_url</span>:null}
+   <button className="kpi" onClick={()=>onOpenHosts({filter:{},labels:{}})}><b>{o?n(o.monitored):'…'}</b>{o?plural(o.monitored,'объект','объекта','объектов'):'объектов'} под мониторингом</button>
+   {silent!=null?<button className={'kpi'+(silent?' m':'')+(side==='agents'?' on':'')} aria-pressed={side==='agents'} disabled={!silent} onClick={()=>toggle('agents')}><b>{n(silent)}</b>молчат</button>:null}
+   <button className={'kpi'+(o?.open_alarms?' w':'')} onClick={()=>onGo('alarms')}><b>{o?n(o.open_alarms):'…'}</b>{o?plural(o.open_alarms,'открытая тревога','открытые тревоги','открытых тревог'):'открытых тревог'}</button>
+   {o?o.metrics_configured?<span className="kpi"><b>VictoriaMetrics</b>{[st?.size_bytes!=null?gb(st.size_bytes):'',st?.retention?'хранение '+retention(st.retention):''].filter(Boolean).join(' · ')||'подключено'}</span>:<button className={'kpi w'+(side==='external'?' on':'')} onClick={()=>toggle('external')}><b>Хранилище</b>не настроено — metrics_url</button>:null}
   </div>
   <div className="body"><div className="content">
    <Err e={err}/>
    <section className="card"><h3>Сбор метрик</h3>
     <table className="src-table mon-src"><thead><tr><Th k="title" label="Источник" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="state" label="Состояние" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="objects" label="Объектов" sort={sort.k} desc={sort.desc} onSort={onSort} style={{textAlign:'right'}}/><th>Кого мониторит</th></tr></thead><tbody>
      {!o?<tr className="empty-row"><td colSpan={4}>Загрузка…</td></tr>:null}
-     {shown.map(r=>{const click=r.key==='agents'&&!!silent||r.key==='probe';const sel=r.key==='agents'&&side;
-      return <tr key={r.key} className={(click?'click':'')+(sel?' sel':'')} aria-selected={click?sel:undefined} onClick={click?()=>r.key==='agents'?setSide(!side):onRule():undefined}>
+     {shown.map(r=>{const sel=side===r.key;
+      return <tr key={r.key} className={'click'+(sel?' sel':'')} aria-selected={sel} onClick={()=>r.key==='agents'?silent?toggle('agents'):o&&!o.metrics_configured?toggle('external'):onOpenHosts({filter:{},labels:{}}):r.key==='probe'||r.key==='external'?toggle(r.key):onGo(r.key==='platforms'?'platforms':'targets')}>
        <td>{r.title}</td><td className={stCls[r.state]}><span className={'hdot h-'+stDot[r.state]}/> {r.text}</td><td className="num">{r.objects==null?'—':n(r.objects)}</td><td className="muted ell">{r.scope}</td></tr>})}
     </tbody></table></section>
   </div></div>
-  {side&&o&&silent?<SilentPanel o={o} onClose={()=>setSide(false)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onCheck={()=>setK(x=>x+1)}/>:null}
+  {side==='probe'&&settings?<ProbePanel s={settings} csrf={csrf} onExpired={onExpired} onClose={()=>setSide('')} onDone={()=>{setSide('');setK(x=>x+1);onSaved()}}/>:null}
+  {side==='external'&&o?<div className="side-r slide" role="complementary" aria-label="Хранилище метрик" style={{width:420}}>
+   <div className="dh"><h2>Хранилище метрик</h2><span className={'tag'+(o.metrics_configured?' g':'')}>{o.metrics_configured?'подключено':'не настроено'}</span><button className="x" aria-label="Закрыть" onClick={()=>setSide('')}>×</button></div>
+   {o.metrics_configured?<div className="card"><div className="kv2 bare pad13"><div><span className="muted">Адрес</span><span>{o.metrics_host}</span></div>{st?.size_bytes!=null?<div><span className="muted">Занято</span><span>{gb(st.size_bytes)}</span></div>:null}{st?.retention?<div><span className="muted">Хранение</span><span>{retention(st.retention)}</span></div>:null}</div></div>
+    :<div className="card"><div className="pad13" style={{lineHeight:1.6}}>Без хранилища метрик нет графиков, загрузки ЦП, памяти и дисков и тревог по ним. Доступность ping/TCP работает и без него.<ol style={{margin:'8px 0 0',paddingLeft:18}}><li>На сервере центра установите VictoriaMetrics (служба на 127.0.0.1:8428).</li><li>В настройках центра server.json укажите <code>"metrics_url": "http://127.0.0.1:8428"</code>.</li><li>Перезапустите службу центра.</li></ol></div></div>}
+  </div>:null}
+  {side==='agents'&&o&&silent?<SilentPanel o={o} onClose={()=>setSide('')} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onCheck={()=>setK(x=>x+1)}/>:null}
  </>;
+}
+
+const probeWho:Record<MonitoringSettings['probe_min_criticality'],string>={any:'все хосты с адресом',low:'хосты систем: критичность низкая и выше',medium:'хосты систем: средняя и выше',high:'хосты систем: высокая и выше',critical:'хосты систем: критичная'};
+function ProbePanel({s,csrf,onExpired,onClose,onDone}:{s:MonitoringSettings;csrf:string;onExpired:()=>void;onClose:()=>void;onDone:()=>void}){
+ const [on,setOn]=useState(s.probe_enabled),[who,setWho]=useState(s.probe_min_criticality),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ const save=()=>{setBusy(true);setErr(null);api.saveMonitoringSettings(csrf,{...s,probe_enabled:on,probe_min_criticality:who}).then(onDone).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
+ return <div className="side-r slide" role="complementary" aria-label="Проверка доступности" style={{width:420}}>
+  <div className="dh"><h2>Доступность ping / TCP</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="sub">раз в минуту с коллектора площадки</div>
+  <div className="card"><div className="frm">
+   <div className="chk-line"><Cb on={on} label="Проверять доступность" onChange={setOn}/> Проверять доступность</div>
+   <div><div className="lbl">Кого проверять</div><Drop variant="inp" block aria="Кого проверять" disabled={!on} label={probeWho[who]} value={who} options={Object.entries(probeWho) as [typeof who,string][]} onChange={setWho}/></div>
+  </div></div>
+  <Err e={err}/>
+  <Acts items={[{label:'Сохранить',primary:true,disabled:busy,run:save},{label:'Отмена',run:onClose}]}/>
+ </div>;
 }
 
 function SilentPanel({o,onClose,onOpenAsset,onOpenHosts,onCheck}:{o:MonitoringOverview;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void;onCheck:()=>void}){
@@ -212,20 +238,20 @@ function SilentPanel({o,onClose,onOpenAsset,onOpenHosts,onCheck}:{o:MonitoringOv
  </div>;
 }
 
-const scopeText=(t:Threshold)=>t.scope_kind==='default'?'по умолчанию':(t.scope_kind==='component'?'компонент «':'метка «')+(t.scope_name??'?')+'»';
+const scopeText=(t:Threshold)=>t.scope_kind==='default'?'по умолчанию':objKind[t.scope_kind].toLowerCase()+' «'+(t.scope_name??'?')+'»';
 type ThrPick={t:Threshold|null};
 
 function MonRules({data,csrf,onExpired,onChanged}:{data:ThrData;csrf:string;onExpired:()=>void;onChanged:()=>void}){
  const [pick,setPick]=useState<ThrPick|null>(null),[saved,setSaved]=useState('');
  const tfs=useFilter('monitoring.thresholds');
  const tviews:FView<Threshold>[]=[['all','Все правила',null],['default','По умолчанию',t=>t.scope_kind==='default'],['override','Переопределения',t=>t.scope_kind!=='default'],['changed','Изменённые',t=>!t.built_in]];
- const tdefs:FDef<Threshold>[]=[{key:'scope',label:'Область',get:t=>t.scope_kind,name:v=>({default:'по умолчанию',component:'компонент',label:'метка'} as Record<string,string>)[v]??v},{key:'metric',label:'Метрика',get:t=>t.metric,name:v=>metricName[v as AlarmMetric]??v}];
+ const tdefs:FDef<Threshold>[]=[{key:'scope',label:'Область',get:t=>t.scope_kind,name:v=>v==='default'?'по умолчанию':objKind[v as WindowObject['kind']].toLowerCase()},{key:'metric',label:'Метрика',get:t=>t.metric,name:v=>metricName[v as AlarmMetric]??v}];
  const tr=useRows(data?.items??[],tfs,tviews,tdefs,t=>metricName[t.metric]+' '+scopeText(t));
  const key=(t:Threshold)=>t.metric+'|'+t.scope_kind+'|'+(t.scope_id??'');
  return <>
   <div className="body"><div className="content">
    {saved?<p className="ok-t" role="status">{saved}</p>:null}
-   <FilterBar fs={tfs} views={tr.views} fields={tr.fields} placeholder="Метрика, компонент, метка" aria="Поиск порогов" total={tr.shown.length} extra={<button className="btn" onClick={()=>{setSaved('');setPick({t:null})}}>+ Порог</button>}/>
+   <FilterBar fs={tfs} views={tr.views} fields={tr.fields} placeholder="Метрика, система, компонент, метка, хост" aria="Поиск порогов" total={tr.shown.length} extra={<button className="btn" onClick={()=>{setSaved('');setPick({t:null})}}>+ Порог</button>}/>
    <div className="card" style={{overflow:'hidden'}}><table className="panel-table thr-table"><thead><tr><th>Метрика</th><th>Область</th><th>Предупреждение</th><th>Авария</th></tr></thead><tbody>
     {!data?<tr className="empty-row"><td colSpan={4}>Загрузка…</td></tr>:!tr.shown.length?<tr className="empty-row"><td colSpan={4}>Совпадений нет — измените представление, поиск или фильтры</td></tr>:null}
     {tr.shown.map((t,i)=>{const sel=!!pick?.t&&key(pick.t)===key(t);return <tr key={(t.rule_id??'builtin')+i} className={'click'+(sel?' sel':'')} aria-selected={sel} onClick={()=>{setSaved('');setPick(sel?null:{t})}}>
@@ -240,70 +266,121 @@ const holdOpts:[string,string][]=[['0','сразу'],['1','1 мин'],['3','3 м
 const holdName=(m:number)=>m?m+' мин':'сразу';
 
 function ThrPanel({t,csrf,onExpired,onClose,onDone}:{t:Threshold|null;csrf:string;onExpired:()=>void;onClose:()=>void;onDone:(msg:string)=>void}){
- const [metric,setMetric]=useState<AlarmMetric>(t?.metric??'cpu_pct'),[scope,setScope]=useState<Threshold['scope_kind']>(t?.scope_kind??'component'),[scopeId,setScopeId]=useState(t?.scope_id??'');
+ const [metric,setMetric]=useState<AlarmMetric>(t?.metric??'cpu_pct'),[obj,setObj]=useState<WindowObject|null>(t&&t.scope_kind!=='default'?{kind:t.scope_kind,id:t.scope_id!,name:t.scope_name??'?'}:null),[all,setAll]=useState(t?.scope_kind==='default'),[adding,setAdding]=useState(false);
  const [warn,setWarn]=useState(t?.warn_value==null?'':String(t.warn_value)),[crit,setCrit]=useState(t?.crit_value==null?'':String(t.crit_value)),[hold,setHold]=useState(String(t?.crit_minutes??15)),[warnHold,setWarnHold]=useState(String(t?.warn_minutes??t?.crit_minutes??15));
  const [busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
- const [labels]=useLoad(()=>api.labels(),[],onExpired);
- const [comps]=useLoad(()=>api.rsmComponents('',0),[],onExpired);
- const [hosts]=useLoad(()=>scope==='default'||!scopeId?Promise.resolve(null):api.hosts(scope==='component'?{component:scopeId,limit:100}:{label:scopeId,limit:100}).catch(()=>null),[scope,scopeId],onExpired);
+ const [hosts]=useLoad(()=>obj?.kind==='component'||obj?.kind==='label'?api.hosts({[obj.kind]:obj.id,limit:100}).catch(()=>null):Promise.resolve(null),[obj?.kind,obj?.id],onExpired);
  const state=metric==='service_down'||metric==='unreachable';
- const compName=(c:RSMComponentRow)=>c.system_name+' › '+c.name+(c.environment_name?' ('+c.environment_name+')':'');
- const cur=scope==='component'?(comps?.items??[]).find(c=>c.component_id===scopeId):undefined;
- const lab=scope==='label'?(labels?.items??[]).find((l:Label)=>l.label_id===scopeId):undefined;
- const scopeLabel=scope==='default'?'по умолчанию':cur?cur.name:lab?lab.name:t?.scope_name??'';
- const title=metricName[metric]+' · '+(scopeLabel||'новый порог');
- const sub=[scope==='default'?'все хосты':scope==='component'?'компонент':'метка',hosts?hosts.total+' '+plural(hosts.total,'хост','хоста','хостов'):''].filter(Boolean).join(' · ');
+ const title=metricName[metric]+' · '+(all?'по умолчанию':obj?.name??'новый порог');
+ const sub=all?'все хосты, для которых нет своего порога':[obj?objKind[obj.kind].toLowerCase():'выберите, для кого действует порог',hosts?hosts.total+' '+plural(hosts.total,'хост','хоста','хостов'):''].filter(Boolean).join(' · ');
  const run=(p:Promise<unknown>,msg:string)=>{setBusy(true);setErr(null);p.then(()=>onDone(msg)).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
  // №250: у предупреждения и аварии своё «Держится»
- const save=()=>{const h=Number(hold)||0,wh=Number(warnHold)||0;run(api.saveThreshold(csrf,{metric,scope_kind:scope,scope_id:scope==='default'?null:scopeId||null,warn_value:state?null:num(warn),warn_minutes:state?0:wh,crit_value:state?1:num(crit),crit_minutes:h}),'Порог сохранён.')};
+ const save=()=>{const h=Number(hold)||0,wh=Number(warnHold)||0;run(api.saveThreshold(csrf,{metric,scope_kind:all?'default':obj!.kind,scope_id:all?null:obj!.id,warn_value:state?null:num(warn),warn_minutes:state?0:wh,crit_value:state?1:num(crit),crit_minutes:h}),'Порог сохранён.')};
  const pct=(v:string,set:(x:string)=>void,aria:string)=><span className="inp pfx"><span className="muted">&gt;</span><input aria-label={aria} type="number" min={0} max={100} value={v} onChange={e=>set(e.target.value)}/><span className="muted">%</span></span>;
  return <div className="side-r slide" role="complementary" aria-label={'Порог '+title} style={{width:420}}>
   <div className="dh"><h2>{title}</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
   <div className="sub">{sub}</div>
   <div className="card"><div className="frm">
    {!t?<div><div className="lbl">Метрика</div><Drop variant="inp" block aria="Метрика" label={metricName[metric]} value={metric} options={(Object.keys(metricName) as AlarmMetric[]).map(m=>[m,metricName[m]] as [AlarmMetric,string])} onChange={setMetric}/></div>:null}
-   <div><div className="lbl">Область</div><div className="seg" role="radiogroup" aria-label="Область">{([['default','По умолчанию'],['component','Компонент'],['label','Метка']] as [Threshold['scope_kind'],string][]).map(([k,l])=><button key={k} role="radio" aria-checked={scope===k} className={scope===k?'on':''} disabled={!!t&&scope!==k} onClick={()=>{if(!t){setScope(k);setScopeId('')}}}>{l}</button>)}</div></div>
-   {scope==='component'?<div><div className="lbl">Компонент</div><Drop variant="inp" block aria="Компонент" disabled={!!t} label={cur?compName(cur):t?.scope_name??'выберите компонент'} value={scopeId} options={(comps?.items??[]).map(c=>[c.component_id,compName(c)] as [string,string])} onChange={setScopeId}/></div>:null}
-   {scope==='label'?<div><div className="lbl">Метка</div><Drop variant="inp" block aria="Метка" disabled={!!t} label={lab?lab.name:t?.scope_name??'выберите метку'} value={scopeId} options={(labels?.items??[]).map((l:Label)=>[l.label_id,l.name] as [string,string])} onChange={setScopeId}/></div>:null}
+   <div><div className="lbl">Область</div>
+    {!t?<div className="seg" role="radiogroup" aria-label="Область"><button role="radio" aria-checked={!all} className={all?'':'on'} onClick={()=>setAll(false)}>Объект</button><button role="radio" aria-checked={all} className={all?'on':''} onClick={()=>setAll(true)}>По умолчанию</button></div>:null}
+    {all?t?<span className="chip on">по умолчанию</span>:null:<div className="toolbar" style={{gap:6,flexWrap:'wrap',marginTop:t?0:8}}>
+     {obj?<span className="chip on">{objKind[obj.kind]}: {obj.name}{!t?<button className="chip-x" aria-label={'Убрать '+obj.name} onClick={()=>setObj(null)}>×</button>:null}</span>
+      :<div className="drop" style={{display:'block'}}><button type="button" className="chip d" aria-expanded={adding} onClick={()=>setAdding(!adding)}>+ Объект</button>{adding?<ObjectPicker first="system" onExpired={onExpired} onClose={()=>setAdding(false)} onPick={o=>{setObj(o);setAdding(false)}}/>:null}</div>}</div>}
+    <p className="muted" style={{margin:'6px 0 0',fontSize:12.5}}>Действует самый точный: хост → компонент → метка → среда → система → стойка → площадка → по умолчанию.</p></div>
    {!state?<div className="two"><div><div className="lbl">Предупреждение</div>{pct(warn,setWarn,'Предупреждение, %')}</div><div><div className="lbl">Авария</div>{pct(crit,setCrit,'Авария, %')}</div></div>
     :<div><div className="lbl">Авария</div><div className="inp">{metric==='service_down'?'служба остановлена':'нет ответа'}</div></div>}
    {!state?<div className="two"><div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится, предупреждение" label={holdName(Number(warnHold))} value={warnHold} options={holdOpts} onChange={setWarnHold}/></div><div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится, авария" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div></div>
     :<div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div>}
   </div></div>
   <Err e={err}/>
-  <Acts items={[{label:'Сохранить',primary:true,disabled:busy||scope!=='default'&&!scopeId,run:save},{label:'Отмена',run:onClose},
+  <Acts items={[{label:'Сохранить',primary:true,disabled:busy||!all&&!obj,run:save},{label:'Отмена',run:onClose},
    !!t?.rule_id&&{label:t.scope_kind==='default'?'Вернуть встроенный':'Убрать переопределение',disabled:busy,run:()=>run(api.retireThreshold(t.rule_id!,csrf),t.scope_kind==='default'?'Порог возвращён к встроенному.':'Переопределение убрано.')}]}/>
  </div>;
 }
 
-function MonIncident({data,csrf,onExpired,onChanged}:{data:ThrData;csrf:string;onExpired:()=>void;onChanged:()=>void}){
+// ——— «Тревога → инцидент» (№268): список правил, сверху вниз, первое подошедшее берёт тревогу
+const sevWord:Record<IncidentRule['severity'],string>={crit:'только авария',warn:'предупреждение и авария'};
+const minCrit:Record<IncidentRule['min_criticality'],string>={any:'любая, и хосты вне систем',low:'низкая и выше',medium:'средняя и выше',high:'высокая и выше',critical:'критичная'};
+const closeWord:Record<IncidentRule['on_close'],string>={none:'ничего не делать',comment:'написать комментарий',resolve:'решить, когда закрылась последняя'};
+const level=['','1 — высокое','2 — среднее','3 — низкое'];
+const mins=(m:number)=>!m?'сразу':m<60?m+' мин':m%1440===0?m/1440+' дн':m%60===0?m/60+' ч':m+' мин';
+const opts=(list:number[],cur:number,name:(m:number)=>string=mins):[string,string][]=>[...new Set([...list,cur])].sort((a,b)=>a-b).map(m=>[String(m),name(m)]);
+function ruleWhen(r:IncidentRule){
+ return [r.severity==='crit'?'авария':'предупреждение или авария',r.metrics.length?r.metrics.map(m=>metricName[m]).join(', '):'любая метрика',r.objects.length?r.objects.map(o=>o.name).join(', '):'',r.min_criticality!=='any'?'критичность системы: '+minCrit[r.min_criticality]:'',r.hold_minutes?'держится '+mins(r.hold_minutes):''].filter(Boolean).join(' · ');
+}
+function ruleThen(r:IncidentRule){
+ return ['инцидент, влияние '+r.impact+' / срочность '+r.urgency,r.assignee==='system'?'ответственному за систему':r.assignee==='subject'?r.subject_name??'исполнитель':'',r.merge_minutes?'один на систему за '+mins(r.merge_minutes):'на каждую тревогу'].filter(Boolean).join(' · ');
+}
+const newRule:IncidentRule={rule_id:'',name:'',enabled:true,severity:'crit',metrics:[],min_criticality:'any',objects:[],hold_minutes:5,impact:2,urgency:2,merge_minutes:60,during_maintenance:false,on_close:'comment',assignee:'none',subject_id:null,subject_name:null,incidents_30d:0,revision:null};
+
+function MonIncident({csrf,onExpired,onGo}:{csrf:string;onExpired:()=>void;onGo:MonGo}){
+ const [n,setN]=useState(0),[pick,setPick]=useState<IncidentRule|null>(null),[saved,setSaved]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null);
+ const [list,lerr]=useLoad(()=>api.incidentRules(),[n],onExpired);
  const [hooks]=useLoad(()=>api.webhooks().catch(()=>null),[],onExpired);
- const [settings,setSettings]=useState<MonitoringSettings|null>(null),[edit,setEdit]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>(null),[saved,setSaved]=useState('');
- const s=settings??data?.settings??null;
  const alarmHooks=(hooks?.items??[]).filter(h=>h.active&&h.event_types.some(t=>String(t).startsWith('alarm')));
- const save=()=>{if(!s)return;setBusy(true);setError(null);setSaved('');api.saveMonitoringSettings(csrf,s).then(()=>{setSaved('Правило сохранено.');setSettings(null);setEdit(false);onChanged()}).catch(e=>{setError(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
- return <div className="body"><div className="content">
-  <Err e={error}/>{saved?<p className="ok-t" role="status">{saved}</p>:null}
-  {s?<section className="card"><h3>Правило «Критичные системы»<span className="sp"/>{!edit?<button className="a" onClick={()=>setEdit(true)}>Изменить правило</button>:null}</h3>
-   {!edit?<div className="kv2 bare pad13">
-    <div><span className="muted">Условие</span><span>{s.incident_enabled?<>авария на хосте системы с критичностью <b>{({medium:'средняя',high:'высокая',critical:'критичная'} as Record<string,string>)[s.incident_min_criticality]}</b> и выше</>:<span className="muted">выключено — инциденты по тревогам не создаются</span>}</span></div>
-    <div><span className="muted">Держится</span><span>&gt; {s.incident_hold_minutes} мин (не мигает)</span></div>
-    <div><span className="muted">Создать</span><span>инцидент, влияние {s.incident_impact} / срочность {s.incident_urgency}, группа — ответственный системы</span></div>
-    <div><span className="muted">Один инцидент</span><span>на систему за 1 ч (новые тревоги — в него)</span></div>
-    <div><span className="muted">Не создавать</span><span>во время окна обслуживания</span></div>
-    <div><span className="muted">Закрыть тревогу</span><span>— инцидент получает комментарий, не закрывается сам</span></div>
-    <div><span className="muted">Доступность</span><span>{s.probe_enabled?'ping/TCP раз в минуту — '+critWord[s.probe_min_criticality]:'не проверяется'}</span></div>
-   </div>:<form className="pad13 rule-form" onSubmit={e=>{e.preventDefault();save()}}>
-    <label className="chk-line"><input type="checkbox" checked={s.incident_enabled} onChange={e=>setSettings({...s,incident_enabled:e.target.checked})}/> Создавать инцидент по аварии</label>
-    <label>Критичность системы не ниже<select className="inp" value={s.incident_min_criticality} onChange={e=>setSettings({...s,incident_min_criticality:e.target.value as MonitoringSettings['incident_min_criticality']})}><option value="medium">средняя</option><option value="high">высокая</option><option value="critical">критичная</option></select></label>
-    <label>Авария держится, мин<input className="inp" type="number" min={0} max={1440} value={s.incident_hold_minutes} onChange={e=>setSettings({...s,incident_hold_minutes:Number(e.target.value)})}/></label>
-    <label>Влияние / срочность<span style={{display:'flex',gap:8}}><select className="inp" aria-label="Влияние" value={s.incident_impact} onChange={e=>setSettings({...s,incident_impact:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select><select className="inp" aria-label="Срочность" value={s.incident_urgency} onChange={e=>setSettings({...s,incident_urgency:Number(e.target.value)})}>{[1,2,3].map(x=><option key={x}>{x}</option>)}</select></span></label>
-    <label className="chk-line"><input type="checkbox" checked={s.probe_enabled} onChange={e=>setSettings({...s,probe_enabled:e.target.checked})}/> Доступность ping/TCP раз в минуту с коллектора площадки</label>
-    <label>Кого проверять<select className="inp" aria-label="Кого проверять" value={s.probe_min_criticality} onChange={e=>setSettings({...s,probe_min_criticality:e.target.value as MonitoringSettings['probe_min_criticality']})}><option value="any">все хосты с адресом</option><option value="low">системы: критичность низкая и выше</option><option value="medium">системы: средняя и выше</option><option value="high">системы: высокая и выше</option><option value="critical">системы: критичная</option></select></label>
-    <span style={{display:'flex',gap:8}}><button className="btn p" disabled={busy}>Сохранить правило</button><button type="button" className="btn" onClick={()=>{setSettings(null);setEdit(false)}}>Отмена</button></span>
-   </form>}</section>:<p className="muted">Загрузка…</p>}
-  <section className="card"><h3>Интеграции</h3><div className="pad13" style={{fontSize:13.5,lineHeight:1.7}}>{alarmHooks.length?alarmHooks.map(h=><div key={h.subscription_id}>{new URL(h.url).host} — {h.event_types.filter(t=>String(t).startsWith('alarm')).length} {plural(h.event_types.filter(t=>String(t).startsWith('alarm')).length,'событие','события','событий')} тревог</div>):<span className="muted">Подписок на события тревог нет — «Администрирование → Интеграции».</span>}</div></section>
- </div></div>;
+ const run=(p:Promise<unknown>,msg:string)=>{setBusy(true);setError(null);setSaved('');p.then(()=>{setSaved(msg);setN(x=>x+1)}).catch(e=>{setError(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
+ const items=list?.items??[];
+ const move=(i:number,d:number)=>{const ids=items.map(r=>r.rule_id);[ids[i],ids[i+d]]=[ids[i+d],ids[i]];run(api.orderIncidentRules(csrf,ids),'Порядок сохранён.')};
+ return <>
+  <div className="body"><div className="content">
+   <Err e={error??lerr}/>{saved?<p className="ok-t" role="status">{saved}</p>:null}
+   <div className="toolbar"><span className="muted" style={{flex:1}}>Правила проверяются сверху вниз; тревогу берёт первое подошедшее.</span><button className="btn" onClick={()=>{setSaved('');setPick({...newRule})}}>+ Правило</button></div>
+   <div className="card" style={{overflow:'hidden'}}><table className="panel-table rule-table" aria-label="Правила инцидентов"><thead><tr><th style={{width:70}}>Вкл.</th><th>Правило</th><th>Когда</th><th>Что сделать</th><th style={{textAlign:'right'}}>За 30 дн</th><th style={{width:90}}>Порядок</th></tr></thead><tbody>
+    {!list?<tr className="empty-row"><td colSpan={6}>Загрузка…</td></tr>:!items.length?<tr className="empty-row"><td colSpan={6}>Правил нет — инциденты по тревогам не создаются. «+ Правило» добавит первое.</td></tr>:null}
+    {items.map((r,i)=>{const sel=pick?.rule_id===r.rule_id;return <tr key={r.rule_id} className={'click'+(sel?' sel':'')+(r.enabled?'':' muted')} aria-selected={sel} onClick={()=>{setSaved('');setPick(sel?null:r)}}>
+     <td><Cb on={r.enabled} label={(r.enabled?'Выключить':'Включить')+' правило «'+r.name+'»'} onChange={v=>{if(!busy){setPick(null);run(api.saveIncidentRule(csrf,{...r,enabled:v}),v?'Правило включено.':'Правило выключено.')}}}/></td>
+     <td><b>{r.name}</b></td><td className="wrap">{ruleWhen(r)}</td><td className="wrap">{ruleThen(r)}</td><td className="num">{r.incidents_30d}</td>
+     <td onClick={e=>e.stopPropagation()}><button className="btn s" aria-label={'Поднять «'+r.name+'»'} disabled={busy||!i} onClick={()=>move(i,-1)}>↑</button> <button className="btn s" aria-label={'Опустить «'+r.name+'»'} disabled={busy||i===items.length-1} onClick={()=>move(i,1)}>↓</button></td></tr>})}
+   </tbody></table></div>
+   <section className="card"><h3>Уведомления о тревогах<span className="sp"/><button className="a" onClick={()=>onGo('hooks')}>Настроить в «Интеграциях»</button></h3><div className="pad13" style={{fontSize:13.5,lineHeight:1.7}}>{alarmHooks.length?alarmHooks.map(h=>{const c=h.event_types.filter(t=>String(t).startsWith('alarm')).length;return <div key={h.subscription_id}><button className="a" onClick={()=>onGo('hooks')}>{new URL(h.url).host}</button> — {c} {plural(c,'событие','события','событий')} тревог</div>}):<span className="muted">Никто не получает события тревог: добавьте подписку, чтобы отправлять их в свою систему.</span>}</div></section>
+  </div></div>
+  {pick?<RulePanel key={pick.rule_id||'new'} rule={pick} csrf={csrf} onExpired={onExpired} onClose={()=>setPick(null)} onDone={msg=>{setPick(null);setSaved(msg);setN(x=>x+1)}}/>:null}
+ </>;
+}
+
+function RulePanel({rule,csrf,onExpired,onClose,onDone}:{rule:IncidentRule;csrf:string;onExpired:()=>void;onClose:()=>void;onDone:(msg:string)=>void}){
+ const [r,setR]=useState(rule),[adding,setAdding]=useState(false),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ const [subs]=useLoad(()=>api.subjects(),[],onExpired);
+ const set=(p:Partial<IncidentRule>)=>setR(o=>({...o,...p}));
+ const run=(p:Promise<unknown>,msg:string)=>{setBusy(true);setErr(null);p.then(()=>onDone(msg)).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
+ const title=rule.rule_id?rule.name:'Новое правило';
+ const F=({label,children}:{label:string;children:React.ReactNode})=><div><div className="lbl">{label}</div>{children}</div>;
+ const drop=<K extends 'severity'|'min_criticality'|'on_close'>(k:K,label:string,names:Record<IncidentRule[K],string>)=>F({label,children:<Drop variant="inp" block aria={label} label={names[r[k]]} value={r[k]} options={Object.entries(names) as [IncidentRule[K],string][]} onChange={v=>set({[k]:v} as Partial<IncidentRule>)}/>});
+ const numDrop=(k:'hold_minutes'|'merge_minutes'|'impact'|'urgency',label:string,list:number[],name:(m:number)=>string)=>F({label,children:<Drop variant="inp" block aria={label} label={name(r[k])} value={String(r[k])} options={opts(list,r[k],name)} onChange={v=>set({[k]:Number(v)})}/>});
+ const who=r.assignee==='subject'?r.subject_id??'':r.assignee;
+ return <div className="side-r slide" role="complementary" aria-label={title} style={{width:460}}>
+  <div className="dh"><h2>{title}</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="card"><div className="frm">
+   <div><div className="lbl">Название</div><input className="inp" aria-label="Название правила" maxLength={128} value={r.name} placeholder="Например: диски серверов БД" onChange={e=>set({name:e.target.value})} style={{width:'100%'}}/></div>
+  </div></div>
+  <div className="card"><h3>Когда</h3><div className="frm">
+   {drop('severity','Тревога',sevWord)}
+   <div><div className="lbl">Метрики{r.metrics.length?'':' · любые'}</div><div className="toolbar" style={{gap:6,flexWrap:'wrap'}}>{(Object.keys(metricName) as AlarmMetric[]).map(m=>{const on=r.metrics.includes(m);return <button key={m} type="button" className={'chip'+(on?' on':'')} aria-pressed={on} onClick={()=>set({metrics:on?r.metrics.filter(x=>x!==m):[...r.metrics,m]})}>{metricName[m]}</button>})}</div></div>
+   {drop('min_criticality','Критичность системы',minCrit)}
+   <div><div className="lbl">Где{r.objects.length?'':' · на всех хостах'}</div><ObjectChips objects={r.objects} onChange={objects=>set({objects})} adding={adding} setAdding={setAdding} onExpired={onExpired}/></div>
+   {numDrop('hold_minutes','Держится не меньше',[0,1,3,5,10,15,30,60,240],mins)}
+   <div className="chk-line"><Cb on={r.during_maintenance} label="Создавать и во время обслуживания" onChange={v=>set({during_maintenance:v})}/> Создавать и во время обслуживания</div>
+  </div></div>
+  <div className="card"><h3>Что сделать</h3><div className="frm">
+   <div className="two">{numDrop('impact','Влияние',[1,2,3],m=>level[m])}{numDrop('urgency','Срочность',[1,2,3],m=>['','1 — высокая','2 — средняя','3 — низкая'][m])}</div>
+   <div><div className="lbl">Кому</div><Drop variant="inp" block aria="Кому" label={r.assignee==='none'?'не назначать':r.assignee==='system'?'ответственному за систему':(subs?.items.find(x=>x.subject_id===r.subject_id)?.name??r.subject_name??'исполнитель')} value={who} options={[['none','не назначать'],['system','ответственному за систему'],...(subs?.items??[]).map(x=>[x.subject_id,(x.kind==='team'?'команда ':'')+x.name] as [string,string])]} onChange={v=>set(v==='none'||v==='system'?{assignee:v,subject_id:null}:{assignee:'subject',subject_id:v})}/></div>
+   {numDrop('merge_minutes','Один инцидент на систему',[0,30,60,240,1440,10080],m=>m?'за '+mins(m):'нет, на каждую тревогу свой')}
+   {drop('on_close','Когда тревога закрылась',closeWord)}
+  </div></div>
+  <Err e={err}/>
+  <Acts items={[{label:'Сохранить',primary:true,disabled:busy||!r.name.trim(),run:()=>run(api.saveIncidentRule(csrf,r),'Правило сохранено.')},{label:'Отмена',run:onClose},
+   !!rule.rule_id&&{label:'Удалить',disabled:busy,run:()=>{if(window.confirm('Удалить правило «'+rule.name+'»? Созданные инциденты останутся.'))run(api.retireIncidentRule(rule.rule_id,csrf),'Правило удалено.')}}]}/>
+ </div>;
+}
+
+// ObjectChips — выбранные объекты и «+ Объект» (окна, правила)
+function ObjectChips({objects,onChange,adding,setAdding,onExpired}:{objects:WindowObject[];onChange:(v:WindowObject[])=>void;adding:boolean;setAdding:(v:boolean)=>void;onExpired:()=>void}){
+ return <div className="toolbar" style={{gap:6,flexWrap:'wrap'}}>
+  {objects.map(o=><span key={o.kind+o.id} className="chip on">{objKind[o.kind]}: {o.name}<button className="chip-x" aria-label={'Убрать '+o.name} onClick={()=>onChange(objects.filter(x=>!(x.kind===o.kind&&x.id===o.id)))}>×</button></span>)}
+  {objects.length<50?<div className="drop" style={{display:'block'}}><button type="button" className="chip d" aria-expanded={adding} onClick={()=>setAdding(!adding)}>+ Объект</button>
+   {adding?<ObjectPicker onExpired={onExpired} onClose={()=>setAdding(false)} onPick={o=>{if(!objects.some(x=>x.kind===o.kind&&x.id===o.id))onChange([...objects,o]);setAdding(false)}}/>:null}</div>:null}
+ </div>;
 }
 
 // ——— «Тишина и обслуживание» (макет 60)
@@ -367,11 +444,7 @@ function WindowPanel({w,csrf,onExpired,onClose,onDone}:{w:MonitoringWindow|null;
   <div className="sub">{kind==='maintenance'?'тревоги не открываются, инциденты не создаются':'тревоги открываются заглушёнными, без уведомлений'}</div>
   <div className="card"><div className="frm">
    <div><div className="lbl">Вид</div><div className="seg" role="radiogroup" aria-label="Вид окна">{([['maintenance','Обслуживание'],['silence','Тишина']] as [MonitoringWindow['kind'],string][]).map(([k,l])=><button key={k} role="radio" aria-checked={kind===k} className={kind===k?'on':''} onClick={()=>setKind(k)}>{l}</button>)}</div></div>
-   <div><div className="lbl">Объекты</div><div className="toolbar" style={{gap:6,flexWrap:'wrap'}}>
-    {objects.map(o=><span key={o.kind+o.id} className="chip on">{objKind[o.kind]}: {o.name}<button className="chip-x" aria-label={'Убрать '+o.name} onClick={()=>setObjects(objects.filter(x=>!(x.kind===o.kind&&x.id===o.id)))}>×</button></span>)}
-    {objects.length<50?<div className="drop" style={{display:'block'}}><button type="button" className="chip d" aria-expanded={adding} onClick={()=>setAdding(!adding)}>+ Объект</button>
-     {adding?<ObjectPicker onExpired={onExpired} onClose={()=>setAdding(false)} onPick={o=>{if(!objects.some(x=>x.kind===o.kind&&x.id===o.id))setObjects([...objects,o]);setAdding(false)}}/>:null}</div>:null}
-   </div></div>
+   <div><div className="lbl">Объекты</div><ObjectChips objects={objects} onChange={setObjects} adding={adding} setAdding={setAdding} onExpired={onExpired}/></div>
    <div className="two"><div><div className="lbl">Начало</div><input className="inp" type="datetime-local" aria-label="Начало" value={start} onChange={e=>setStart(e.target.value)} style={{width:'100%'}}/></div>
     <div><div className="lbl">Конец</div><input className="inp" type="datetime-local" aria-label="Конец" value={end} onChange={e=>setEnd(e.target.value)} style={{width:'100%'}}/></div></div>
    <div><div className="lbl">Повтор</div><Drop variant="inp" block aria="Повтор" label={repeatName[repeat]} value={repeat} options={[['once','разово'],['daily','ежедневно'],['weekly','еженедельно']]} onChange={setRepeat}/></div>
@@ -383,8 +456,8 @@ function WindowPanel({w,csrf,onExpired,onClose,onDone}:{w:MonitoringWindow|null;
 }
 
 // ObjectPicker — выбор объекта окна: площадка, стойка, система, компонент, метка, хост.
-function ObjectPicker({onPick,onClose,onExpired}:{onPick:(o:WindowObject)=>void;onClose:()=>void;onExpired:()=>void}){
- const [kind,setKind]=useState<WindowObject['kind']>('site'),[q,setQ]=useState('');
+function ObjectPicker({onPick,onClose,onExpired,first='site'}:{first?:WindowObject['kind'];onPick:(o:WindowObject)=>void;onClose:()=>void;onExpired:()=>void}){
+ const [kind,setKind]=useState<WindowObject['kind']>(first),[q,setQ]=useState('');
  const ql=q.trim().toLowerCase(),has=(s:string)=>!ql||s.toLowerCase().includes(ql);
  const [opts,err]=useLoad<WindowObject[]>(async()=>{
   if(kind==='site')return (await c58.sites()).items.filter(x=>has(x.name)).map(x=>({kind,id:x.site_id,name:x.name}));

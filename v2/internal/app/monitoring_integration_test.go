@@ -97,12 +97,15 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 		if _, e := st.SaveThreshold(ctx, tx, tenant, "admin", monitoring.Threshold{Metric: "cpu_pct", ScopeKind: "component", ScopeID: &comp, Crit: &crit}); e != nil {
 			return e
 		}
-		s := monitoring.DefaultSettings
-		s.HoldMinutes = 0
-		_, e := st.SaveSettings(ctx, tx, tenant, "admin", s)
+		rules, e := st.IncidentRules(ctx, tx, tenant)
+		if e != nil || len(rules) != 1 || rules[0].Revision != nil {
+			t.Fatalf("built-in incident rule %+v %v", rules, e)
+		}
+		rules[0].HoldMinutes = 0
+		_, e = st.SaveIncidentRule(ctx, tx, tenant, "admin", rules[0])
 		return e
 	})
-	end := time.Now().UTC().Truncate(5 * time.Minute).Add(-30 * time.Minute)
+	end := time.Now().UTC().Truncate(5 * time.Minute).Add(-60 * time.Minute)
 	send := func(i int, cpu float64, nginx bool) {
 		t.Helper()
 		mem := 4096.0
@@ -244,7 +247,7 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	items, _ := st.Thresholds(ctx, tx, tenant)
 	settings, _ := st.Settings(ctx, tx, tenant)
 	tx.Rollback(ctx)
-	if len(items) != 6 || items[1].ScopeName == nil || *items[1].ScopeName != "Сервер приложений" {
+	if len(items) != 6 || items[1].ScopeName == nil || *items[1].ScopeName != "ERP › Сервер приложений" {
 		t.Fatalf("thresholds %+v", items)
 	}
 	check("ThresholdList", app.ThresholdList{Items: items, Settings: settings})
@@ -304,11 +307,78 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	_ = json.Unmarshal(admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":70,"warn_minutes":15,"crit_value":85,"crit_minutes":15}`, 200, "Threshold"), &saved)
 	admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":90,"crit_value":85}`, 422, "")
 	admin("POST", "/api/v1/monitoring/thresholds/"+*saved.RuleID+"/retire", `{}`, 200, "")
-	admin("PUT", "/api/v1/monitoring/settings", `{"incident_enabled":false,"incident_min_criticality":"critical","incident_hold_minutes":10,"incident_impact":1,"incident_urgency":2,"probe_enabled":true,"probe_min_criticality":"any","revision":null}`, 200, "MonitoringSettings")
+	admin("PUT", "/api/v1/monitoring/settings", `{"probe_enabled":true,"probe_min_criticality":"any","revision":null}`, 200, "MonitoringSettings")
+
+	// №268: порог на хост сильнее порога компонента; правила инцидентов — свои, по порядку, с областью и решением при закрытии
+	admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"host","scope_id":"`+asset+`","warn_value":10,"warn_minutes":0,"crit_value":60,"crit_minutes":0}`, 200, "Threshold")
+	admin("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"system","scope_id":"`+asset+`","crit_value":60}`, 404, "")
+	inTx(func(tx pgx.Tx) error {
+		eff, e := st.Effective(ctx, tx, tenant, asset)
+		if e == nil && *eff["cpu_pct"].Crit != 60 {
+			t.Fatalf("host threshold must win: %+v", eff["cpu_pct"])
+		}
+		return e
+	})
+	var rl app.IncidentRuleList
+	rules := func() []monitoring.IncidentRule {
+		rl = app.IncidentRuleList{}
+		_ = json.Unmarshal(view("GET", "/api/v1/monitoring/incident-rules", "", 200, "IncidentRuleList"), &rl)
+		return rl.Items
+	}
+	first := rules()[0]
+	if first.Incidents30d != 1 {
+		t.Fatalf("incidents of the rule: %+v", first)
+	}
+	put := func(r monitoring.IncidentRule, want int) {
+		t.Helper()
+		raw, _ := json.Marshal(r)
+		admin("PUT", "/api/v1/monitoring/incident-rules", string(raw), want, "")
+	}
+	other := monitoring.IncidentRule{Name: "Любые предупреждения ERP", Enabled: true, Severity: "warn", Metrics: []string{"cpu_pct"}, MinCriticality: "any", Impact: 3, Urgency: 3, OnClose: "resolve", Assignee: "none",
+		Objects: []monitoring.WindowObject{{Kind: "system", ID: system}}}
+	op("PUT", "/api/v1/monitoring/incident-rules", `{}`, 403, "")
+	put(other, 200)
+	bad := other
+	bad.Metrics = []string{"bogus"}
+	put(bad, 422)
+	first.Enabled = false
+	put(first, 200)
+	put(first, 412) // ревизия устарела
+	list := rules()
+	admin("PUT", "/api/v1/monitoring/incident-rules/order", `{"rule_ids":["`+list[1].ID+`","`+list[0].ID+`"]}`, 200, "")
+	admin("PUT", "/api/v1/monitoring/incident-rules/order", `{"rule_ids":["`+list[1].ID+`"]}`, 409, "")
+	if rl := rules(); len(rl) != 2 || rl[0].Name != other.Name || rl[0].Objects[0].Name != "ERP" || rl[1].Enabled {
+		t.Fatalf("rules order: %+v", rl)
+	}
+	exec("UPDATE itsm.change_windows SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE ticket_id=$1", ch)
+	send(4, 0, true)
+	send(5, 30, true) // предупреждение, не авария
+	if c, l, e := f.registry.MonitoringIncidents(ctx, tenant); e != nil || c != 1 || l != 0 {
+		t.Fatalf("own rule: created=%d linked=%d %v %+v", c, l, e, page("open").Items)
+	}
+	send(6, 0, true)
+	var state string
+	_ = f.pool.QueryRow(ctx, "SELECT state FROM itsm.tickets WHERE title LIKE 'Тревога: ЦП > 10 %'").Scan(&state)
+	if state != "resolved" {
+		t.Fatal("incident must be resolved with its last alarm", state)
+	}
+	admin("POST", "/api/v1/monitoring/incident-rules/"+list[1].ID+"/retire", `{}`, 200, "")
+	if rl := rules(); len(rl) != 1 {
+		t.Fatalf("retired: %+v", rl)
+	}
+	for _, x := range func() []monitoring.Threshold {
+		var tl app.ThresholdList
+		_ = json.Unmarshal(view("GET", "/api/v1/monitoring/thresholds", "", 200, "ThresholdList"), &tl)
+		return tl.Items
+	}() {
+		if x.ScopeKind == "host" {
+			admin("POST", "/api/v1/monitoring/thresholds/"+*x.RuleID+"/retire", `{}`, 200, "")
+		}
+	}
 
 	// макет 60: окно обслуживания на систему — авария подавлена (без уведомления и цвета); снятие окна её отпускает
 	exec("UPDATE itsm.change_windows SET starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' WHERE ticket_id=$1", ch)
-	send(4, 50, true)
+	send(7, 50, true)
 	if page("open").Total != 0 {
 		t.Fatal("alarm must close before the window test")
 	}
@@ -329,7 +399,7 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 		t.Fatalf("windows: %+v", wl)
 	}
 	before = events("alarm.opened.v1")
-	send(5, 99, true)
+	send(8, 99, true)
 	p = page("open")
 	if p.Total != 1 || p.Items[0].Window == nil || p.Items[0].Window.Kind != "maintenance" || p.Counters.Suppressed != 1 || events("alarm.opened.v1") != before {
 		t.Fatalf("maintenance window: %+v", p)
@@ -370,7 +440,7 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 		t.Fatalf("daily window list: %+v", wl)
 	}
 	// №248: тишина, начавшаяся после открытия тревоги, глушит и её — при следующем значении
-	send(6, 99, true)
+	send(9, 99, true)
 	if p = page("open"); p.Total != 1 || p.Items[0].Window == nil || p.Items[0].Window.Kind != "silence" || p.Items[0].SilencedUntil == nil {
 		t.Fatalf("silence of an already open alarm: %+v", p.Items)
 	}
@@ -403,9 +473,9 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 		hp.Items[0].Monitor.Window == nil || hp.Items[0].Monitor.Window.Kind != "silence" {
 		t.Fatalf("hosts with alarms: %+v", hp)
 	}
-	other := map[string]string{"crit": "warn", "warn": "crit"}[sev]
-	if hp = hosts("alarm=" + other); hp.Total != 0 {
-		t.Fatalf("alarm=%s: %+v", other, hp)
+	otherSev := map[string]string{"crit": "warn", "warn": "crit"}[sev]
+	if hp = hosts("alarm=" + otherSev); hp.Total != 0 {
+		t.Fatalf("alarm=%s: %+v", otherSev, hp)
 	}
 	if hp = hosts("sort=state&dir=desc&limit=100"); len(hp.Items) == 0 || hp.Items[0].AssetUID != asset {
 		t.Fatalf("sort by state: %+v", hp.Items)

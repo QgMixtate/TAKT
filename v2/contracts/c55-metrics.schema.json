@@ -887,8 +887,13 @@
     "scope_kind": {
      "enum": [
       "default",
+      "site",
+      "rack",
+      "system",
+      "environment",
       "component",
-      "label"
+      "label",
+      "host"
      ]
     },
     "scope_id": {
@@ -980,31 +985,6 @@
   "MonitoringSettings": {
    "type": "object",
    "properties": {
-    "incident_enabled": {
-     "type": "boolean"
-    },
-    "incident_min_criticality": {
-     "enum": [
-      "medium",
-      "high",
-      "critical"
-     ]
-    },
-    "incident_hold_minutes": {
-     "type": "integer",
-     "minimum": 0,
-     "maximum": 1440
-    },
-    "incident_impact": {
-     "type": "integer",
-     "minimum": 1,
-     "maximum": 3
-    },
-    "incident_urgency": {
-     "type": "integer",
-     "minimum": 1,
-     "maximum": 3
-    },
     "probe_enabled": {
      "type": "boolean"
     },
@@ -1031,15 +1011,11 @@
    },
    "additionalProperties": false,
    "required": [
-    "incident_enabled",
-    "incident_min_criticality",
-    "incident_hold_minutes",
-    "incident_impact",
-    "incident_urgency",
     "probe_enabled",
     "probe_min_criticality",
     "revision"
-   ]
+   ],
+   "description": "Проверка доступности ping/TCP с коллектора"
   },
   "ThresholdList": {
    "type": "object",
@@ -1608,6 +1584,169 @@
     "agents",
     "probe",
     "targets"
+   ],
+   "additionalProperties": false
+  },
+  "IncidentRule": {
+   "type": "object",
+   "description": "Правило «тревога → инцидент» (№268); проверяются сверху вниз, тревогу берёт первое сработавшее",
+   "properties": {
+    "rule_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "severity": {
+     "enum": [
+      "warn",
+      "crit"
+     ]
+    },
+    "metrics": {
+     "type": "array",
+     "maxItems": 5,
+     "items": {
+      "enum": [
+       "cpu_pct",
+       "memory_pct",
+       "disk_used_pct",
+       "service_down",
+       "unreachable"
+      ]
+     }
+    },
+    "min_criticality": {
+     "enum": [
+      "any",
+      "low",
+      "medium",
+      "high",
+      "critical"
+     ]
+    },
+    "objects": {
+     "type": "array",
+     "maxItems": 50,
+     "items": {
+      "$ref": "#/$defs/WindowObject"
+     }
+    },
+    "hold_minutes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1440
+    },
+    "impact": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 3
+    },
+    "urgency": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 3
+    },
+    "merge_minutes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 10080
+    },
+    "during_maintenance": {
+     "type": "boolean"
+    },
+    "on_close": {
+     "enum": [
+      "none",
+      "comment",
+      "resolve"
+     ]
+    },
+    "assignee": {
+     "enum": [
+      "none",
+      "system",
+      "subject"
+     ]
+    },
+    "subject_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "subject_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "incidents_30d": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "revision": {
+     "oneOf": [
+      {
+       "type": "string",
+       "pattern": "^[1-9][0-9]{0,19}$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "rule_id",
+    "name",
+    "enabled",
+    "severity",
+    "metrics",
+    "min_criticality",
+    "objects",
+    "hold_minutes",
+    "impact",
+    "urgency",
+    "merge_minutes",
+    "during_maintenance",
+    "on_close",
+    "assignee",
+    "subject_id",
+    "subject_name",
+    "incidents_30d",
+    "revision"
+   ],
+   "additionalProperties": false
+  },
+  "IncidentRuleList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "maxItems": 100,
+     "items": {
+      "$ref": "#/$defs/IncidentRule"
+     }
+    }
+   },
+   "required": [
+    "items"
    ],
    "additionalProperties": false
   }

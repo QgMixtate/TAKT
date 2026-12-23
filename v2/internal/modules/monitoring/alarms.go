@@ -247,50 +247,26 @@ func (Store) OpenForAssets(ctx context.Context, tx pgx.Tx, tenant string, uids [
 	return out, rows.Err()
 }
 
-// Candidate — открытая авария без инцидента, держится дольше заданного, не заглушена и не подавлена окном изменения.
-type Candidate struct {
-	AlarmID, AssetUID, Rule, Label string
-	OpenedAt                       time.Time
-}
-
-func (Store) IncidentCandidates(ctx context.Context, tx pgx.Tx, tenant string, holdMinutes int) ([]Candidate, error) {
-	rows, e := tx.Query(ctx, `SELECT alarm_id::text,asset_uid::text,rule,label,opened_at FROM monitoring.alarms WHERE tenant_id=$1 AND state='open' AND severity='crit' AND incident_id IS NULL
-AND suppressed_by IS NULL AND NOT window_maintenance AND (silenced_until IS NULL OR silenced_until<=now()) AND opened_at<=now()-make_interval(mins=>$2) ORDER BY opened_at LIMIT 200`, tenant, holdMinutes)
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	out := []Candidate{}
-	for rows.Next() {
-		var c Candidate
-		if e = rows.Scan(&c.AlarmID, &c.AssetUID, &c.Rule, &c.Label, &c.OpenedAt); e != nil {
-			return nil, e
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
-// RecentIncident — незакрытый инцидент тревог этой системы за последний час («один инцидент на систему за 1 ч»).
-func (Store) RecentIncident(ctx context.Context, tx pgx.Tx, tenant, system string) (*string, error) {
+// RecentIncident — незакрытый инцидент тревог этой системы (kind service) или хоста (asset) моложе minutes.
+func (Store) RecentIncident(ctx context.Context, tx pgx.Tx, tenant, kind, target string, minutes int) (*string, error) {
 	var id string
 	e := tx.QueryRow(ctx, `SELECT a.incident_id::text FROM monitoring.alarms a JOIN itsm.tickets t ON t.tenant_id=a.tenant_id AND t.ticket_id=a.incident_id
-JOIN itsm.ticket_links k ON k.tenant_id=t.tenant_id AND k.ticket_id=t.ticket_id AND k.target_kind='service' AND k.target_id=$2
-WHERE a.tenant_id=$1 AND t.created_at>now()-interval '1 hour' AND t.state NOT IN ('resolved','closed','cancelled') ORDER BY t.created_at DESC LIMIT 1`, tenant, system).Scan(&id)
+JOIN itsm.ticket_links k ON k.tenant_id=t.tenant_id AND k.ticket_id=t.ticket_id AND k.target_kind=$2 AND k.target_id=$3
+WHERE a.tenant_id=$1 AND t.created_at>now()-make_interval(mins=>$4) AND t.state NOT IN ('resolved','closed','cancelled') ORDER BY t.created_at DESC LIMIT 1`, tenant, kind, target, minutes).Scan(&id)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return &id, e
 }
 
-// SetIncident — привязать тревогу к инциденту (создан по правилу или общий инцидент системы).
-func (Store) SetIncident(ctx context.Context, tx pgx.Tx, tenant, alarm, ticket, number string, created bool) error {
-	if _, e := tx.Exec(ctx, `UPDATE monitoring.alarms SET incident_id=$3,revision=revision+1 WHERE tenant_id=$1 AND alarm_id=$2 AND incident_id IS NULL`, tenant, alarm, ticket); e != nil {
+// SetIncident — привязать тревогу к инциденту (создан по правилу или общий).
+func (Store) SetIncident(ctx context.Context, tx pgx.Tx, tenant, alarm, ticket, number string, rule IncidentRule, created bool) error {
+	if _, e := tx.Exec(ctx, `UPDATE monitoring.alarms SET incident_id=$3,incident_rule_id=(SELECT rule_id FROM monitoring.incident_rules WHERE tenant_id=$1 AND rule_id=$4),revision=revision+1 WHERE tenant_id=$1 AND alarm_id=$2 AND incident_id IS NULL`, tenant, alarm, ticket, rule.ID); e != nil {
 		return e
 	}
-	kind, detail := "incident_linked", number+" — общий инцидент системы"
+	kind, detail := "incident_linked", number+" — общий инцидент, правило «"+rule.Name+"»"
 	if created {
-		kind, detail = "incident", number+" создан по правилу"
+		kind, detail = "incident", number+" создан по правилу «"+rule.Name+"»"
 	}
 	return event(ctx, tx, tenant, alarm, kind, "monitoring", detail)
 }

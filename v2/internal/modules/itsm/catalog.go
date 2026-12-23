@@ -244,7 +244,7 @@ func (s Store) CreateRequest(ctx context.Context, tx pgx.Tx, tenant, actor, requ
 	}
 	raw, _ := json.Marshal(clean2)
 	return s.create(ctx, tx, tenant, actor, Input{Kind: "request", Title: it.Name, Description: strings.Join(lines, "\n"), Impact: 3, Urgency: urgency, Requester: requester},
-		state, &it.ID, raw, it.Team)
+		state, &it.ID, raw, it.Team, nil)
 }
 
 // ErrNotApprover — пользователь не согласующий этой заявки (не человек-согласующий и не член команды-согласующей).

@@ -131,6 +131,8 @@ type Input struct {
 	Requester   string `json:"requester_id,omitempty"`
 	Asset       string `json:"asset_uid,omitempty"`
 	Service     string `json:"service_uid,omitempty"`
+	// Subject — кому направить (правило мониторинга): команда или человек; из API не принимается
+	Subject string `json:"-"`
 }
 
 func clean(s string, min, max int) (string, bool) {
@@ -177,10 +179,22 @@ func (s Store) Create(ctx context.Context, tx pgx.Tx, tenant, actor string, in I
 	if !known {
 		return Detail{}, domain.Invalid
 	}
-	return s.create(ctx, tx, tenant, actor, in, state, nil, nil, nil)
+	var team, person *string
+	if in.Subject != "" {
+		if e := activeSubject(ctx, tx, tenant, in.Subject, "team"); e == nil {
+			team = &in.Subject
+		} else if e != domain.Invalid {
+			return Detail{}, e
+		} else if e = activeSubject(ctx, tx, tenant, in.Subject, "person"); e != nil {
+			return Detail{}, e
+		} else {
+			person = &in.Subject
+		}
+	}
+	return s.create(ctx, tx, tenant, actor, in, state, nil, nil, team, person)
 }
 
-func (s Store) create(ctx context.Context, tx pgx.Tx, tenant, actor string, in Input, state string, catalog *string, values []byte, team *string) (Detail, error) {
+func (s Store) create(ctx context.Context, tx pgx.Tx, tenant, actor string, in Input, state string, catalog *string, values []byte, team, assignee *string) (Detail, error) {
 	title, ok1 := clean(in.Title, 1, 256)
 	desc, ok2 := clean(in.Description, 0, 8000)
 	if !ok1 || !ok2 || in.Impact < 1 || in.Impact > 3 || in.Urgency < 1 || in.Urgency > 3 {
@@ -202,8 +216,8 @@ ON CONFLICT (tenant_id,prefix,year) DO UPDATE SET last=itsm.ticket_counters.last
 		return Detail{}, e
 	}
 	number := fmt.Sprintf("%s-%d-%06d", prefix[in.Kind], at.Year(), no)
-	if _, e := tx.Exec(ctx, `INSERT INTO itsm.tickets(tenant_id,ticket_id,kind,number,title,description,impact,urgency,priority,state,requester_id,created_by,created_at,updated_at,catalog_item_id,form_values,team_id)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16)`, tenant, id, in.Kind, number, title, desc, in.Impact, in.Urgency, Priority(in.Impact, in.Urgency), state, nullable(in.Requester), actor, at, catalog, values, team); e != nil {
+	if _, e := tx.Exec(ctx, `INSERT INTO itsm.tickets(tenant_id,ticket_id,kind,number,title,description,impact,urgency,priority,state,requester_id,created_by,created_at,updated_at,catalog_item_id,form_values,team_id,assignee_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16,$17)`, tenant, id, in.Kind, number, title, desc, in.Impact, in.Urgency, Priority(in.Impact, in.Urgency), state, nullable(in.Requester), actor, at, catalog, values, team, assignee); e != nil {
 		return Detail{}, pgConflict(e)
 	}
 	if e := event(ctx, tx, tenant, id, actor, "created", true, map[string]any{"state": state, "priority": Priority(in.Impact, in.Urgency)}, nil); e != nil {

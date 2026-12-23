@@ -44,22 +44,37 @@ type WindowList struct {
 var windowKinds = map[string]bool{"site": true, "rack": true, "system": true, "environment": true, "component": true, "label": true, "host": true}
 
 func validWindow(w Window) bool {
-	if w.Kind != "maintenance" && w.Kind != "silence" || !map[string]bool{"once": true, "daily": true, "weekly": true}[w.Repeat] ||
-		len(w.Objects) < 1 || len(w.Objects) > 50 || !w.EndsAt.After(w.StartsAt) || w.StartsAt.IsZero() {
+	if w.Kind != "maintenance" && w.Kind != "silence" || !map[string]bool{"once": true, "daily": true, "weekly": true}[w.Repeat] || !w.EndsAt.After(w.StartsAt) || w.StartsAt.IsZero() {
 		return false
 	}
 	d := w.EndsAt.Sub(w.StartsAt)
 	if w.Repeat == "daily" && d >= 24*time.Hour || w.Repeat == "weekly" && d >= 7*24*time.Hour || w.Repeat == "once" && d > 366*24*time.Hour {
 		return false
 	}
+	return validObjects(w.Objects, 1)
+}
+
+func validObjects(list []WindowObject, min int) bool {
 	seen := map[string]bool{}
-	for _, o := range w.Objects {
+	for _, o := range list {
 		if !windowKinds[o.Kind] || !identifier.Valid(o.ID) || seen[o.Kind+o.ID] {
 			return false
 		}
 		seen[o.Kind+o.ID] = true
 	}
-	return true
+	return len(list) >= min && len(list) <= 50
+}
+
+// objectName — имя действующего объекта области; объекта нет — NotFound.
+func objectName(ctx context.Context, tx pgx.Tx, tenant string, o WindowObject) (string, error) {
+	var name *string
+	if e := tx.QueryRow(ctx, "SELECT monitoring.object_name($1,$2,$3)", tenant, o.Kind, o.ID).Scan(&name); e != nil {
+		return "", e
+	}
+	if name == nil || *name == "" {
+		return "", domain.NotFound
+	}
+	return *name, nil
 }
 
 // Windows — окна организации: действующие, затем запланированные, затем закончившиеся (за 30 дней).
@@ -129,25 +144,11 @@ func (Store) SaveWindow(ctx context.Context, tx pgx.Tx, tenant, actor string, w 
 		}
 	}
 	for _, o := range w.Objects {
-		var name *string
-		if e := tx.QueryRow(ctx, `SELECT left(CASE $2
- WHEN 'site' THEN (SELECT s.name FROM scope.sites s WHERE s.tenant_id=$1 AND s.site_id=$3::uuid)
- WHEN 'rack' THEN (SELECT r.name FROM infra.objects r WHERE r.tenant_id=$1 AND r.object_id=$3::uuid AND r.kind='rack')
- WHEN 'system' THEN (SELECT s.name FROM cmdb.services s WHERE s.tenant_id=$1 AND s.service_uid=$3::uuid)
- WHEN 'environment' THEN (SELECT s.name||' · '||e.name FROM cmdb.environments e JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid WHERE e.tenant_id=$1 AND e.environment_id=$3::uuid)
- WHEN 'component' THEN (SELECT s.name||' › '||c.name FROM cmdb.components c JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id
-  JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid WHERE c.tenant_id=$1 AND c.component_id=$3::uuid)
- WHEN 'label' THEN (SELECT l.name FROM cmdb.labels l WHERE l.tenant_id=$1 AND l.label_id=$3::uuid AND l.retired_at IS NULL)
- WHEN 'host' THEN (SELECT COALESCE(NULLIF(b.display_name,''),(SELECT i.normalized_value FROM assets.asset_identifiers i WHERE i.tenant_id=a.tenant_id AND i.asset_uid=a.asset_uid
-  AND i.kind='hostname' AND i.valid_to IS NULL ORDER BY i.valid_from DESC LIMIT 1),a.asset_uid::text) FROM assets.assets a
-  LEFT JOIN assets.asset_business_fields b ON b.tenant_id=a.tenant_id AND b.asset_uid=a.asset_uid WHERE a.tenant_id=$1 AND a.asset_uid=$3::uuid) END,256)`,
-			tenant, o.Kind, o.ID).Scan(&name); e != nil {
+		name, e := objectName(ctx, tx, tenant, o)
+		if e != nil {
 			return "", e
 		}
-		if name == nil || *name == "" {
-			return "", domain.NotFound
-		}
-		if _, e := tx.Exec(ctx, `INSERT INTO monitoring.window_objects(tenant_id,window_id,object_kind,object_id,name) VALUES($1,$2,$3,$4,$5)`, tenant, id, o.Kind, o.ID, *name); e != nil {
+		if _, e = tx.Exec(ctx, `INSERT INTO monitoring.window_objects(tenant_id,window_id,object_kind,object_id,name) VALUES($1,$2,$3,$4,$5)`, tenant, id, o.Kind, o.ID, name); e != nil {
 			return "", e
 		}
 	}

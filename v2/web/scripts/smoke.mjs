@@ -125,7 +125,11 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await thrT.getByRole('row').filter({hasText:'изменено'}).first().click();await page.screenshot({path:'../.local/c55-59-thresholds.png',fullPage:true});
  await thrP.getByLabel('Ещё действия').click();await thrP.getByRole('button',{name:'Вернуть встроенный'}).click();await expect(page.getByRole('status').filter({hasText:'возвращён к встроенному'})).toBeVisible();
  await monTabs.getByRole('tab',{name:'Тревога → инцидент'}).click();
- await page.getByRole('button',{name:'Изменить правило'}).click();await page.getByRole('button',{name:'Сохранить правило'}).click();await expect(page.getByRole('status').filter({hasText:'Правило сохранено'})).toBeVisible();
+ const ruleT=page.getByRole('table',{name:'Правила инцидентов'});await expect(ruleT).toContainText('Критичные системы');await page.getByRole('button',{name:'+ Правило'}).click();const ruleP=page.getByRole('complementary',{name:'Новое правило'});
+ await ruleP.getByLabel('Название правила').fill('Диски');await ruleP.getByRole('button',{name:'Диск, заполнение'}).click();await ruleP.getByRole('button',{name:'+ Объект'}).click();await ruleP.getByRole('radio',{name:'Хост'}).click();await ruleP.getByLabel('Поиск объекта').fill('pipeline');await ruleP.locator('.pick-list .menu-item').first().click();
+ await ruleP.getByLabel('Когда тревога закрылась').click();await ruleP.getByRole('option',{name:/решить/}).click();await ruleP.getByRole('button',{name:'Сохранить'}).click();await expect(page.getByRole('status').filter({hasText:'Правило сохранено'})).toBeVisible();
+ await expect(ruleT.getByRole('row').filter({hasText:'Диски'})).toContainText('pipeline-host');await page.getByRole('button',{name:'Поднять «Диски»'}).click();await expect(page.getByRole('status').filter({hasText:'Порядок сохранён'})).toBeVisible();await expect(ruleT.locator('tbody tr').first()).toContainText('Диски');
+ await ruleT.getByRole('checkbox',{name:'Выключить правило «Диски»'}).click();await expect(page.getByRole('status').filter({hasText:'Правило выключено'})).toBeVisible();await page.screenshot({path:'../.local/n268-rules.png',fullPage:true});
  await monTabs.getByRole('tab',{name:'Тишина и обслуживание'}).click();await expect(page.getByRole('toolbar',{name:'Сводка окон'})).toContainText('запланировано');
  await page.getByRole('button',{name:'+ Окно'}).click();const winP=page.getByRole('complementary',{name:'Новое окно'});await expect(winP).toContainText('тревоги не открываются, инциденты не создаются');
  await winP.getByRole('button',{name:'+ Объект'}).click();await winP.getByRole('radio',{name:'Хост'}).click();await winP.getByLabel('Поиск объекта').fill('pipeline');await winP.locator('.pick-list .menu-item').first().click();
@@ -150,7 +154,7 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await expect(silP).toContainText('msk1-app-0412');await expect(silP).toContainText('ещё 293');await expect(silP).toContainText('214 · служба метрик остановлена');await expect(silP.getByRole('button',{name:'Показать в «Хостах»'})).toBeVisible();
  await page.screenshot({path:'../.local/c55-58-overview.png',fullPage:true});
  await silP.getByRole('button',{name:'ещё 293'}).click();await expect(silP).toContainText('kzn-pc-0218');await silP.getByRole('button',{name:'Закрыть'}).click();await page.unroute('**/api/v1/monitoring/overview');
- checks.push('mockups 58-60 monitoring tabs: overview strip and sources, silent agents panel, threshold panel saved and reset, incident rule saved, maintenance window created and removed');
+ checks.push('mockups 58-60 monitoring tabs: overview strip and sources, silent agents panel, threshold panel saved and reset, incident rule created, ordered and switched off, maintenance window created and removed');
  // C55.03: ось «Инфраструктура» — помещение, стойка, хост реестра в стойку, «если отключится», импорт CSV
  await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Состояние/}).click();await page.getByRole('button',{name:'Ось: Инфраструктура'}).click();
  await expect(page.locator('.st-table')).toContainText('Все объекты в норме');await page.getByRole('button',{name:/Помещения, стойки, CSV/}).click(); // итоговый макет 02: заведение — отдельным видом

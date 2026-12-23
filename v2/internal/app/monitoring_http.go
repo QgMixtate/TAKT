@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -11,6 +12,7 @@ import (
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/itsm"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/monitoring"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
 )
 
 // C55.02 — тревоги и пороги (макеты 18–19). Список и карточка тревоги — assets:read; подтвердить/заглушить —
@@ -46,6 +48,11 @@ type ThresholdList struct {
 	Settings monitoring.Settings    `json:"settings"`
 	// №186: хранилище рядов (metrics_url) задано — иначе «Мониторинг не настроен», как в карточке хоста
 	MetricsConfigured bool `json:"metrics_configured"`
+}
+
+// IncidentRuleList — правила «тревога → инцидент» по порядку проверки.
+type IncidentRuleList struct {
+	Items []monitoring.IncidentRule `json:"items"`
 }
 
 var critRank = map[string]int{"unknown": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -216,6 +223,44 @@ func (r *Registry) monitoringHandlers(h map[string]rsmRoute, read rsmRead, write
 		})
 		reply(w, req, map[string]bool{"done": true}, e)
 	})
+	h["GET /api/v1/monitoring/incident-rules"] = read(func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity) {
+		if _, ok := queryOnly(w, req); !ok {
+			return
+		}
+		var out IncidentRuleList
+		tx, e := r.readTx(ctx, id)
+		if e == nil {
+			defer tx.Rollback(ctx)
+			out.Items, e = r.Monitoring.IncidentRules(ctx, tx, id.TenantID)
+		}
+		reply(w, req, out, e)
+	})
+	h["PUT /api/v1/monitoring/incident-rules"] = admin(func() any { return &monitoring.IncidentRule{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
+		in := *body.(*monitoring.IncidentRule)
+		var uid string
+		e := r.monitoringWrite(ctx, id, "monitoring.incident_rule_saved", "incident_rule", func(tx pgx.Tx) (string, error) {
+			var e error
+			uid, e = r.Monitoring.SaveIncidentRule(ctx, tx, id.TenantID, id.UserID, in)
+			return uid, e
+		})
+		reply(w, req, map[string]string{"rule_id": uid}, e)
+	})
+	type ruleOrder struct {
+		IDs []string `json:"rule_ids"`
+	}
+	h["PUT /api/v1/monitoring/incident-rules/order"] = admin(func() any { return &ruleOrder{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
+		e := r.monitoringWrite(ctx, id, "monitoring.incident_rules_ordered", "incident_rule", func(tx pgx.Tx) (string, error) {
+			return id.TenantID, r.Monitoring.OrderIncidentRules(ctx, tx, id.TenantID, id.UserID, body.(*ruleOrder).IDs)
+		})
+		reply(w, req, map[string]bool{"done": true}, e)
+	})
+	h["POST /api/v1/monitoring/incident-rules/{rule_id}/retire"] = admin(func() any { return &struct{}{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, _ any) {
+		uid := req.PathValue("rule_id")
+		e := r.monitoringWrite(ctx, id, "monitoring.incident_rule_retired", "incident_rule", func(tx pgx.Tx) (string, error) {
+			return uid, r.Monitoring.RetireIncidentRule(ctx, tx, id.TenantID, id.UserID, uid)
+		})
+		reply(w, req, map[string]bool{"done": true}, e)
+	})
 	h["PUT /api/v1/monitoring/settings"] = admin(func() any { return &monitoring.Settings{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
 		in := *body.(*monitoring.Settings)
 		var out monitoring.Settings
@@ -285,9 +330,9 @@ func (r *Registry) monitoringWrite(ctx context.Context, id accessport.Identity, 
 	return tx.Commit(ctx)
 }
 
-// MonitoringIncidents — правило «тревога → инцидент» (макет 19): авария держится дольше заданного, хост в системе с
-// критичностью не ниже порога, тревога не заглушена и не подавлена окном изменения → инцидент C47 (один на систему
-// за час: новые тревоги — в него комментарием). Возвращает число созданных и привязанных.
+// MonitoringIncidents — правила «тревога → инцидент» (№268) сверху вниз: подошедшая тревога попадает в незакрытый
+// инцидент своей системы (без системы — хоста), если он моложе срока объединения правила, иначе создаётся новый
+// инцидент C47. Возвращает число созданных и привязанных.
 func (r *Registry) MonitoringIncidents(ctx context.Context, tenant string) (created, linked int, err error) {
 	tx, e := r.Pool.Begin(ctx)
 	if e != nil {
@@ -297,11 +342,25 @@ func (r *Registry) MonitoringIncidents(ctx context.Context, tenant string) (crea
 	if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('monitoring_incidents:'||$1::text,0))", tenant); e != nil {
 		return 0, 0, e
 	}
-	s, e := r.Monitoring.Settings(ctx, tx, tenant)
-	if e != nil || !s.IncidentEnabled {
+	rules, e := r.Monitoring.IncidentRules(ctx, tx, tenant)
+	if e != nil {
 		return 0, 0, e
 	}
-	list, e := r.Monitoring.IncidentCandidates(ctx, tx, tenant, s.HoldMinutes)
+	for _, rule := range rules {
+		if !rule.Enabled {
+			continue
+		}
+		c, l, e := r.applyIncidentRule(ctx, tx, tenant, rule)
+		if e != nil {
+			return 0, 0, e
+		}
+		created, linked = created+c, linked+l
+	}
+	return created, linked, tx.Commit(ctx)
+}
+
+func (r *Registry) applyIncidentRule(ctx context.Context, tx pgx.Tx, tenant string, rule monitoring.IncidentRule) (created, linked int, err error) {
+	list, e := r.Monitoring.IncidentCandidates(ctx, tx, tenant, rule)
 	if e != nil || len(list) == 0 {
 		return 0, 0, e
 	}
@@ -309,26 +368,12 @@ func (r *Registry) MonitoringIncidents(ctx context.Context, tenant string) (crea
 	for _, c := range list {
 		uids = append(uids, c.AssetUID)
 	}
-	systems, e := alarmSystems(ctx, tx, tenant, uids)
-	if e != nil {
-		return 0, 0, e
-	}
 	names, e := hostNames(ctx, tx, tenant, uids)
 	if e != nil {
 		return 0, 0, e
 	}
 	st := itsm.Store{}
 	for _, c := range list {
-		var sys *AlarmSystem
-		for i, x := range systems[c.AssetUID] {
-			if critRank[x.Criticality] >= critRank[s.MinCriticality] {
-				sys = &systems[c.AssetUID][i]
-				break
-			}
-		}
-		if sys == nil {
-			continue
-		}
 		what := c.Rule
 		if c.Label != "" {
 			what += " · " + c.Label
@@ -337,43 +382,57 @@ func (r *Registry) MonitoringIncidents(ctx context.Context, tenant string) (crea
 		if host == "" {
 			host = c.AssetUID
 		}
-		existing, e := r.Monitoring.RecentIncident(ctx, tx, tenant, sys.UID)
-		if e != nil {
-			return created, linked, e
+		in := itsm.Input{Kind: "incident", Impact: rule.Impact, Urgency: rule.Urgency, Asset: c.AssetUID}
+		kind, target, system := "asset", c.AssetUID, "не определена"
+		if c.SystemUID != nil {
+			kind, target, system = "service", *c.SystemUID, *c.SystemName+" ("+*c.ComponentName+")"
+			in.Service = target
 		}
-		if existing != nil {
-			d, e := st.Detail(ctx, tx, tenant, *existing, true)
+		if rule.MergeMinutes > 0 {
+			existing, e := r.Monitoring.RecentIncident(ctx, tx, tenant, kind, target, rule.MergeMinutes)
 			if e != nil {
-				return created, linked, e
+				return 0, 0, e
 			}
-			if _, e = st.Comment(ctx, tx, tenant, "monitoring", *existing, "Новая тревога: "+what+" — "+host, false); e != nil {
-				return created, linked, e
+			if existing != nil {
+				d, e := st.Comment(ctx, tx, tenant, "monitoring", *existing, "Новая тревога: "+what+" — "+host, false)
+				if e != nil {
+					return 0, 0, e
+				}
+				if e = r.Monitoring.SetIncident(ctx, tx, tenant, c.AlarmID, *existing, d.Number, rule, false); e != nil {
+					return 0, 0, e
+				}
+				linked++
+				continue
 			}
-			if e = r.Monitoring.SetIncident(ctx, tx, tenant, c.AlarmID, *existing, d.Number, false); e != nil {
-				return created, linked, e
-			}
-			linked++
-			continue
 		}
-		title := "Тревога: " + what + " — " + host
-		if len([]rune(title)) > 250 {
-			title = string([]rune(title)[:250])
+		in.Title = "Тревога: " + what + " — " + host
+		if len([]rune(in.Title)) > 250 {
+			in.Title = string([]rune(in.Title)[:250])
 		}
-		d, e := st.Create(ctx, tx, tenant, "monitoring", itsm.Input{Kind: "incident", Title: title,
-			Description: "Создан правилом мониторинга «тревога → инцидент» (C55).\nХост: " + host + "\nСистема: " + sys.Name + " (" + sys.ComponentName + ")\nПравило: " + what +
-				"\nОткрыта: " + c.OpenedAt.UTC().Format(time.RFC3339), Impact: s.Impact, Urgency: s.Urgency, Asset: c.AssetUID, Service: sys.UID})
+		in.Description = "Создан правилом мониторинга «" + rule.Name + "».\nХост: " + host + "\nСистема: " + system + "\nТревога: " + what + "\nОткрыта: " + c.OpenedAt.UTC().Format(time.RFC3339)
+		switch {
+		case rule.Assignee == "subject":
+			in.Subject = *rule.SubjectID
+		case rule.Assignee == "system" && c.SystemSubjectID != nil:
+			in.Subject = *c.SystemSubjectID
+		}
+		d, e := st.Create(ctx, tx, tenant, "monitoring", in)
+		if in.Subject != "" && errors.Is(e, domain.Invalid) { // получатель выбыл — инцидент важнее назначения
+			in.Subject = ""
+			d, e = st.Create(ctx, tx, tenant, "monitoring", in)
+		}
 		if e != nil {
-			return created, linked, e
+			return 0, 0, e
 		}
-		if e = r.Monitoring.SetIncident(ctx, tx, tenant, c.AlarmID, d.ID, d.Number, true); e != nil {
-			return created, linked, e
+		if e = r.Monitoring.SetIncident(ctx, tx, tenant, c.AlarmID, d.ID, d.Number, rule, true); e != nil {
+			return 0, 0, e
 		}
 		created++
 	}
-	return created, linked, tx.Commit(ctx)
+	return created, linked, nil
 }
 
-// commentClosed — закрытие тревоги с инцидентом: комментарий в инцидент (сам инцидент не закрывается).
+// commentClosed — закрытие тревоги с инцидентом: по правилу — ничего, комментарий или решение, когда закрылась последняя.
 func (r *Registry) commentClosed(ctx context.Context, tx pgx.Tx, tenant string, changes []monitoring.Change) error {
 	st := itsm.Store{}
 	for _, c := range changes {
@@ -387,18 +446,31 @@ func (r *Registry) commentClosed(ctx context.Context, tx pgx.Tx, tenant string, 
 		if a.Incident == nil || a.Incident.State == "closed" || a.Incident.State == "cancelled" {
 			continue
 		}
+		policy, last, e := r.Monitoring.ClosePolicy(ctx, tx, tenant, c.AlarmID)
+		if e != nil {
+			return e
+		}
+		if policy == "none" {
+			continue
+		}
 		what := a.Rule
 		if a.Label != "" {
 			what += " · " + a.Label
 		}
-		if _, e = st.Comment(ctx, tx, tenant, "monitoring", a.Incident.ID, "Тревога закрыта (значение в норме): "+what, false); e != nil {
+		d, e := st.Comment(ctx, tx, tenant, "monitoring", a.Incident.ID, "Тревога закрыта (значение в норме): "+what, false)
+		if e != nil {
 			return e
+		}
+		if policy == "resolve" && last && d.State != "resolved" {
+			if _, e = st.Transition(ctx, tx, tenant, "monitoring", d.ID, d.Revision, "resolved", "Все тревоги инцидента закрылись: значения в норме."); e != nil {
+				return e
+			}
 		}
 	}
 	return nil
 }
 
-// MonitoringMaintain — раз в минуту: правило «тревога → инцидент» по организациям с открытыми авариями.
+// MonitoringMaintain — раз в минуту: правила «тревога → инцидент» по организациям с открытыми тревогами.
 func (r *Registry) MonitoringMaintain(ctx context.Context, log func(string)) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
@@ -410,7 +482,7 @@ func (r *Registry) MonitoringMaintain(ctx context.Context, log func(string)) {
 		}
 		task, done := context.WithTimeout(ctx, 50*time.Second)
 		var tenants []string
-		rows, e := r.Pool.Query(task, "SELECT DISTINCT tenant_id::text FROM monitoring.alarms WHERE state='open' AND severity='crit' AND incident_id IS NULL")
+		rows, e := r.Pool.Query(task, "SELECT DISTINCT tenant_id::text FROM monitoring.alarms WHERE state='open' AND incident_id IS NULL")
 		if e == nil {
 			for rows.Next() {
 				var x string
