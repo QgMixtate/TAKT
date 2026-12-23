@@ -39,7 +39,12 @@ export function SystemWizard({csrf,onDone,onCancel,onExpired}:{csrf:string;onDon
   try{
    const sv=await api.createService(csrf,{name:name.trim(),criticality:crit});out.push('Система «'+sv.name+'» создана');
    const sys=await api.rsmSystem(sv.service_uid);
-   if(dir||owner.trim()||it||onCall.trim()||backup||window_.trim()){await api.rsmPatchSystem(sv.service_uid,csrf,{revision:sys.system.revision,...(dir?{direction_uid:dir}:{}),...(owner.trim()?{business_owner:owner.trim()}:{}),...(it?{it_subject_id:it}:{}),...(onCall.trim()?{on_call:onCall.trim()}:{}),...(backup?{backup_subject_id:backup}:{}),...(window_.trim()?{maintenance_window:window_.trim()}:{})});out.push('Ответственные и направление заданы')}
+   if(dir||owner.trim()||it||onCall.trim()||backup||window_.trim()){await api.rsmPatchSystem(sv.service_uid,csrf,{revision:sys.system.revision,...(dir?{direction_uid:dir}:{}),...(owner.trim()?{business_owner:owner.trim()}:{}),...(it?{it_subject_id:it}:{}),...(onCall.trim()?{on_call:onCall.trim()}:{}),...(backup?{backup_subject_id:backup}:{}),...(window_.trim()?{maintenance_window:window_.trim()}:{})});}
+   // №244: в итоге — только то, что действительно задано
+   const given=[owner.trim()&&'владелец',it&&'ИТ',onCall.trim()&&'дежурные',backup&&'резерв'].filter(Boolean);
+   if(dir)out.push('Направление: '+(allDirs.find(d=>d.direction_uid===dir)?.name??'задано'));
+   out.push(given.length?'Ответственные: '+given.join(', '):'Ответственные не заданы');
+   if(window_.trim())out.push('Окно обслуживания: '+window_.trim());
    const envIds:Record<string,string>={};
    for(const k of envs){const e=await api.rsmCreateEnvironment(sv.service_uid,csrf,{kind:k,name:envName(k)});envIds[k]=e.environment_id}
    out.push('Сред: '+envs.length);
