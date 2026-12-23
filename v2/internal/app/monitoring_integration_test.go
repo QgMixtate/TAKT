@@ -402,6 +402,15 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 		t.Fatalf("sort by state: %+v", hp.Items)
 	}
 	view("GET", "/api/v1/hosts?alarm=bogus", "", 422, "")
+	// №246: «Показать в «Хостах»» из «Мониторинга» — список хостов
+	if hp = hosts("asset=" + asset + "," + identifier.New()); hp.Total != 1 || hp.Items[0].AssetUID != asset {
+		t.Fatalf("asset filter: %+v", hp)
+	}
+	if hp = hosts("asset=" + identifier.New()); hp.Total != 0 {
+		t.Fatalf("asset filter, other host: %+v", hp)
+	}
+	view("GET", "/api/v1/hosts?asset=bogus", "", 422, "")
+	view("GET", "/api/v1/hosts/facets?field=os&asset="+asset, "", 200, "")
 	// №248: «Снять» тишину — тревога снова активна
 	admin("POST", "/api/v1/monitoring/windows/"+made.ID+"/retire", `{}`, 200, "")
 	if p = page("open"); p.Total != 1 || p.Items[0].Window != nil || p.Items[0].SilencedUntil != nil {

@@ -51,11 +51,11 @@ type HostBulkResult struct {
 
 const hostBulkMax = 1000
 
-var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness", "label", "alarm"}
+var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness", "label", "alarm", "asset"}
 
 func hostFilterOf(get func(string) string) cmdb.HostFilter {
 	return cmdb.HostFilter{Query: strings.TrimSpace(get("q")), Site: get("site"), Segment: get("segment"), Class: get("class"), OSFamily: get("os_family"), OS: get("os"),
-		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness"), Label: get("label"), Alarm: get("alarm")}
+		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness"), Label: get("label"), Alarm: get("alarm"), Assets: get("asset")}
 }
 
 func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f cmdb.HostFilter) (HostRegistryPage, error) {

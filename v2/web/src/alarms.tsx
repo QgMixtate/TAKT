@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import type {HostsInit} from './hosts';
 import {api,c58,ApiError,type Alarm,type AlarmDetail,type AlarmMetric,type AlarmQuery,type Label,type MonitoringSettings,type MonitoringOverview,type MonitoringTargetKind,type MonitoringWindow,type RSMComponentRow,type Threshold,type WindowObject} from './api';
 import {Err,PageTabs,Panel,useLoad,when} from './ui';
 import {Acts,Drop,Th,n,plural,since} from './mk';
@@ -113,7 +114,7 @@ const monTabs:[MonTab,string][]=[['overview','Обзор'],['rules','Порог�
 let lastMonTab:MonTab='overview'; // вкладка помнится до перезагрузки страницы, без web storage
 const critWord:Record<string,string>={any:'все хосты с адресом',low:'системы: критичность низкая и выше',medium:'системы: критичность средняя и выше',high:'системы: критичность высокая и выше',critical:'системы: критичность критичная'};
 
-export function MonitoringAdminView({csrf,onExpired,onOpenAsset,onOpenHosts}:{csrf:string;onExpired:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void}){
+export function MonitoringAdminView({csrf,onExpired,onOpenAsset,onOpenHosts}:{csrf:string;onExpired:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void}){
  const [tab,setTabS]=useState<MonTab>(lastMonTab);
  const setTab=(t:MonTab)=>{lastMonTab=t;setTabS(t)};
  const [n,setN]=useState(0);
@@ -159,7 +160,7 @@ function overviewRows(o:MonitoringOverview):SrcRow[]{
 const gb=(b:number)=>b>=1e9?n(Math.round(b/1e9))+' ГБ':b>=1e6?n(Math.round(b/1e6))+' МБ':n(Math.round(b/1e3))+' КБ';
 const retention=(r:string)=>{const m=/^(\d+)([dwy]?)$/.exec(r);return m?m[1]+' '+({'':'мес','d':'дн','w':'нед','y':'г'} as Record<string,string>)[m[2]]:r};
 
-function MonOverview({onRule,onOpenAsset,onOpenHosts,onExpired}:{onRule:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onExpired:()=>void}){
+function MonOverview({onRule,onOpenAsset,onOpenHosts,onExpired}:{onRule:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void;onExpired:()=>void}){
  const [k,setK]=useState(0);
  const [o,err]=useLoad(()=>api.monitoringOverview(),[k],onExpired);
  const [side,setSide]=useState(false);
@@ -191,7 +192,7 @@ function MonOverview({onRule,onOpenAsset,onOpenHosts,onExpired}:{onRule:()=>void
  </>;
 }
 
-function SilentPanel({o,onClose,onOpenAsset,onOpenHosts,onCheck}:{o:MonitoringOverview;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onCheck:()=>void}){
+function SilentPanel({o,onClose,onOpenAsset,onOpenHosts,onCheck}:{o:MonitoringOverview;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:(f:HostsInit)=>void;onCheck:()=>void}){
  const [all,setAll]=useState(false);
  const ag=o.agents,silent=ag.silent??0;
  const list=all?ag.items:ag.items.slice(0,3);
@@ -207,7 +208,7 @@ function SilentPanel({o,onClose,onOpenAsset,onOpenHosts,onCheck}:{o:MonitoringOv
    <tr><td>Связь с центром есть</td><td className="muted">{n(ag.contact)} · служба метрик остановлена</td></tr>
    <tr><td>Связи нет</td><td className="muted">{n(ag.no_contact)}</td></tr>
   </tbody></table></div>
-  <div className="toolbar"><button className="btn p" onClick={onOpenHosts}>Показать в «Хостах»</button><button className="btn" onClick={onCheck}>Проверить</button></div>
+  <div className="toolbar"><button className="btn p" disabled={!ag.items.length} onClick={()=>onOpenHosts({filter:{asset:ag.items.map(x=>x.asset_uid).join(',')},labels:{asset:'молчащие агенты · '+n(ag.items.length)}})}>Показать в «Хостах»</button><button className="btn" onClick={onCheck}>Проверить</button></div>
  </div>;
 }
 

@@ -2,6 +2,7 @@ import {FilterBar,filterRows,useFilter,useRows,type FDef,type FField} from './fi
 import {createContext,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type Alarm,type HostMetrics,type InfraCard,type InfraNode,type RSMColor,type RSMNodeSummary,type RSMSummaryKind,type RSMOverview,type RSMReason,type RSMSystemDetail,type RSMSystemState} from './api';
 import {reasonText} from './rsm';
+import type {HostsInit} from './hosts';
 import {useLoad} from './ui';
 import {Acts,Drop,n,plural,since,seen} from './mk';
 import {InfraAxis as InfraManage,infraKindName} from './infra';
@@ -127,7 +128,16 @@ function Spark({points,limit}:{points:[number,number|null][];limit:number|null})
 // Итоговый макет 57: сводка выбранного узла — полоса цветов хостов, актуальность, тревоги, эталон, расхождения,
 // три худших хоста по ЦП/памяти/диску; «Карточка системы» (или компонента), «Хосты · N», в «⋯» — «Тревоги».
 const pct=(v:number|null,l:string)=>v==null?<span className="t2">—</span>:<span className={l==='crit'?'bad-t':l==='warn'?'warn-t':''}>{Math.round(v)} %</span>;
-function SummarySide({sel,scope,nav,onClose,onOpenAlarms,onOpenReconcile,onOpenHosts}:{sel:Sel;scope:Scope;nav:Nav;onClose:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:()=>void}){
+// №246: «Хосты · N» открывает «Хосты» с фильтром узла (направления в фильтрах «Хостов» нет — без фильтра)
+function hostsOf(sel:Sel,scope:Scope):HostsInit{
+ const f:HostsInit={filter:{},labels:{}},at=(lv:string)=>sel.path.find(s=>s.level===lv)?.name;
+ const site=scope.kind==='site'?scope.id:scope.site;
+ if(site){f.filter.site=site;const nm=at('площадка');if(nm)f.labels.site=nm}
+ const sys=scope.kind==='system'?scope.id:scope.kind==='environment'||scope.kind==='component'?sel.service_uid:undefined;
+ if(sys){f.filter.system=sys;const nm=at('система');if(nm)f.labels.system=nm}
+ if(scope.kind==='component')f.filter.component=sel.path[sel.path.length-1].name;
+ return f}
+function SummarySide({sel,scope,nav,onClose,onOpenAlarms,onOpenReconcile,onOpenHosts}:{sel:Sel;scope:Scope;nav:Nav;onClose:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:(f:HostsInit)=>void}){
  const [x,err]=useLoad<RSMNodeSummary>(()=>api.rsmSummary(scope.kind,scope.id,scope.site),[scope.kind,scope.id,scope.site??''],nav.onExpired);
  const me=sel.path[sel.path.length-1];
  const color:RSMColor=x?(x.red?'red':x.yellow?'yellow':x.green?'green':me.color):me.color;
@@ -152,7 +162,7 @@ function SummarySide({sel,scope,nav,onClose,onOpenAlarms,onOpenReconcile,onOpenH
   </>}
   <Acts items={[scope.kind==='component'&&!!sel.service_uid?{label:'Карточка компонента',primary:true,run:()=>nav.onOpenComponent(scope.id,sel.service_uid!)}
     :sel.service_uid?{label:'Карточка системы',primary:true,run:()=>nav.onOpenSystem(sel.service_uid!)}:null,
-   !!onOpenHosts&&{label:'Хосты'+(x?' · '+n(x.hosts):''),run:onOpenHosts},
+   !!onOpenHosts&&{label:'Хосты'+(x?' · '+n(x.hosts):''),run:()=>onOpenHosts(hostsOf(sel,scope))},
    !!onOpenAlarms&&{label:'Тревоги',run:onOpenAlarms}]}/>
  </div>;
 }
@@ -195,7 +205,7 @@ function Side({sel,company,csrf,canWrite,nav,onClose,onRules}:{sel:Sel;company:R
 }
 
 type Slice='site'|'direction';
-export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenAsset,onExpired,onOpenRules,onOpenAlarms,onOpenReconcile,onOpenHosts}:{csrf:string;canWrite:boolean;onOpenRules?:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:()=>void}&Nav){
+export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenAsset,onExpired,onOpenRules,onOpenAlarms,onOpenReconcile,onOpenHosts}:{csrf:string;canWrite:boolean;onOpenRules?:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:(f:HostsInit)=>void}&Nav){
  const nav:Nav={onOpenSystem,onOpenComponent,onOpenAsset,onExpired};
  const [axis,setAxis]=useState<'systems'|'infra'>('systems'),[sel,setSel]=useState<Sel|null>(null);
  // Шаблон 19: «Представление» — только не зелёные / все; чипы — разрез, критичность, направление, цвет.

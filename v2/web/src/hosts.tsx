@@ -17,8 +17,10 @@ const familyNames:Record<string,string>={windows:'Windows',linux:'Linux',macos:'
 const classNames:Record<string,string>={server:'сервер',workstation:'рабочая станция',virtual_machine:'виртуальная машина',network_device:'сетевое устройство',printer:'принтер',unknown:'не определён'};
 const freshNames:Record<string,[string,string]>={fresh:['актуально','state-ok'],stale:['устарело','state-unavailable'],unknown:['нет сведений','state-unknown'],partial:['неполные','state-partial']};
 const srcNames:Record<string,string>={agent:'агент',collector:'коллектор',portable:'автономный аудит',ssh:'SSH',winrm:'WinRM',snmp:'SNMP'};
-const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness','alarm'] as const;
-type Filter=Partial<Record<typeof filterKeys[number],string>>;
+const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness','alarm','asset'] as const;
+export type Filter=Partial<Record<typeof filterKeys[number],string>>;
+// №246: фильтр, с которым «Хосты» открываются из других разделов; labels — подписи чипов
+export type HostsInit={filter:Filter;labels:Record<string,string>};
 // «Смирнова Ольга Викторовна» → «Смирнова О. В.» (макет 31)
 const shortName=(n:string)=>{const [f,...r]=n.trim().split(/\s+/);return r.length?f+' '+r.map(x=>x[0]+'.').join(' '):n};
 const when=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
@@ -45,8 +47,8 @@ function HostStateCell({h}:{h:RegistryHost}){
  return h.sources.includes('agent')?<span><span className="hdot h-green"/> норма</span>:<span className="muted">—</span>;
 }
 
-export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenMonitoring,onOpenSystem,onExpired}:{onRefresh:()=>void;csrf:string;canWrite:boolean;refresh:number;onOpenAsset:(uid:string)=>void;onOpenMonitoring?:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
- const [filter,setFilter]=useState<Filter>({}),[labels,setLabels]=useState<Record<string,string>>({}),[typed,setTyped]=useState('');
+export function HostsScreen({csrf,canWrite,refresh,initial,onOpenAsset,onOpenMonitoring,onOpenSystem,onExpired}:{initial?:HostsInit;onRefresh:()=>void;csrf:string;canWrite:boolean;refresh:number;onOpenAsset:(uid:string)=>void;onOpenMonitoring?:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
+ const [filter,setFilter]=useState<Filter>(initial?.filter??{}),[labels,setLabels]=useState<Record<string,string>>(initial?.labels??{}),[typed,setTyped]=useState('');
  const [sort,setSort]=useState('name'),[desc,setDesc]=useState(false),[offset,setOffset]=useState(0),[limit,setLimit]=useState<100|250|500>(100);
  const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>(''),[viewCols,setViewCols]=useState<Col[]|null>(null),[panel,setPanel]=useState<string|null>(null),[tab,setTab]=useState<'list'|'views'|'coverage'|'support'|'vulns'>('list');
  const [sel,setSel]=useState<string[]>([]),[allByFilter,setAllByFilter]=useState(false),[n,setN]=useState(0),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[actError,setActError]=useState<unknown>(null);
@@ -83,7 +85,7 @@ export function HostsScreen({csrf,canWrite,refresh,onOpenAsset,onOpenMonitoring,
  const chosenCount=allByFilter?Math.min(page?.total??0,1000):sel.length;
  const groups=useMemo(()=>{if(!group)return [['',items]] as [string,RegistryHost[]][];const m=new Map<string,RegistryHost[]>();for(const h of items){const k=group==='os'?(h.os||'ОС не определена'):group==='system'?(h.system_name||'вне систем'):(h.site_name||'без площадки');m.set(k,[...(m.get(k)??[]),h])}return [...m.entries()]},[items,group]);
  const orgLabels=useLabels();
- const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Актуальность',label:'Метка',alarm:'Состояние'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:k==='alarm'?alarmNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
+ const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Актуальность',label:'Метка',alarm:'Состояние',asset:'Хосты'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:k==='alarm'?alarmNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
  const th=(key:'name'|Col,label:string,cls='')=>{const s=sortOf[key];return <th className={cls} aria-sort={s&&sort===s?(desc?'descending':'ascending'):undefined}>{s?<button className="th-sort" onClick={()=>sortBy(s)}>{label}<span className={'sort-mark'+(sort===s?' on':'')}>{sort===s?(desc?' ▼':' ▲'):' ⇅'}</span></button>:label}</th>};
  const cell:Record<Col,(h:RegistryHost)=>ReactNode>={
   state:h=><HostStateCell h={h}/>,

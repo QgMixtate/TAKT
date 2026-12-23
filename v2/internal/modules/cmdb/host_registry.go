@@ -3,6 +3,7 @@ package cmdb
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/domain"
@@ -129,6 +130,8 @@ func (Store) HostRegistryClasses(ctx context.Context, tx pgx.Tx, tenant string, 
 
 // HostFilter — фильтры плотного реестра. Пустое поле — без ограничения.
 type HostFilter struct {
+	// Assets — до 200 asset_uid через запятую (№246: «Показать в «Хостах»» из «Мониторинга»)
+	Assets    string
 	Query     string
 	Site      string
 	Segment   string
@@ -150,10 +153,23 @@ type HostFilter struct {
 
 var hostSorts = map[string]bool{"name": true, "ip": true, "os": true, "freshness": true, "owner": true, "system": true, "last": true, "user": true, "department": true, "state": true}
 
+func validAssets(v string) bool {
+	if v == "" {
+		return true
+	}
+	ids := strings.Split(v, ",")
+	for _, id := range ids {
+		if !identifier.Valid(id) {
+			return false
+		}
+	}
+	return len(ids) <= 200
+}
+
 func (f HostFilter) valid() bool {
 	okUUID := func(v string) bool { return v == "" || identifier.Valid(v) }
 	return len(f.Query) <= 200 && len(f.Segment) <= 256 && len(f.Class) <= 64 && len(f.OS) <= 512 && len(f.Team) <= 256 && len(f.Component) <= 256 &&
-		okUUID(f.Site) && okUUID(f.Label) && (f.Alarm == "" || f.Alarm == "open" || f.Alarm == "crit" || f.Alarm == "warn") && (f.Owner == "none" || okUUID(f.Owner)) && (f.System == "none" || okUUID(f.System)) &&
+		okUUID(f.Site) && okUUID(f.Label) && validAssets(f.Assets) && (f.Alarm == "" || f.Alarm == "open" || f.Alarm == "crit" || f.Alarm == "warn") && (f.Owner == "none" || okUUID(f.Owner)) && (f.System == "none" || okUUID(f.System)) &&
 		(f.OSFamily == "" || f.OSFamily == "windows" || f.OSFamily == "linux" || f.OSFamily == "macos" || f.OSFamily == "network" || f.OSFamily == "other" || f.OSFamily == "unknown") &&
 		(f.Freshness == "" || f.Freshness == "fresh" || f.Freshness == "stale" || f.Freshness == "unknown" || f.Freshness == "partial") &&
 		(f.Sort == "" || hostSorts[f.Sort]) && f.Offset >= 0 && f.Offset <= 1000000
@@ -177,7 +193,7 @@ func (Store) HostRegistryPage(ctx context.Context, tx pgx.Tx, tenant string, f H
 	if f.Sort == "" {
 		f.Sort = "name"
 	}
-	args := append(f.args(tenant), f.Sort, f.Desc, f.Offset, f.Limit, f.Label, f.Alarm)
+	args := append(f.args(tenant), f.Sort, f.Desc, f.Offset, f.Limit, f.Label, f.Alarm, f.Assets)
 	rows, e := tx.Query(ctx, `SELECT h.asset_uid::text,h.name,h.ip,h.os,h.os_family,h.asset_class,h.site_id::text,h.site_name,h.segment,h.accountable_id::text,h.accountable_name,h.team_name,h.site_fallback,
 h.system_uid::text,h.system_name,h.component_name,h.sections_ok,h.sections_total,h.sources,h.freshness,h.last_inventory_at,h.created_at,h.computed_at,
 h.main_user_state,h.main_user_id::text,h.main_user_name,h.main_user_department,h.main_user_account,count(*) OVER ()
@@ -186,7 +202,7 @@ AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lowe
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
-AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($17='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$17)) AND ($18='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($18='open' OR ma.severity=$18)))
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($17='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$17)) AND ($18='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($18='open' OR ma.severity=$18))) AND ($19='' OR h.asset_uid::text=ANY(string_to_array($19,',')))
 ORDER BY
  CASE WHEN NOT $14 AND $13='name' THEN h.name_key END ASC, CASE WHEN $14 AND $13='name' THEN h.name_key END DESC,
  CASE WHEN NOT $14 AND $13='ip' THEN h.ip END ASC, CASE WHEN $14 AND $13='ip' THEN h.ip END DESC,
@@ -224,7 +240,7 @@ AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lowe
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
-AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($13='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$13)) AND ($14='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($14='open' OR ma.severity=$14)))`, append(f.args(tenant), f.Label, f.Alarm)...).Scan(&total); e != nil {
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($13='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$13)) AND ($14='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($14='open' OR ma.severity=$14))) AND ($15='' OR h.asset_uid::text=ANY(string_to_array($15,',')))`, append(f.args(tenant), f.Label, f.Alarm, f.Assets)...).Scan(&total); e != nil {
 			return nil, 0, e
 		}
 	}
@@ -241,7 +257,7 @@ AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lowe
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
-AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($14='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$14)) AND ($15='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($15='open' OR ma.severity=$15))) ORDER BY h.name_key,h.asset_uid LIMIT $13`, append(f.args(tenant), limit, f.Label, f.Alarm)...)
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($14='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$14)) AND ($15='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($15='open' OR ma.severity=$15))) AND ($16='' OR h.asset_uid::text=ANY(string_to_array($16,','))) ORDER BY h.name_key,h.asset_uid LIMIT $13`, append(f.args(tenant), limit, f.Label, f.Alarm, f.Assets)...)
 	if e != nil {
 		return nil, e
 	}
@@ -444,7 +460,7 @@ func (Store) HostRegistryFacet(ctx context.Context, tx pgx.Tx, tenant string, f 
 	if !f.valid() {
 		return nil, domain.Invalid
 	}
-	args := append(f.args(tenant), field, f.Label, f.Alarm)
+	args := append(f.args(tenant), field, f.Label, f.Alarm, f.Assets)
 	rows, e := tx.Query(ctx, `SELECT k,max(l),count(*) FROM (SELECT CASE $13 WHEN 'site' THEN COALESCE(h.site_id::text,'') WHEN 'segment' THEN COALESCE(h.segment,'') WHEN 'class' THEN COALESCE(h.asset_class,'')
  WHEN 'os_family' THEN COALESCE(h.os_family,'') WHEN 'os' THEN COALESCE(h.os,'') WHEN 'owner' THEN CASE WHEN h.site_fallback THEN 'none' ELSE COALESCE(h.accountable_id::text,'none') END
  WHEN 'team' THEN COALESCE(h.team_name,'') WHEN 'system' THEN COALESCE(h.system_uid::text,'none') WHEN 'component' THEN COALESCE(h.component_name,'')
@@ -455,7 +471,7 @@ AND ($2='' OR strpos(h.name_key,lower($2))>0 OR strpos(h.ip,$2)>0 OR strpos(lowe
 AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.asset_class=$5) AND ($6='' OR h.os_family=$6) AND ($7='' OR h.os=$7)
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11 OR EXISTS(SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id WHERE b.tenant_id=h.tenant_id AND b.asset_uid=h.asset_uid AND b.valid_to IS NULL AND b.status='active' AND (c.component_id::text=$11 OR c.environment_id::text=$11)))
-AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($14='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$14)) AND ($15='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($15='open' OR ma.severity=$15)))) x
+AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12) AND ($14='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$14)) AND ($15='' OR EXISTS(SELECT 1 FROM monitoring.alarms ma WHERE ma.tenant_id=h.tenant_id AND ma.asset_uid=h.asset_uid AND ma.state='open' AND ($15='open' OR ma.severity=$15))) AND ($16='' OR h.asset_uid::text=ANY(string_to_array($16,',')))) x
 GROUP BY k ORDER BY 3 DESC,1 LIMIT 200`, args...)
 	if e != nil {
 		return nil, e
