@@ -20,8 +20,9 @@
    `git rm --cached -rq . && git reset --hard` (незакоммиченное пропадёт). Проверка: `git ls-files --eol v2/contracts` — везде `w/lf`.
 3. Записать до обновления: версию, число миграций, «Мониторинг → Обзор → Агенты · молчат N».
 4. С «да»: копия БД (`pg_backup.py backup`) и её проверка.
-5. Сборка по `v2/deploy/OPERATIONS.md`: `make build`, `make rust`, `make packages VERSION=0.0.0-c58.13` → Web →
-   `release.py build --version 0.0.0-c58.13 --installers .dist/packages`. Центр и Web — **из одной сборки**: старый Web с новым центром
+5. Сборка по `v2/deploy/OPERATIONS.md`: одна версия везде, `V=0.0.0-c58.13`:
+   `make build VERSION=$V` → `make rust VERSION=$V` → `make packages VERSION=$V` → Web →
+   `release.py build --version $V --installers .dist/packages`. Центр и Web — **из одной сборки**: старый Web с новым центром
    (и наоборот) покажет ошибку проверки ответа на экране сканирования.
 6. С «да»: выложить центр и Web, затем **все** коллекторы (без нового коллектора №260 не проверить). Новых миграций нет — **109** (0000–0108).
 7. Агенты: если на .1, .2, .10, .11 уже стоит сборка с продлением (не раньше `726d2b6`) — не трогать. Иначе — обновить,
