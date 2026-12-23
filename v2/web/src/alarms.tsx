@@ -241,7 +241,7 @@ const holdName=(m:number)=>m?m+' мин':'сразу';
 
 function ThrPanel({t,csrf,onExpired,onClose,onDone}:{t:Threshold|null;csrf:string;onExpired:()=>void;onClose:()=>void;onDone:(msg:string)=>void}){
  const [metric,setMetric]=useState<AlarmMetric>(t?.metric??'cpu_pct'),[scope,setScope]=useState<Threshold['scope_kind']>(t?.scope_kind??'component'),[scopeId,setScopeId]=useState(t?.scope_id??'');
- const [warn,setWarn]=useState(t?.warn_value==null?'':String(t.warn_value)),[crit,setCrit]=useState(t?.crit_value==null?'':String(t.crit_value)),[hold,setHold]=useState(String(t?.crit_minutes??15));
+ const [warn,setWarn]=useState(t?.warn_value==null?'':String(t.warn_value)),[crit,setCrit]=useState(t?.crit_value==null?'':String(t.crit_value)),[hold,setHold]=useState(String(t?.crit_minutes??15)),[warnHold,setWarnHold]=useState(String(t?.warn_minutes??t?.crit_minutes??15));
  const [busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
  const [labels]=useLoad(()=>api.labels(),[],onExpired);
  const [comps]=useLoad(()=>api.rsmComponents('',0),[],onExpired);
@@ -254,7 +254,8 @@ function ThrPanel({t,csrf,onExpired,onClose,onDone}:{t:Threshold|null;csrf:strin
  const title=metricName[metric]+' · '+(scopeLabel||'новый порог');
  const sub=[scope==='default'?'все хосты':scope==='component'?'компонент':'метка',hosts?hosts.total+' '+plural(hosts.total,'хост','хоста','хостов'):''].filter(Boolean).join(' · ');
  const run=(p:Promise<unknown>,msg:string)=>{setBusy(true);setErr(null);p.then(()=>onDone(msg)).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
- const save=()=>{const h=Number(hold)||0;run(api.saveThreshold(csrf,{metric,scope_kind:scope,scope_id:scope==='default'?null:scopeId||null,warn_value:state?null:num(warn),warn_minutes:state?0:h,crit_value:state?1:num(crit),crit_minutes:h}),'Порог сохранён.')};
+ // №250: у предупреждения и аварии своё «Держится»
+ const save=()=>{const h=Number(hold)||0,wh=Number(warnHold)||0;run(api.saveThreshold(csrf,{metric,scope_kind:scope,scope_id:scope==='default'?null:scopeId||null,warn_value:state?null:num(warn),warn_minutes:state?0:wh,crit_value:state?1:num(crit),crit_minutes:h}),'Порог сохранён.')};
  const pct=(v:string,set:(x:string)=>void,aria:string)=><span className="inp pfx"><span className="muted">&gt;</span><input aria-label={aria} type="number" min={0} max={100} value={v} onChange={e=>set(e.target.value)}/><span className="muted">%</span></span>;
  return <div className="side-r slide" role="complementary" aria-label={'Порог '+title} style={{width:420}}>
   <div className="dh"><h2>{title}</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
@@ -266,7 +267,8 @@ function ThrPanel({t,csrf,onExpired,onClose,onDone}:{t:Threshold|null;csrf:strin
    {scope==='label'?<div><div className="lbl">Метка</div><Drop variant="inp" block aria="Метка" disabled={!!t} label={lab?lab.name:t?.scope_name??'выберите метку'} value={scopeId} options={(labels?.items??[]).map((l:Label)=>[l.label_id,l.name] as [string,string])} onChange={setScopeId}/></div>:null}
    {!state?<div className="two"><div><div className="lbl">Предупреждение</div>{pct(warn,setWarn,'Предупреждение, %')}</div><div><div className="lbl">Авария</div>{pct(crit,setCrit,'Авария, %')}</div></div>
     :<div><div className="lbl">Авария</div><div className="inp">{metric==='service_down'?'служба остановлена':'нет ответа'}</div></div>}
-   <div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div>
+   {!state?<div className="two"><div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится, предупреждение" label={holdName(Number(warnHold))} value={warnHold} options={holdOpts} onChange={setWarnHold}/></div><div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится, авария" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div></div>
+    :<div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div>}
   </div></div>
   <Err e={err}/>
   <Acts items={[{label:'Сохранить',primary:true,disabled:busy||scope!=='default'&&!scopeId,run:save},{label:'Отмена',run:onClose},
