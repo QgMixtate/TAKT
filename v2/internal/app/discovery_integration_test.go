@@ -620,8 +620,24 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if paused() {
 		t.Fatal("active target source must not be paused")
 	}
+	var other sources.CollectCredential
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/credentials", `{"name":"Alternate SSH","kind":"ssh","username":"other","secret":{"generate":true}}`, 201), &other)
+	pathTarget := "/api/v1/discovery/targets/" + tg.ID
+	change := fmt.Sprintf(`{"revision":%q,"credential_id":%q}`, cn.Revision, other.ID)
+	call("op51", "PATCH", pathTarget, change, 403)
+	call("admin", "PATCH", pathTarget, strings.Replace(change, "}", `,"disabled":false}`, 1), 422)
+	var changed sources.RemoteTarget
+	_ = json.Unmarshal(call("admin", "PATCH", pathTarget, change, 200), &changed)
+	if changed.ID != tg.ID || changed.Credential != other.ID || changed.Source == nil || *changed.Source != agentSource || changed.HostKey == nil || *changed.HostKey != hostKey || changed.CollectAt == nil || changed.Revision == cn.Revision {
+		t.Fatal("credential change lost target identity, trust or collection request")
+	}
+	call("admin", "PATCH", pathTarget, change, 412)
+	var restored sources.RemoteTarget
+	_ = json.Unmarshal(call("admin", "PATCH", pathTarget, fmt.Sprintf(`{"revision":%q,"credential_id":%q}`, changed.Revision, cred.ID), 200), &restored)
 	var dis sources.RemoteTarget
-	_ = json.Unmarshal(call("admin", "PATCH", "/api/v1/discovery/targets/"+tg.ID, `{"revision":"`+tl.Items[0].Revision+`","disabled":true}`, 200), &dis)
+	_ = json.Unmarshal(call("admin", "PATCH", pathTarget, `{"revision":"`+restored.Revision+`","disabled":true}`, 200), &dis)
+	call("admin", "PATCH", pathTarget, fmt.Sprintf(`{"revision":%q,"credential_id":%q}`, dis.Revision, other.ID), 422)
+	call("admin", "DELETE", "/api/v1/discovery/credentials/"+other.ID+"?revision="+other.Revision, "", 200)
 	if !paused() {
 		t.Fatal("disabled target source must be paused")
 	}

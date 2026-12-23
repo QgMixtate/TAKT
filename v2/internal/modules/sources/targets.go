@@ -266,6 +266,37 @@ FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.target_id=$2 AND h.tena
 	return (Store{}).Target(ctx, tx, tenant, id)
 }
 
+// SetTargetCredential закрепляет ручной выбор за целью и запрашивает сбор.
+// После ошибки входа автоподбор не должен заменить выбранную администратором УЗ.
+func (st Store) SetTargetCredential(ctx context.Context, tx pgx.Tx, tenant, id, revision, credential string) (RemoteTarget, error) {
+	if !identifier.Valid(id) {
+		return RemoteTarget{}, domain.NotFound
+	}
+	if !identifier.Valid(credential) || revision == "" {
+		return RemoteTarget{}, domain.Invalid
+	}
+	tag, err := tx.Exec(ctx, `UPDATE sources.remote_targets t
+SET credential_id=$4,auto=false,tried_credentials='{}',last_error=NULL,collect_requested_at=now(),revision=t.revision+1
+WHERE t.tenant_id=$1 AND t.target_id=$2 AND t.revision::text=$3 AND t.state<>'disabled' AND t.credential_id<>$4
+ AND EXISTS (SELECT 1 FROM sources.collect_credentials c
+ WHERE c.tenant_id=t.tenant_id AND c.credential_id=$4 AND c.active AND c.purpose='collect' AND c.kind=t.kind
+ AND (c.scope_all OR t.collector_id=ANY(c.scope_collectors) OR t.network_id=ANY(c.scope_networks)))`, tenant, id, revision, credential)
+	if err != nil {
+		return RemoteTarget{}, discoveryConflict(err)
+	}
+	t, err := st.Target(ctx, tx, tenant, id)
+	if err != nil {
+		return RemoteTarget{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		if t.Revision != revision {
+			return RemoteTarget{}, domain.Revision
+		}
+		return RemoteTarget{}, domain.Invalid
+	}
+	return t, nil
+}
+
 // DeleteTarget — удалить цель сбора (администратор, 16.12). Коллектор перестаёт получать её при следующем опросе;
 // источник цели (если регистрировался) остаётся в истории, собранные данные хоста — в реестре. Узлы этого адреса,
 // найденные обследованием, помечаются «автосбор выключен» — иначе автосбор завёл бы цель снова при следующем обследовании;

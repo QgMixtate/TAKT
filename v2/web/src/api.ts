@@ -1,5 +1,6 @@
 import validators from './generated/wire.cjs';
 import type {components as DetailComponents} from './generated/c09';
+import type {components as DiscoveryComponents} from './generated/c51';
 export type InventoryDetail=DetailComponents['schemas']['InventoryDetail'];
 import type { components } from './generated/c03';
 
@@ -437,7 +438,7 @@ export const api={
  checkCloud:(csrf:string,body:CloudAccountInput)=>call<CloudCheck>('/api/v1/cloud-accounts/check','CloudCheck',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  deleteRemoteTarget:(id:string,csrf:string,revision:string)=>call<{target_id:string;address:string;auto_excluded:number}>('/api/v1/discovery/targets/'+encodeURIComponent(id)+'?revision='+encodeURIComponent(revision),undefined,{method:'DELETE',headers:{'X-CSRF-Token':csrf}}), // 16.12
  collectTargetNow:(id:string,csrf:string)=>call<RemoteTarget>('/api/v1/discovery/targets/'+encodeURIComponent(id)+'/collect','RemoteTarget',{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),
- patchRemoteTarget:(id:string,csrf:string,body:{revision:string;disabled:boolean;reset_host_key?:boolean;reset_tls_cert?:boolean})=>call<RemoteTarget>('/api/v1/discovery/targets/'+encodeURIComponent(id),'RemoteTarget',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
+ patchRemoteTarget:(id:string,csrf:string,body:DiscoveryComponents['schemas']['RemoteTargetPatch'])=>call<RemoteTarget>('/api/v1/discovery/targets/'+encodeURIComponent(id),'RemoteTarget',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  discoveryNetworks:()=>call<DiscoveryNetworkPage>('/api/v1/discovery/networks','DiscoveryNetworkPage'),
  createDiscoveryNetwork:(csrf:string,body:{site_id:string;collector_id:string;name:string;cidr:string;probes:DiscoveryProbe[];schedule_minutes:number|null})=>call<DiscoveryNetwork>('/api/v1/discovery/networks','DiscoveryNetwork',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  patchDiscoveryNetwork:(id:string,csrf:string,body:{revision:string;name?:string;probes?:DiscoveryProbe[];schedule_minutes?:number;active?:boolean;auto_collect?:boolean;cidr?:string})=>call<DiscoveryNetwork>('/api/v1/discovery/networks/'+encodeURIComponent(id),'DiscoveryNetwork',{method:'PATCH',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),

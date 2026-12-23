@@ -343,16 +343,30 @@ func (r *Registry) targetHandlers() map[string]route51 {
 		})},
 		"PATCH /api/v1/discovery/targets/{target_id}": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			var body struct {
-				Revision     string `json:"revision"`
-				Disabled     bool   `json:"disabled"`
-				ResetHostKey bool   `json:"reset_host_key,omitempty"`
-				ResetTLSCert bool   `json:"reset_tls_cert,omitempty"` // WinRM: забыть сертификат, запомненный при первом подключении
+				Revision     string  `json:"revision"`
+				Disabled     *bool   `json:"disabled"`
+				CredentialID *string `json:"credential_id,omitempty"`
+				ResetHostKey bool    `json:"reset_host_key,omitempty"`
+				ResetTLSCert bool    `json:"reset_tls_cert,omitempty"` // WinRM: забыть сертификат, запомненный при первом подключении
 			}
 			if !readOperationBody(w, req, &body) {
 				return
 			}
 			r.discoveryDo(w, req, http.StatusOK, "sources:admin", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
-				t, e := src51.SetTargetState(ctx, tx, id.TenantID, req.PathValue("target_id"), body.Revision, body.Disabled, body.ResetHostKey || body.ResetTLSCert)
+				if body.CredentialID != nil {
+					if body.Disabled != nil || body.ResetHostKey || body.ResetTLSCert {
+						return nil, domain.Invalid
+					}
+					t, e := src51.SetTargetCredential(ctx, tx, id.TenantID, req.PathValue("target_id"), body.Revision, *body.CredentialID)
+					if e == nil {
+						e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.target_credential_changed", "remote_target", t.ID)
+					}
+					return t, e
+				}
+				if body.Disabled == nil {
+					return nil, domain.Invalid
+				}
+				t, e := src51.SetTargetState(ctx, tx, id.TenantID, req.PathValue("target_id"), body.Revision, *body.Disabled, body.ResetHostKey || body.ResetTLSCert)
 				if e == nil {
 					action := "discovery.target_changed"
 					if body.ResetHostKey {

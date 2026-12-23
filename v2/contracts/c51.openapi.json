@@ -1,0 +1,73 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SurveyScan C51 — цели сбора",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/discovery/targets/{target_id}": {
+      "patch": {
+        "operationId": "patchRemoteTarget",
+        "summary": "Изменить состояние цели или закрепить за ней другую учётную запись",
+        "description": "Требуется sources:admin. Смена УЗ запрашивает внеочередной сбор и отключает автоподбор для цели. Состояние и доверие меняются отдельным запросом.",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          { "name": "target_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RemoteTargetPatch" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Обновлённая цель с новой ревизией",
+            "content": {
+              "application/json": { "schema": { "$ref": "./c51-discovery.schema.json#/$defs/RemoteTarget" } }
+            }
+          },
+          "400": { "description": "Некорректное тело запроса" },
+          "401": { "description": "Требуется вход" },
+          "403": { "description": "Недостаточно прав или неверный CSRF-заголовок" },
+          "404": { "description": "Цель не найдена" },
+          "409": { "description": "Конфликт изменения цели" },
+          "412": { "description": "Ревизия устарела" },
+          "422": { "description": "Несовместимые действия, отключённая цель или неподходящая учётная запись" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Session": { "type": "apiKey", "in": "cookie", "name": "surveyscan_session" }
+    },
+    "schemas": {
+      "RemoteTargetPatch": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["revision", "disabled"],
+            "properties": {
+              "revision": { "type": "string", "pattern": "^[0-9]+$" },
+              "disabled": { "type": "boolean" },
+              "reset_host_key": { "type": "boolean" },
+              "reset_tls_cert": { "type": "boolean" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["revision", "credential_id"],
+            "properties": {
+              "revision": { "type": "string", "pattern": "^[0-9]+$" },
+              "credential_id": { "type": "string", "format": "uuid" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {Drop,Th,n,seen} from './mk';
-import {api,ApiError,errorMessage,c58,type CollectKind,type RemoteTarget,type TargetLabel} from './api';
+import {api,ApiError,errorMessage,c58,type CollectCredential,type CollectKind,type RemoteTarget,type TargetLabel} from './api';
 import {collectPending,errName} from './discovery';
 import {collectorLabel} from './ui';
 
@@ -88,21 +88,52 @@ const shut=(e:React.MouseEvent)=>{(e.currentTarget.closest('details') as HTMLDet
 
 function TargetSide({t,host,cred,collector,csrf,isAdmin,canRun,onError,onClose,onChanged,onRemoved}:{t:RemoteTarget;host:string|null;cred:string;collector:string;csrf:string;isAdmin:boolean;canRun:boolean;onError:(e:unknown)=>void;onClose:()=>void;onChanged:()=>void;onRemoved:(msg:string)=>void}){
  const [busy,setBusy]=useState(false),[dialog,setDialog]=useState(false),[err,setErr]=useState<unknown>(null);
+ const [edit,setEdit]=useState<{revision:string;choices:CollectCredential[];selected:string}|null>(null);
+ const [saved,setSaved]=useState('');
  const s=stateOf(t);
  const run=async(f:()=>Promise<unknown>,after:()=>void=onChanged)=>{setBusy(true);setErr(null);try{await f();after()}catch(e){setErr(e);onError(e)}finally{setBusy(false)}};
  const patch=(body:{disabled:boolean;reset_host_key?:boolean;reset_tls_cert?:boolean})=>run(()=>api.patchRemoteTarget(t.target_id,csrf,{revision:t.revision,...body}));
+ const chooseCredential=()=>run(async()=>{
+  setSaved('');
+  const {items}=await api.collectCredentials();
+  const choices=items.filter(c=>c.active&&c.purpose==='collect'&&c.kind===t.kind&&c.credential_id!==t.credential_id&&
+   (c.scope.all||c.scope.collector_ids.includes(t.collector_id)||(t.network_id!==null&&c.scope.network_ids.includes(t.network_id))));
+  setEdit({revision:t.revision,choices,selected:''});
+ },()=>{});
+ const saveCredential=()=>{
+  if(!edit?.selected||edit.revision!==t.revision)return;
+  void run(async()=>{
+   const updated=await api.patchRemoteTarget(t.target_id,csrf,{revision:edit.revision,credential_id:edit.selected});
+   if(updated.credential_id!==edit.selected)throw new Error('Учётные данные не изменились.');
+   setEdit(null);
+   setSaved(updated.credential_id);
+  });
+ };
  const tag=s==='off'?<span className="tag">отключена</span>:s==='error'?<span className="tag m">{errShort(t.last_error??'')}</span>:s==='waiting'?<span className="tag y">ждёт первого сбора</span>:<span className="tag g">собирается</span>;
  const tls=['winrm','vsphere','ovirt','proxmox','redfish','kubernetes'].includes(t.kind)&&t.tls_cert_origin==='first_use';
  return <div className="side-r slide" role="complementary" aria-label={'Цель '+(host??t.address)} style={{width:420}}>
   <div className="dh"><h2>{host??t.address}</h2>{tag}<button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
   <div className="sub">{[t.address+(t.port&&![22,5986,161,443].includes(t.port)?':'+t.port:''),method[t.kind],collector].filter(Boolean).join(' · ')}</div>
   <div className="card"><div className="lst">
-   <div>Учётные данные<b>{cred||'—'}</b></div>
+   <div>Учётные данные<b>{cred||'—'}</b>{isAdmin&&s!=='off'&&!edit?<button className="a" disabled={busy} onClick={chooseCredential}>Изменить</button>:null}</div>
    {t.last_error&&s!=='off'?<div>Ошибка<b style={{whiteSpace:'normal',textAlign:'right'}}>{errName(t.last_error)}</b></div>:null}
    <div>Успешный сбор<b>{t.last_collected_at?ddmm(t.last_collected_at):'не было'}</b></div>
    <div>Расписание<b>{s==='off'?'не собирается':schedule(t)}</b></div>
   </div></div>
+  {isAdmin&&edit?<div className="card" style={{padding:14,display:'grid',gap:10}}>
+   {edit.revision!==t.revision||s==='off'?<div role="alert">Цель изменилась. Отмените выбор и откройте его заново.</div>:edit.choices.length?
+    <><label>Новые учётные данные<select className="inp" disabled={busy} value={edit.selected} onChange={e=>setEdit({...edit,selected:e.target.value})}>
+     <option value="">Выберите запись</option>
+     {edit.choices.map(c=><option key={c.credential_id} value={c.credential_id}>{c.name}</option>)}
+    </select></label>
+    <div className="muted">Выбранная запись закрепится за этой целью. При ошибке входа автоматической замены не будет.</div>
+    <button className="btn p" disabled={busy||!edit.selected} onClick={saveCredential}>Сохранить и собрать</button></>:
+    <div role="status">Нет других активных записей для {method[t.kind]}. Проверьте назначение и область в разделе «Учётные данные».</div>}
+   <button className="btn" disabled={busy} onClick={()=>{setEdit(null);setErr(null)}}>Отмена</button>
+  </div>:null}
+  {saved&&saved===t.credential_id?<div role="status">Учётные данные изменены. Повторный сбор запрошен.</div>:null}
   {err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
+  {!edit?<>
   <div style={{display:'flex',gap:8}}>
    {canRun&&s!=='off'?<button className="btn p" disabled={busy||collectPending(t)} onClick={()=>void run(()=>api.collectTargetNow(t.target_id,csrf))}>{collectPending(t)?'Сбор запрошен…':'Проверить сейчас'}</button>:null}
    {isAdmin?<button className="btn r" disabled={busy} onClick={()=>{setErr(null);setDialog(true)}}>Удалить…</button>:null}
@@ -112,6 +143,7 @@ function TargetSide({t,host,cred,collector,csrf,isAdmin,canRun,onError,onClose,o
     {tls?<button className="menu-item" onClick={e=>{shut(e);if(confirm('Сбросить запомненный сертификат '+t.address+'? Делайте это, только если сертификат сменился законно.'))void patch({disabled:s==='off',reset_tls_cert:true})}}>Сбросить сертификат</button>:null}
    </div></details>:null}
   </div>
+  </>:null}
   {dialog?<div className="modal-back" role="presentation"><div className="modal mk-modal" role="dialog" aria-modal="true" aria-label={'Удалить цель '+t.address}>
    <h2>Удалить цель {host??t.address}</h2>
    <ul className="risk"><li>{collector?collectorLabel(collector):'коллектор'} перестаёт собирать {t.address}</li><li>собранные данные остаются в реестре</li><li>автосбор для адреса выключается</li></ul>
