@@ -54,7 +54,7 @@ enterprise HA/geo/shards не блокируют его, основы не те�
 Актуальное состояние — [docs/STATUS.md](docs/STATUS.md), передача — актуальный handoff в docs/plans/surveyscan-v2/handoffs/.
 
 Инварианты: миграции 0000+ неизменяемы, новая — только следующим номером (сдвигать приватную фикстуру update_smoke);
-C03/C09/C12 контракты заморожены; inventory12_enabled по умолчанию false; живые проверки стенда (ВМ пользователя)
+C03/C09/C12 контракты заморожены; при новой регистрации коллектора по коду inventory12_enabled=true (решение 21.12.2026), для старых конфигураций без поля и центра сохраняется false; живые проверки стенда (ВМ пользователя)
 различать с песочницей и CI; стенд — vm_center.py (--persistent), см. runbook C15-vm-stand-runbook.md.
 Прежние ограничения worktree /workspace/surveyscan(-c15) эпохи Codex — в AGENTS_HISTORY.md.
 

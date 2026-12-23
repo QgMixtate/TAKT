@@ -132,7 +132,8 @@ func Register(ctx context.Context, o RegisterOptions) (string, error) {
 			return "", e
 		}
 	}
-	cfg := Config{SourceID: source, CredentialState: filepath.Join(o.StateDir, "credentials"), SigningKey: filepath.Join(o.Dir, "origin-signing.key"), Listen: o.Listen,
+	// Регистрация по коду создаёт управляемую идентичность. Для сбора целей нужен профиль 1.2.
+	cfg := Config{Inventory12: true, SourceID: source, CredentialState: filepath.Join(o.StateDir, "credentials"), SigningKey: filepath.Join(o.Dir, "origin-signing.key"), Listen: o.Listen,
 		CenterURL: strings.TrimRight(o.CenterURL, "/"), Certificate: filepath.Join(o.Dir, "collector.pem"), PrivateKey: filepath.Join(o.Dir, "collector.key"),
 		CA: filepath.Join(o.Dir, "ca.pem"), Spool: filepath.Join(o.StateDir, "spool"), Limit: 64 << 20}
 	b, _ := json.MarshalIndent(cfg, "", "  ")

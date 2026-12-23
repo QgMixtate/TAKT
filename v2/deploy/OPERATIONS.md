@@ -273,6 +273,10 @@ Match User scanprobe Address 10.170.108.2
 2. Collector (Linux, программа из выпуска):
    `sudo SURVEYSCAN_REGISTRATION_CODE=<код> surveyscan-collector register --center https://<центр> --fingerprint <отпечаток> --dir /etc/surveyscan-collector --state /var/lib/surveyscan-collector`
    → ключи создаются на этой машине, регистрация и enroll в центре, конфигурация `collector.json` и ключи — 0600.
+   При новой регистрации по коду коллектор записывает `inventory12_enabled: true`. Для инвентаризации 1.2
+   центр тоже должен поддерживать этот протокол. Обновление бинарника сохраняет существующий файл.
+   Если после регистрации есть пульс, но в журнале повторяется `inventory_waiting_profile`, проверьте
+   этот параметр на обеих сторонах. В старом файле отсутствие поля означает `false`.
    Затем служба `surveyscan-collector` (deploy/systemd).
 3. Агент (через collector площадки — агенту не нужен доступ к центру):
    `sudo SURVEYSCAN_REGISTRATION_CODE=<код> surveyscan-agent register --collector https://<collector>:8443 --fingerprint <отпечаток> --config /etc/surveyscan-agent/agent.json --state /var/lib/surveyscan-agent`

@@ -135,6 +135,19 @@ func TestC52RegistrationCodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("Inventory12", func(t *testing.T) {
+		raw, err := os.ReadFile(filepath.Join(opts.Dir, "collector.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg collector.Config
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.Inventory12 || cfg.CredentialState == "" || cfg.SigningKey == "" {
+			t.Fatal("collector registered by code must enable inventory 1.2 with a managed signing identity")
+		}
+	})
 	for _, name := range []string{"collector.json", "collector.key", "origin-signing.key", "collector.pem", "ca.pem"} {
 		st, err := os.Stat(filepath.Join(opts.Dir, name))
 		if err != nil || st.Mode().Perm() != 0o600 {
