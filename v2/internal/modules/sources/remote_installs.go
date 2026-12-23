@@ -157,6 +157,27 @@ func PinnedRemoteKeys(ctx context.Context, tx pgx.Tx, tenant, address string) (h
 	return hostKey, cert, e
 }
 
+// ErrCredentialNotAllowed — учётка не «для установки», другого вида, отключена или адрес вне её области.
+var ErrCredentialNotAllowed = errors.New("credential not allowed for address")
+
+// RemoteInstallUser — №276: логин сохранённой учётки «для установки». Каждый адрес обязан лежать в активном сегменте
+// из области учётки (сам сегмент или сегмент её коллектора), иначе сохранённый пароль ушёл бы на произвольный узел.
+func (Store) RemoteInstallUser(ctx context.Context, tx pgx.Tx, tenant, credential, kind string, addrs []string) (string, error) {
+	if !identifier.Valid(credential) {
+		return "", domain.Invalid
+	}
+	var user string
+	e := tx.QueryRow(ctx, `SELECT c.username FROM sources.collect_credentials c
+WHERE c.tenant_id=$1 AND c.credential_id=$2 AND c.kind=$3 AND c.active AND c.purpose='install'
+ AND NOT EXISTS(SELECT 1 FROM unnest($4::inet[]) a(ip) WHERE NOT EXISTS(SELECT 1 FROM sources.discovery_networks n
+  WHERE n.tenant_id=c.tenant_id AND n.active AND a.ip<<=n.cidr AND (n.network_id=ANY(c.scope_networks) OR n.collector_id=ANY(c.scope_collectors))))`,
+		tenant, credential, kind, addrs).Scan(&user)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return "", ErrCredentialNotAllowed
+	}
+	return user, e
+}
+
 // ClaimRemoteInstall — центр берёт установку из очереди; false — её уже остановили или закрыли.
 func (Store) ClaimRemoteInstall(ctx context.Context, tx pgx.Tx, tenant, id string) (bool, error) {
 	tag, e := tx.Exec(ctx, `UPDATE sources.remote_installs SET step='connect',started_at=now() WHERE tenant_id=$1 AND install_id=$2 AND state='running' AND step='queued'`, tenant, id)

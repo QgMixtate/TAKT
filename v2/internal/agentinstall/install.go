@@ -69,15 +69,17 @@ type claim struct {
 	Fingerprint string    `json:"center_fingerprint"`
 	Packages    []Package `json:"packages"`
 	checkOnly   bool      // «Проверить доступ» (макет 49): только вход, платформа и права администратора
+	refuseDC    bool      // №276: на контроллер домена не ставить
 }
 
 // Report — итог: шаг и код проблемы (без текста от узла).
 type Report struct {
-	OK         bool   `json:"ok"`
-	Step       string `json:"step"`
-	Problem    string `json:"problem,omitempty"`
-	HostKey    string `json:"host_key_sha256,omitempty"`
-	CertSHA256 string `json:"tls_cert_sha256,omitempty"`
+	OK               bool   `json:"ok"`
+	Step             string `json:"step"`
+	Problem          string `json:"problem,omitempty"`
+	HostKey          string `json:"host_key_sha256,omitempty"`
+	CertSHA256       string `json:"tls_cert_sha256,omitempty"`
+	DomainController bool   `json:"-"` // №276: проверка доступа нашла роль контроллера домена
 }
 
 // fail — остановка на шаге с кодом проблемы.
@@ -180,6 +182,7 @@ type Direct struct {
 	Secret      Secret
 	Packages    []Package // пакеты этого компонента
 	CheckOnly   bool      // только проверить доступ: вход, платформа, права sudo/администратора; ничего не ставится
+	AllowDC     bool      // №276: администратор разрешил установку на контроллер домена
 }
 
 func (m *Manager) progress(step string) {
@@ -204,7 +207,7 @@ func (m *Manager) RunDirect(ctx context.Context, d Direct) Report {
 		r.Problem = "invalid_job"
 		return r
 	}
-	return m.install(ctx, j, claim{Job: &j, Secret: d.Secret, Fingerprint: d.Fingerprint, Packages: d.Packages, checkOnly: d.CheckOnly}, sp, d.RegisterURL, r)
+	return m.install(ctx, j, claim{Job: &j, Secret: d.Secret, Fingerprint: d.Fingerprint, Packages: d.Packages, checkOnly: d.CheckOnly, refuseDC: !d.AllowDC && !d.CheckOnly}, sp, d.RegisterURL, r)
 }
 
 func (m *Manager) install(ctx context.Context, j Job, c claim, sp spec, registerURL string, r Report) Report {
@@ -467,6 +470,17 @@ func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collecto
 	}
 	if strings.TrimSpace(out) != "True" {
 		return fail{"check", "unsupported_platform"}
+	}
+	if c.checkOnly || c.refuseDC {
+		// №276: LanmanNT — контроллер домена (ServerNT — сервер, WinNT — рабочая станция); реестр виден без CIM
+		out, e = ps.RunPowerShell(ctx, `(Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions').ProductType`, 1024)
+		if e != nil {
+			return fail{"connect", winrmProblem(e)}
+		}
+		r.DomainController = strings.TrimSpace(out) == "LanmanNT"
+		if r.DomainController && c.refuseDC {
+			return fail{"check", "domain_controller"}
+		}
 	}
 	if e = m.checkCenter(ctx, sp, collectorURL, c.Fingerprint, true, func(s string) (string, error) { return ps.RunPowerShell(ctx, s, 65536) }); e != nil {
 		return e

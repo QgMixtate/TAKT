@@ -90,9 +90,13 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 	var mu sync.Mutex
 	stdins := []string{}
 	var winrmSeen []agentinstall.WinRMTarget
+	var sshSeen []string
 	hold, hold2 := make(chan struct{}), make(chan struct{})
 	f.registry.RemoteInstaller = &agentinstall.Manager{
 		DialSSH: func(_ context.Context, addr, user, _ string, s agentinstall.Secret) (agentinstall.Shell, error) {
+			mu.Lock()
+			sshSeen = append(sshSeen, addr+" "+user+" "+s.Password)
+			mu.Unlock()
 			if user == "bad" {
 				return nil, sshlinux.ErrAuth
 			}
@@ -281,6 +285,32 @@ func TestRemoteInstallAgentAndCollector(t *testing.T) {
 	}
 	// №189: WinRM — как у цели сбора на тот же адрес (Kerberos по HTTP 5985 и полное имя ПК), без отпечатка
 	f.registry.Secrets = app.FileSecrets{Dir: t.TempDir()}
+	// №276: сохранённая учётка «для установки» — только на адреса сегментов её области; учётка сбора не подходит
+	netID := identifier.New()
+	if _, e := f.pool.Exec(ctx, "INSERT INTO sources.discovery_networks(tenant_id,network_id,site_id,collector_id,name,cidr,probes) VALUES($1,$2,$3,$4,'install','10.170.108.128/28',ARRAY['tcp'])", tenant, netID, siteID, src); e != nil {
+		t.Fatal(e)
+	}
+	var icred, rcred sources.CollectCredential
+	_ = json.Unmarshal(admin("POST", "/api/v1/discovery/credentials", `{"name":"Linux install","kind":"ssh","username":"deploy","secret":{"password":"install-secret-276"},"purpose":"install","scope":{"all":false,"collector_ids":[],"network_ids":["`+netID+`"]}}`, 201), &icred)
+	_ = json.Unmarshal(admin("POST", "/api/v1/discovery/credentials", `{"name":"Linux RO","kind":"ssh","username":"ro","secret":{"password":"ro-secret-276"}}`, 201), &rcred)
+	credBody := func(addr, cred, extra string) string {
+		return `{"component":"collector","site_id":"` + siteID + `","addresses":["` + addr + `"],"method":"ssh","port":22,"credential_id":"` + cred + `","register_url":"https://center.example"` + extra + `}`
+	}
+	const checkURL, batchURL = "/api/v1/sources/remote-installs/check", "/api/v1/sources/remote-installs/batch"
+	_ = json.Unmarshal(admin("POST", checkURL, credBody("10.170.108.130", icred.ID, ""), 200), &checks)
+	mu.Lock()
+	last := sshSeen[len(sshSeen)-1]
+	mu.Unlock()
+	if len(checks.Items) != 1 || !checks.Items[0].OK || last != "10.170.108.130:22 deploy install-secret-276" {
+		t.Fatalf("saved credential %+v %q", checks, last)
+	}
+	for _, u := range []string{checkURL, batchURL} {
+		admin("POST", u, credBody("10.170.108.130-150", icred.ID, ""), 409)               // часть адресов вне сегмента
+		admin("POST", u, credBody("10.170.108.130", rcred.ID, ""), 409)                   // учётка сбора
+		admin("POST", u, credBody("10.170.108.130", identifier.New(), ""), 409)           // чужая
+		admin("POST", u, credBody("10.170.108.130", icred.ID, `,"username":"root"`), 422) // и учётка, и логин
+	}
+	admin("POST", batchURL, credBody("10.170.108.131", icred.ID, ""), 202)
 	var wcred sources.CollectCredential
 	_ = json.Unmarshal(admin("POST", "/api/v1/discovery/credentials", `{"name":"Windows RO","kind":"winrm","username":"AWM\\scan","secret":{"password":"winrm-secret-189"}}`, 201), &wcred)
 	admin("POST", "/api/v1/discovery/targets", `{"collector_id":"`+src+`","address":"10.170.108.33","kind":"winrm","credential_id":"`+wcred.ID+`","winrm_transport":"http_kerberos","tls_server_name":"win-33.awm.local"}`, 201)

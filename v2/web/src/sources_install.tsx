@@ -1,7 +1,7 @@
 import {matchCollector} from './install_collector';
 import {useEffect,useMemo,useState} from 'react';
 import {Th,n} from './mk';
-import {api,c58,ApiError,errorMessage,type C58Collector,type Segment,type InstallerList,type PortableScope,type RegistrationCode,type RemoteCheck,type RemoteInstall,type Source} from './api';
+import {api,c58,ApiError,errorMessage,type C58Collector,type CollectCredential,type Segment,type InstallerList,type PortableScope,type RegistrationCode,type RemoteCheck,type RemoteInstall,type Source} from './api';
 import {Drawer} from './discovery';
 import {DownloadsPanel,InstallPanel,installProblem} from './install';
 
@@ -91,7 +91,7 @@ export function InstallPage({tabs,csrf,sources,seed,onSeedUsed,onExpired}:{tabs:
     </tbody></table>
    </div></>}
   </div></div>
-  {panel?<RemoteSide key={panel.addresses+panel.site+(panel.kind??'')} init={panel} csrf={csrf} sites={sites} onClose={()=>setPanel(null)} onError={fail} onStarted={(id,count)=>{setPanel(null);setNote('Установка запущена: '+n(count)+' '+plural(count,'адрес','адреса','адресов')+'. Пароль в центре не сохранён.');setOpen(id);setTick(x=>x+1)}}/>:null}
+  {panel?<RemoteSide key={panel.addresses+panel.site+(panel.kind??'')} init={panel} csrf={csrf} sites={sites} onClose={()=>setPanel(null)} onError={fail} onStarted={(id,count)=>{setPanel(null);setNote('Установка запущена: '+n(count)+' '+plural(count,'адрес','адреса','адресов')+'. Введённый пароль в центре не сохраняется.');setOpen(id);setTick(x=>x+1)}}/>:null}
   {drawer==='files'?<Drawer eyebrow="Установка" title="Файлы установки" onClose={()=>setDrawer('')}><DownloadsPanel onExpired={onExpired}/></Drawer>:null}
   {drawer==='codes'?<Drawer eyebrow="Установка" title="Коды регистрации" onClose={()=>setDrawer('')}><InstallPanel embedded csrf={csrf} sources={sources} onExpired={onExpired}/></Drawer>:null}
  </div>;
@@ -131,6 +131,7 @@ function BatchView({b,csrf,onError,onBack,onRetry,onStopped}:{b:Batch;csrf:strin
 function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses:string;component?:RemoteInstall['component'];kind?:RemoteInstall['kind'];site?:string};csrf:string;sites:PortableScope[];onClose:()=>void;onError:(e:unknown)=>void;onStarted:(batch:string,count:number)=>void}){
  const [component,setComponent]=useState<RemoteInstall['component']>(init.component??'agent'),[kind,setKind]=useState<RemoteInstall['kind']>(init.kind??'winrm'),[addresses,setAddresses]=useState(init.addresses);
  const [user,setUser]=useState(''),[password,setPassword]=useState(''),[useKey,setUseKey]=useState(false),[key,setKey]=useState('');
+ const [creds,setCreds]=useState<CollectCredential[]>([]),[cred,setCred]=useState(''),[allowDC,setAllowDC]=useState(false); // №276
  const [scope,setScope]=useState(init.site??''),[manual,setManual]=useState('');
  const [custom,setCustom]=useState<{id:string;url:string}|null>(null);
  const [busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null),[checks,setChecks]=useState<RemoteCheck[]|null>(null);
@@ -140,6 +141,7 @@ function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses
  useEffect(()=>{
   c58.collectors().then(p=>{setCols(p.items);if(p.total>p.items.length)setNetError(true)}).catch(()=>setColError(true));
   c58.segments().then(p=>{if(p.total>p.items.length)setNetError(true);else setNets(p.items)}).catch(()=>setNetError(true));
+  api.collectCredentials().then(p=>setCreds(p.items.filter(c=>c.active&&c.purpose==='install'))).catch(()=>{});
   api.registrationCodes().then(p=>setCenterURL(p.center_url??'')).catch(()=>{});
  },[]);
  const list=useMemo(()=>expand(addresses),[addresses]),count=list?.length??0;
@@ -157,13 +159,15 @@ function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses
   const local=active.filter(c=>c.site_id===id);
   setManual(id&&local.length===1?local[0].collector_id:'');
  }
- useEffect(()=>{setChecks(null)},[component,site,collector,url,kind]);
- useEffect(()=>{if(kind==='winrm')setUseKey(false)},[kind]);
- const body=()=>({component,site_id:site,collector_source_id:component==='agent'?collector:undefined,addresses:list??[],method:kind,port:kind==='winrm'?5986:22,username:user.trim(),...(useKey?{private_key:key}:{password}),register_url:url.trim()});
- const ok=!!list&&!!user.trim()&&(useKey?!!key.trim():!!password)&&!!site&&(component==='collector'||!!collector)&&/^https:\/\//.test(url.trim());
+ useEffect(()=>{setChecks(null)},[component,site,collector,url,kind,cred]);
+ useEffect(()=>{setCred('');setAllowDC(false);if(kind==='winrm')setUseKey(false)},[kind]);
+ const body=()=>({component,site_id:site,collector_source_id:component==='agent'?collector:undefined,addresses:list??[],method:kind,port:kind==='winrm'?5986:22,...(cred?{credential_id:cred}:{username:user.trim(),...(useKey?{private_key:key}:{password})}),...(kind==='winrm'&&allowDC?{allow_domain_controller:true}:{}),register_url:url.trim()});
+ const authOk=!!cred||!!user.trim()&&(useKey?!!key.trim():!!password);
+ const ok=!!list&&authOk&&!!site&&(component==='collector'||!!collector)&&/^https:\/\//.test(url.trim());
  const go=async(f:()=>Promise<void>)=>{setBusy(true);setErr(null);try{await f()}catch(e){setErr(e);onError(e)}finally{setBusy(false)}};
  const seg=<T extends string>(aria:string,v:T,opts:[T,string][],set:(v:T)=>void)=><div className="seg" role="group" aria-label={aria}>{opts.map(([k,l])=><button key={k} type="button" className={v===k?'on':''} aria-pressed={v===k} onClick={()=>set(k)}>{l}</button>)}</div>;
  const field=(label:React.ReactNode,el:React.ReactNode)=><label style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>{label}{el}</label>;
+ const saved=creds.filter(c=>c.kind===kind),dcs=checks?.filter(c=>c.domain_controller)??[];
  const badCheck=checks?.filter(c=>!c.ok).length??0;
  return <div className="side-r slide" role="complementary" aria-label="Установить удалённо" style={{width:440}}>
   <div className="dh"><h2>Установить удалённо</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
@@ -171,10 +175,14 @@ function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses
   <form className="card" style={{padding:'12px 14px',display:'flex',flexDirection:'column',gap:12,overflow:'visible'}} autoComplete="off" onSubmit={e=>e.preventDefault()}>
    <div style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>Установить{seg('Установить',component,[['agent','Агент'],['collector','Коллектор']],setComponent)}</div>
    <div style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>Способ{seg('Способ',kind,[['winrm','WinRM'],['ssh','SSH']],setKind)}</div>
-   {field('Адреса · '+(list?n(count):addresses.trim()?'ошибка':'0'),<textarea className="inp mono" rows={4} aria-label="Адреса" value={addresses} onChange={e=>{setAddresses(e.target.value);setChecks(null)}} placeholder={'10.10.4.57\n10.10.4.60-10.10.4.69'} style={{borderColor:addresses.trim()&&!list?'var(--bad)':undefined}}/>)}
-   {field('Администратор ('+(kind==='ssh'?'SSH — с sudo':'WinRM — локальный администратор')+')',<input className="inp" aria-label="Администратор" value={user} onChange={e=>setUser(e.target.value)} autoComplete="off" placeholder={kind==='ssh'?'root или пользователь с sudo':'DOMAIN\\admin'}/>)}
+   {field('Адреса · '+(list?n(count):addresses.trim()?'ошибка':'0'),<textarea className="inp mono" rows={4} aria-label="Адреса" value={addresses} onChange={e=>{setAddresses(e.target.value);setChecks(null);setAllowDC(false)}} placeholder={'10.10.4.57\n10.10.4.60-10.10.4.69'} style={{borderColor:addresses.trim()&&!list?'var(--bad)':undefined}}/>)}
+   {saved.length?field('Учётка',<select className="inp" aria-label="Учётка" value={cred} onChange={e=>setCred(e.target.value)}>
+    <option value="">Ввести вручную</option>
+    {saved.map(c=><option key={c.credential_id} value={c.credential_id}>{c.name} · {c.username}</option>)}
+   </select>):<div className="muted" style={{fontSize:12}}>Сохранённых учёток «для установки» по {kind==='winrm'?'WinRM':'SSH'} нет: их заводят в «Источники → Учётные данные».</div>}
+   {cred?null:<>{field('Администратор ('+(kind==='ssh'?'SSH — с sudo':'WinRM — локальный администратор')+')',<input className="inp" aria-label="Администратор" value={user} onChange={e=>setUser(e.target.value)} autoComplete="off" placeholder={kind==='ssh'?'root или пользователь с sudo':'DOMAIN\\admin'}/>)}
    {useKey?field(<span style={{display:'flex',justifyContent:'space-between'}}>Закрытый ключ SSH · не сохраняется<button type="button" className="a" onClick={()=>setUseKey(false)}>пароль</button></span>,<textarea className="inp mono" rows={4} aria-label="Закрытый ключ SSH" value={key} onChange={e=>setKey(e.target.value)}/>)
-    :field(<span style={{display:'flex',justifyContent:'space-between'}}>Пароль · не сохраняется{kind==='ssh'?<button type="button" className="a" onClick={()=>setUseKey(true)}>ключ SSH</button>:null}</span>,<input className="inp" type="password" aria-label="Пароль" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password"/>)}
+    :field(<span style={{display:'flex',justifyContent:'space-between'}}>Пароль · не сохраняется{kind==='ssh'?<button type="button" className="a" onClick={()=>setUseKey(true)}>ключ SSH</button>:null}</span>,<input className="inp" type="password" aria-label="Пароль" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password"/>)}</>}
    {field('Площадка',<select className="inp" aria-label="Площадка" value={site} onChange={e=>chooseSite(e.target.value)}>{sites.map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select>)}
    {component==='agent'?<>
     {field('Коллектор',<select className="inp" aria-label="Коллектор" value={manual} onChange={e=>{setManual(e.target.value);setCustom(null);setScope('')}}>
@@ -187,14 +195,16 @@ function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses
     {cols&&!collectors.length?<div className="note" role="status">На площадке нет активного коллектора — агент регистрируется через коллектор своей площадки.{otherSites.length?<> Коллектор есть: {otherSites.map(([id,name],i)=><span key={id}>{i?', ':''}<button type="button" className="a" onClick={()=>chooseSite(id)}>{name}</button></span>)}</>:' Сначала установите коллектор.'}</div>:null}
     {field('Адрес коллектора',<input className="inp mono" aria-label="Адрес коллектора" value={url} disabled={!chosen} placeholder="https://адрес:8443" onChange={e=>{setManual(collector);setCustom({id:collector,url:e.target.value})}}/>)}
    </>:field('Адрес центра для коллектора'+(centerURL?'':' · центр не знает свой адрес — укажите машинный (TLS) порт'),<input className="inp mono" aria-label="Адрес центра" value={url} onChange={e=>{setCenterEdit(e.target.value);setChecks(null)}} placeholder="https://10.170.108.20:39345"/>)}
+   {kind==='winrm'?<label style={{display:'flex',gap:8,alignItems:'center',fontSize:12.5}}><input type="checkbox" checked={allowDC} onChange={e=>setAllowDC(e.target.checked)}/>Разрешить установку на контроллер домена</label>:null}
   </form>
-  {err?<div className="err" role="alert">{err instanceof ApiError&&err.status===409?'На один из адресов установка уже идёт или в выпуске нет пакетов этого компонента.':errorMessage(err)}</div>:null}
+  {err?<div className="err" role="alert">{err instanceof ApiError&&err.status===409&&err.code!=='CREDENTIAL_NOT_ALLOWED'?'На один из адресов установка уже идёт или в выпуске нет пакетов этого компонента.':errorMessage(err)}</div>:null}
   <div style={{display:'flex',gap:8}}>
    <button className="btn p" disabled={busy||!ok} onClick={()=>void go(async()=>{const r=await api.startRemoteBatch(csrf,body());setPassword('');setKey('');onStarted(r.batch_id,r.count)})}>Установить · {n(count)}</button>
-   <button className="btn" disabled={busy||!list||!user.trim()||(useKey?!key.trim():!password)} onClick={()=>void go(async()=>{setChecks(null);const r=await api.checkRemoteInstall(csrf,body());setChecks(r.items)})}>{busy&&!checks?'Проверка…':'Проверить доступ'}</button>
+   <button className="btn" disabled={busy||!list||!authOk} onClick={()=>void go(async()=>{setChecks(null);const r=await api.checkRemoteInstall(csrf,body());setChecks(r.items)})}>{busy&&!checks?'Проверка…':'Проверить доступ'}</button>
   </div>
+  {dcs.length&&!allowDC?<div className="note" role="alert">{dcs.map(c=>c.address).join(', ')} — {dcs.length>1?'контроллеры':'контроллер'} домена. Установка на {dcs.length>1?'них':'него'} не пойдёт, пока вы не разрешите её отметкой выше.</div>:null}
   {checks?<div className="card" aria-label="Проверка доступа"><h3>Проверка доступа<span className="r">{badCheck?n(badCheck)+' без доступа':'доступ есть на всех'}</span></h3><div className="lst">
-   {checks.map(c=><div key={c.address}><span className="mono">{c.address}</span><b style={{color:c.ok?'var(--ok)':'var(--bad)'}}>{c.ok?'доступ есть':c.problem==='host_unreachable'?'нет доступа по '+(kind==='winrm'?'WinRM (5986)':'SSH (22)'):c.problem==='not_admin'?'недостаточно прав':c.problem==='center_unreachable'?'центр '+(url.trim()||centerURL)+' не отвечает с хоста: машинный TLS-порт, брандмауэр':c.problem==='timeout'?'проверка не уложилась в 45 с':installProblem(c.problem)}</b></div>)}
+   {checks.map(c=><div key={c.address}><span className="mono">{c.address}</span><b style={{color:c.ok?'var(--ok)':'var(--bad)'}}>{c.ok?'доступ есть'+(c.domain_controller?' · контроллер домена':''):c.problem==='host_unreachable'?'нет доступа по '+(kind==='winrm'?'WinRM (5986)':'SSH (22)'):c.problem==='not_admin'?'недостаточно прав':c.problem==='center_unreachable'?'центр '+(url.trim()||centerURL)+' не отвечает с хоста: машинный TLS-порт, брандмауэр':c.problem==='timeout'?'проверка не уложилась в 45 с':installProblem(c.problem)}</b></div>)}
   </div></div>:null}
  </div>;
 }

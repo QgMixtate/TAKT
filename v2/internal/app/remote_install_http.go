@@ -40,6 +40,9 @@ type remoteInstallBody struct {
 	RegisterURL string `json:"register_url"`
 	// макет 49: «Адреса · N» — адреса и диапазоны (10.10.4.60-10.10.4.69 или 10.10.4.60-69) для пакета установок
 	Addresses []string `json:"addresses"`
+	// №276: сохранённая учётка «для установки» вместо логина и пароля; разрешение ставить на контроллер домена
+	Credential string `json:"credential_id"`
+	AllowDC    bool   `json:"allow_domain_controller"`
 }
 
 // remoteBatchMax — адресов в одном пакете установок / проверке доступа; remoteBatchWorkers — установок одновременно.
@@ -176,12 +179,46 @@ func (r *Registry) remoteInstallHandlers() map[string]route51 {
 func remoteSecret(w http.ResponseWriter, b *remoteInstallBody) (agentinstall.Secret, bool) {
 	secret := agentinstall.Secret{Password: b.Password, PrivateKey: b.PrivateKey, Passphrase: b.Passphrase}
 	b.Password, b.PrivateKey, b.Passphrase = "", "", ""
+	if b.Credential != "" { // секрет — из хранилища, savedCredential
+		if b.Username != "" || secret != (agentinstall.Secret{}) {
+			access.APIError(w, 422, "INVALID_INPUT")
+			return secret, false
+		}
+		return secret, true
+	}
 	if secret.Password == "" && secret.PrivateKey == "" || len(secret.Password) > 256 || len(secret.PrivateKey) > 16<<10 || len(secret.Passphrase) > 256 ||
 		b.Method == "winrm" && secret.Password == "" {
 		access.APIError(w, 422, "INVALID_INPUT")
 		return secret, false
 	}
 	return secret, true
+}
+
+// savedCredential — №276: логин и секрет сохранённой учётки (b.Credential); без неё ничего не меняет.
+// false — ответ уже отправлен.
+func (r *Registry) savedCredential(ctx context.Context, tx pgx.Tx, w http.ResponseWriter, req *http.Request, id accessport.Identity, b *remoteInstallBody, addrs []string, secret *agentinstall.Secret) bool {
+	if b.Credential == "" {
+		return true
+	}
+	user, e := src51.RemoteInstallUser(ctx, tx, id.TenantID, b.Credential, b.Method, addrs)
+	if errors.Is(e, sources.ErrCredentialNotAllowed) {
+		access.APIError(w, 409, "CREDENTIAL_NOT_ALLOWED")
+		return false
+	}
+	if e == nil {
+		e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.credential_issued", "collect_credential", b.Credential)
+	}
+	if e != nil {
+		cmdbError(w, req, e)
+		return false
+	}
+	s, e := r.cloudSecret(ctx, id.TenantID, b.Credential)
+	if e != nil {
+		access.APIError(w, 503, "TEMPORARILY_UNAVAILABLE")
+		return false
+	}
+	b.Username, *secret = user, agentinstall.Secret{Password: s.Password, PrivateKey: s.PrivateKey, Passphrase: s.Passphrase}
+	return true
 }
 
 // startRemoteInstall — одна установка (address) или пакет (addresses, макет 49): все установки пакета создаются в одной
@@ -225,6 +262,9 @@ func (r *Registry) startRemoteInstall(w http.ResponseWriter, req *http.Request) 
 		return
 	}
 	defer tx.Rollback(ctx)
+	if !r.savedCredential(ctx, tx, w, req, id, &b, addrs, &secret) {
+		return
+	}
 	batchID := ""
 	if batch {
 		batchID = identifier.New()
@@ -247,7 +287,7 @@ func (r *Registry) startRemoteInstall(w http.ResponseWriter, req *http.Request) 
 			batchID = job.ID
 		}
 		d := agentinstall.Direct{Job: agentinstall.Job{ID: job.ID, IP: job.Address, Kind: job.Kind, Port: job.Port, Username: job.Username, Code: job.Code, HostKey: job.HostKey, CertSHA256: job.CertSHA256},
-			Component: job.Component, RegisterURL: job.RegisterURL, Fingerprint: r.Machine.Fingerprint, Secret: secret, Packages: pkgs}
+			Component: job.Component, RegisterURL: job.RegisterURL, Fingerprint: r.Machine.Fingerprint, Secret: secret, Packages: pkgs, AllowDC: b.AllowDC}
 		if e = winrmLikeTarget(ctx, tx, id.TenantID, &d.Job); e != nil {
 			cmdbError(w, req, e)
 			return
@@ -342,6 +382,8 @@ type RemoteCheck struct {
 	OK      bool   `json:"ok"`
 	Step    string `json:"step"`
 	Problem string `json:"problem"`
+	// №276: узел — контроллер домена (Windows)
+	DomainController bool `json:"domain_controller"`
 }
 
 // remoteCheckBudget — предельное время «Проверить доступ» для всего пакета адресов (меньше 60 с прокси Web).
@@ -359,7 +401,7 @@ func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) 
 	}
 	addrs, ok := expandRemoteAddresses(append(b.Addresses, b.Address))
 	if !ok || b.Method != "ssh" && b.Method != "winrm" || b.Port < 1 || b.Port > 65535 || b.Method == "winrm" && b.Port != 5986 ||
-		b.Username == "" || len(b.Username) > 128 || b.Component != "agent" && b.Component != "collector" {
+		b.Username == "" && b.Credential == "" || len(b.Username) > 128 || b.Component != "agent" && b.Component != "collector" {
 		access.APIError(w, 422, "INVALID_INPUT")
 		return
 	}
@@ -375,6 +417,9 @@ func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) 
 		return
 	}
 	defer tx.Rollback(ctx)
+	if !r.savedCredential(ctx, tx, w, req, id, &b, addrs, &secret) {
+		return
+	}
 	checkURL := strings.TrimRight(strings.TrimSpace(b.RegisterURL), "/") // №188: адрес центра для collector — тоже проверяется
 	if checkURL == "" && b.Component == "collector" {
 		checkURL = r.Machine.CenterURL
@@ -427,7 +472,7 @@ start:
 				return // ответ по сроку — timeout
 			}
 			mu.Lock()
-			out[i] = RemoteCheck{Address: d.Job.IP, OK: rep.OK, Step: rep.Step, Problem: rep.Problem}
+			out[i] = RemoteCheck{Address: d.Job.IP, OK: rep.OK, Step: rep.Step, Problem: rep.Problem, DomainController: rep.DomainController}
 			mu.Unlock()
 		}(i, d)
 	}

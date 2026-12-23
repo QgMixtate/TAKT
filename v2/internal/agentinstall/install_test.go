@@ -462,3 +462,31 @@ func TestWindowsTrustLikeCollectTarget(t *testing.T) {
 		}
 	}
 }
+
+// №276: на контроллер домена установка идёт только с явным разрешением; проверка доступа сообщает роль.
+func TestDomainController(t *testing.T) {
+	for _, tc := range []struct {
+		product          string
+		check, allow, dc bool
+		refused          bool
+	}{
+		{product: "LanmanNT\r\n", check: true, dc: true},
+		{product: "ServerNT\r\n", check: true},
+		{product: "LanmanNT\r\n", dc: true, refused: true},
+		{product: "LanmanNT\r\n", allow: true},
+		{product: "ServerNT\r\n"},
+	} {
+		ps := &fakePS{answer: func(s string) (string, error) {
+			if strings.Contains(s, "ProductOptions") {
+				return tc.product, nil
+			}
+			return "True\n", nil
+		}}
+		m := manager(nil, &fakeShell{}, ps)
+		r := m.RunDirect(context.Background(), Direct{Job: Job{ID: "1", IP: "10.0.0.10", Kind: "winrm", Port: 5986, Username: "adm", Code: code},
+			Component: "agent", RegisterURL: "https://10.0.0.2:8443", Fingerprint: strings.Repeat("ab", 32), Secret: Secret{Password: "x"}, CheckOnly: tc.check, AllowDC: tc.allow})
+		if r.DomainController != tc.dc || (r.Problem == "domain_controller") != tc.refused || tc.check && !r.OK {
+			t.Fatalf("%+v: %+v", tc, r)
+		}
+	}
+}

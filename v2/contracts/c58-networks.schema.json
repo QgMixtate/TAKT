@@ -2658,7 +2658,7 @@
     "items"
    ],
    "additionalProperties": false,
-   "description": "GET /api/v1/sources/remote-installs (sources:read): последние 300 удалённых установок (решение 16.12). POST /api/v1/sources/remote-installs (sources:admin, 202): component, site_id, collector_source_id (агент), address, method ssh|winrm, port, username, password|private_key[,passphrase], register_url — ставит центр, учётка не хранится. Макеты 49–50: POST /api/v1/sources/remote-installs/batch (sources:admin, 202 RemoteInstallBatch) — те же поля, но addresses: адреса и диапазоны (a-b или a-последний октет, до 64), установки пакета с общим batch_id ставятся по 4 одновременно, step: queued → connect → upload → install → verify; POST /api/v1/sources/remote-installs/check (sources:admin, RemoteCheckPage) — «Проверить доступ»: вход, платформа, права администратора, без установки (для collector — и адрес центра с узла, №188: problem center_unreachable | center_fingerprint_mismatch | center_url_invalid на шаге check; register_url по умолчанию — center_url центра); POST /api/v1/sources/remote-installs/batches/{batch_id}/stop (sources:admin, RemoteBatchStopped) — установки пакета в очереди закрываются (problem stopped)."
+   "description": "GET /api/v1/sources/remote-installs (sources:read): последние 300 удалённых установок (решение 16.12). POST /api/v1/sources/remote-installs (sources:admin, 202): component, site_id, collector_source_id (агент), address, method ssh|winrm, port, username, password|private_key[,passphrase], register_url — ставит центр, введённая учётка не хранится. №276: вместо username и password|private_key — credential_id сохранённой учётки «для установки» (адрес вне сегментов её области — 409 CREDENTIAL_NOT_ALLOWED); на контроллер домена Windows установка идёт только с allow_domain_controller=true, иначе problem domain_controller на шаге check; проверка доступа возвращает domain_controller. Макеты 49–50: POST /api/v1/sources/remote-installs/batch (sources:admin, 202 RemoteInstallBatch) — те же поля, но addresses: адреса и диапазоны (a-b или a-последний октет, до 64), установки пакета с общим batch_id ставятся по 4 одновременно, step: queued → connect → upload → install → verify; POST /api/v1/sources/remote-installs/check (sources:admin, RemoteCheckPage) — «Проверить доступ»: вход, платформа, права администратора, без установки (для collector — и адрес центра с узла, №188: problem center_unreachable | center_fingerprint_mismatch | center_url_invalid на шаге check; register_url по умолчанию — center_url центра); POST /api/v1/sources/remote-installs/batches/{batch_id}/stop (sources:admin, RemoteBatchStopped) — установки пакета в очереди закрываются (problem stopped)."
   },
   "RemoteInstallBatch": {
    "type": "object",
@@ -2697,13 +2697,17 @@
     },
     "problem": {
      "type": "string"
+    },
+    "domain_controller": {
+     "type": "boolean"
     }
    },
    "required": [
     "address",
     "ok",
     "step",
-    "problem"
+    "problem",
+    "domain_controller"
    ],
    "additionalProperties": false
   },

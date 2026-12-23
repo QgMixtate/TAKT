@@ -539,6 +539,9 @@ surveyscanctl device ignore  --context-file CTX --network SEGMENT --ips 10.0.0.1
 ## 25. «Установить агент» с коллектора (C58.05) [CI: unit (SSH/WinRM — поддельные узлы), integration, mTLS; на живых узлах и стенде — не проверено]
 Решение пользователя 04.12: **отдельные учётки «для установки»** (`purpose=install`, только SSH/WinRM, область
 обязательна — collector и/или сегменты; права sudo/администратора на узлах). Учётки сбора для установки не используются.
+«Источники → Установить удалённо» тоже принимает такую учётку (№276, `credential_id` вместо логина и пароля): все адреса
+должны лежать в сегментах её области, иначе 409 `CREDENTIAL_NOT_ALLOWED`. На контроллер домена Windows установка идёт только с
+отметкой «Разрешить установку на контроллер домена» (`allow_domain_controller`), иначе — отказ `domain_controller`.
 - `POST /api/v1/discovery/devices/install` (`sources:admin`, `{"items":[…],"kind"?,"credential_id"?}`): способ по
   портам — WinRM **только HTTPS 5986**, иначе SSH 22; учётка — заданная или первая «для установки» в области. Пропуск с
   кодом: `NO_METHOD`, `NO_CREDENTIAL`, `IGNORED`, `AGENT_PRESENT` (у актива узла уже есть агент), `INSTALL_RUNNING`
