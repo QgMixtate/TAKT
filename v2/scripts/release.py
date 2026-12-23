@@ -299,7 +299,7 @@ def require_lf(root):
     """№264: CRLF в контрактах или миграциях меняет SHA-256 — центр откажет в migrate, Web сочтёт API несовместимым."""
     for path in [*root.glob('contracts/*.json'), *root.glob('internal/**/schema/*.sql')]:
         require(b'\r\n' not in path.read_bytes(),
-                f'CRLF in {path.relative_to(root).as_posix()}; restore LF: git rm --cached -rq . && git reset --hard')
+                f'CRLF in {path.relative_to(root).as_posix()}; restore LF: commit your changes first, then git rm --cached -rq . && git reset --hard')
 
 
 def build(output, version, distribution, web, go, search=None, installers=None):
