@@ -76,7 +76,9 @@ export function HostCardPage({startTab,asset:a,inventory,csrf,canWrite,onClose,o
  const g=d?.digest;
  // №184: hardware с сервера уже несёт «N CPU · N ГБ» из записей оборудования; когда есть сводка (логические CPU, память) — берём из hardware только модель
  const hwModel=(h:string|null|undefined)=>!h?'':g?.cpus||g?.memory_mb?h.split(' · ').filter(p=>!/^\d+ (CPU|ГБ)$/.test(p)).join(' · '):h;
- const isStale=!!(stale||a.freshness==='stale'||ago!==null&&ago>=1); // №227: свежесть считает сервер по последнему сбору любого источника
+ // №239: свежий снимок платформы (ESXi) новее сбора агентом — как в «Хостах», a.freshness 'stale' не в счёт
+ const platformFresh=!!st?.last_inventory_at&&(!a.last_inventory_at||Date.parse(st.last_inventory_at)>Date.parse(a.last_inventory_at))&&ago!==null&&ago<1;
+ const isStale=!!(stale||a.freshness==='stale'&&!platformFresh||ago!==null&&ago>=1); // №227: свежесть считает сервер по последнему сбору любого источника
  const resources=[d?.placement.vm?'ВМ '+(platformName[d.placement.vm.platform]??d.placement.vm.platform):d&&d.placement.vms_total>0?'гипервизор · '+d.placement.vms_total+' ВМ':hwModel(d?.hardware),g?.cpus?(d?.placement.vm?g.cpus+' vCPU':g.cpus+' CPU'):'',g?.memory_mb?Math.round(g.memory_mb/1024)+' ГБ':''].filter(Boolean).join(' · ');
  const sep=<span className="muted"> › </span>;
  const redWhy=why.filter(w=>w.color==='red');
