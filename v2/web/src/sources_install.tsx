@@ -1,6 +1,7 @@
+import {matchCollector} from './install_collector';
 import {useEffect,useMemo,useState} from 'react';
 import {Th,n} from './mk';
-import {api,c58,ApiError,errorMessage,type C58Collector,type InstallerList,type PortableScope,type RegistrationCode,type RemoteCheck,type RemoteInstall,type Source} from './api';
+import {api,c58,ApiError,errorMessage,type C58Collector,type Segment,type InstallerList,type PortableScope,type RegistrationCode,type RemoteCheck,type RemoteInstall,type Source} from './api';
 import {Drawer} from './discovery';
 import {DownloadsPanel,InstallPanel,installProblem} from './install';
 
@@ -90,7 +91,7 @@ export function InstallPage({tabs,csrf,sources,seed,onSeedUsed,onExpired}:{tabs:
     </tbody></table>
    </div></>}
   </div></div>
-  {panel?<RemoteSide key={panel.addresses+panel.site+(panel.kind??'')} init={panel} csrf={csrf} sites={sites} items={items??[]} onClose={()=>setPanel(null)} onError={fail} onStarted={(id,count)=>{setPanel(null);setNote('Установка запущена: '+n(count)+' '+plural(count,'адрес','адреса','адресов')+'. Пароль в центре не сохранён.');setOpen(id);setTick(x=>x+1)}}/>:null}
+  {panel?<RemoteSide key={panel.addresses+panel.site+(panel.kind??'')} init={panel} csrf={csrf} sites={sites} onClose={()=>setPanel(null)} onError={fail} onStarted={(id,count)=>{setPanel(null);setNote('Установка запущена: '+n(count)+' '+plural(count,'адрес','адреса','адресов')+'. Пароль в центре не сохранён.');setOpen(id);setTick(x=>x+1)}}/>:null}
   {drawer==='files'?<Drawer eyebrow="Установка" title="Файлы установки" onClose={()=>setDrawer('')}><DownloadsPanel onExpired={onExpired}/></Drawer>:null}
   {drawer==='codes'?<Drawer eyebrow="Установка" title="Коды регистрации" onClose={()=>setDrawer('')}><InstallPanel embedded csrf={csrf} sources={sources} onExpired={onExpired}/></Drawer>:null}
  </div>;
@@ -127,26 +128,37 @@ function BatchView({b,csrf,onError,onBack,onRetry,onStopped}:{b:Batch;csrf:strin
  </>;
 }
 
-function RemoteSide({init,csrf,sites,items,onClose,onError,onStarted}:{init:{addresses:string;component?:RemoteInstall['component'];kind?:RemoteInstall['kind'];site?:string};csrf:string;sites:PortableScope[];items:RemoteInstall[];onClose:()=>void;onError:(e:unknown)=>void;onStarted:(batch:string,count:number)=>void}){
+function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses:string;component?:RemoteInstall['component'];kind?:RemoteInstall['kind'];site?:string};csrf:string;sites:PortableScope[];onClose:()=>void;onError:(e:unknown)=>void;onStarted:(batch:string,count:number)=>void}){
  const [component,setComponent]=useState<RemoteInstall['component']>(init.component??'agent'),[kind,setKind]=useState<RemoteInstall['kind']>(init.kind??'winrm'),[addresses,setAddresses]=useState(init.addresses);
- const [user,setUser]=useState(''),[password,setPassword]=useState(''),[useKey,setUseKey]=useState(false),[key,setKey]=useState(''),[site,setSite]=useState(init.site??sites[0]?.site_id??''),[collector,setCollector]=useState(''),[url,setUrl]=useState('');
+ const [user,setUser]=useState(''),[password,setPassword]=useState(''),[useKey,setUseKey]=useState(false),[key,setKey]=useState('');
+ const [scope,setScope]=useState(init.site??''),[manual,setManual]=useState('');
+ const [custom,setCustom]=useState<{id:string;url:string}|null>(null);
  const [busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null),[checks,setChecks]=useState<RemoteCheck[]|null>(null);
- useEffect(()=>{if(!site&&sites[0])setSite(sites[0].site_id)},[sites.length]);
- // №241: все коллекторы организации (список «Источников» — только первая страница); агент — через коллектор своей площадки
- const [cols,setCols]=useState<C58Collector[]|null>(null);
- useEffect(()=>{c58.collectors().then(p=>setCols(p.items)).catch(()=>setCols([]))},[]);
- const active=(cols??[]).filter(c=>c.state==='active');
+ const [cols,setCols]=useState<C58Collector[]|null>(null),[nets,setNets]=useState<Segment[]|null>(null);
+ const [colError,setColError]=useState(false),[netError,setNetError]=useState(false);
+ const [centerURL,setCenterURL]=useState(''),[centerEdit,setCenterEdit]=useState<string|null>(null);
+ useEffect(()=>{
+  c58.collectors().then(p=>{setCols(p.items);if(p.total>p.items.length)setNetError(true)}).catch(()=>setColError(true));
+  c58.segments().then(p=>{if(p.total>p.items.length)setNetError(true);else setNets(p.items)}).catch(()=>setNetError(true));
+  api.registrationCodes().then(p=>setCenterURL(p.center_url??'')).catch(()=>{});
+ },[]);
+ const list=useMemo(()=>expand(addresses),[addresses]),count=list?.length??0;
+ const active=useMemo(()=>(cols??[]).filter(c=>c.state==='active'&&sites.some(s=>s.site_id===c.site_id)),[cols,sites]);
+ const auto=useMemo(()=>!list||!cols||!nets||netError?null:matchCollector(list,nets,active,scope),[list,cols,nets,netError,active,scope]);
+ const chosen=active.find(c=>c.collector_id===(manual||auto?.id)&&(!scope||c.site_id===scope));
+ const site=scope||(component==='agent'?chosen?.site_id||active[0]?.site_id:'')||sites[0]?.site_id||'';
  const collectors=active.filter(c=>c.site_id===site);
  const otherSites=[...new Map(active.filter(c=>c.site_id!==site).map(c=>[c.site_id,c.site_name])).entries()];
- useEffect(()=>{if(cols&&!init.site&&!collectors.length&&active[0])setSite(active[0].site_id)},[cols]);
- useEffect(()=>{setCollector(collectors[0]?.collector_id??'')},[site,cols]);
- // адрес регистрации: агент — коллектор площадки (последний использованный), коллектор — этот центр
- // №188: центр отдаёт свой машинный адрес (сертификат и порт или public_url); Web может быть за прокси на другом порту
- const [centerURL,setCenterURL]=useState('');
- useEffect(()=>{api.registrationCodes().then(p=>setCenterURL(p.center_url??'')).catch(()=>{})},[]);
- useEffect(()=>{setUrl(component==='collector'?centerURL||location.origin:items.find(x=>x.component==='agent'&&x.site_id===site)?.register_url??(collectors[0]?.address?'https://'+collectors[0].address+':8443':'https://collector:8443'));setChecks(null)},[component,site,centerURL,cols]);
+ const collector=chosen?.collector_id??'';
+ const url=component==='collector'?centerEdit??(centerURL||location.origin):
+  custom&&custom.id===collector?custom.url:chosen?.address?'https://'+chosen.address+':8443':'';
+ function chooseSite(id:string){
+  setScope(id);setCustom(null);
+  const local=active.filter(c=>c.site_id===id);
+  setManual(id&&local.length===1?local[0].collector_id:'');
+ }
+ useEffect(()=>{setChecks(null)},[component,site,collector,url,kind]);
  useEffect(()=>{if(kind==='winrm')setUseKey(false)},[kind]);
- const list=expand(addresses),count=list?.length??0;
  const body=()=>({component,site_id:site,collector_source_id:component==='agent'?collector:undefined,addresses:list??[],method:kind,port:kind==='winrm'?5986:22,username:user.trim(),...(useKey?{private_key:key}:{password}),register_url:url.trim()});
  const ok=!!list&&!!user.trim()&&(useKey?!!key.trim():!!password)&&!!site&&(component==='collector'||!!collector)&&/^https:\/\//.test(url.trim());
  const go=async(f:()=>Promise<void>)=>{setBusy(true);setErr(null);try{await f()}catch(e){setErr(e);onError(e)}finally{setBusy(false)}};
@@ -163,12 +175,18 @@ function RemoteSide({init,csrf,sites,items,onClose,onError,onStarted}:{init:{add
    {field('Администратор ('+(kind==='ssh'?'SSH — с sudo':'WinRM — локальный администратор')+')',<input className="inp" aria-label="Администратор" value={user} onChange={e=>setUser(e.target.value)} autoComplete="off" placeholder={kind==='ssh'?'root или пользователь с sudo':'DOMAIN\\admin'}/>)}
    {useKey?field(<span style={{display:'flex',justifyContent:'space-between'}}>Закрытый ключ SSH · не сохраняется<button type="button" className="a" onClick={()=>setUseKey(false)}>пароль</button></span>,<textarea className="inp mono" rows={4} aria-label="Закрытый ключ SSH" value={key} onChange={e=>setKey(e.target.value)}/>)
     :field(<span style={{display:'flex',justifyContent:'space-between'}}>Пароль · не сохраняется{kind==='ssh'?<button type="button" className="a" onClick={()=>setUseKey(true)}>ключ SSH</button>:null}</span>,<input className="inp" type="password" aria-label="Пароль" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password"/>)}
-   {field('Площадка',<select className="inp" aria-label="Площадка" value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select>)}
+   {field('Площадка',<select className="inp" aria-label="Площадка" value={site} onChange={e=>chooseSite(e.target.value)}>{sites.map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select>)}
    {component==='agent'?<>
-    {collectors.length>1?field('Коллектор',<select className="inp" aria-label="Коллектор" value={collector} onChange={e=>setCollector(e.target.value)}>{collectors.map(c=><option key={c.collector_id} value={c.collector_id}>{c.name||c.collector_id.slice(0,8)}</option>)}</select>):null}
-    {cols&&!collectors.length?<div className="note" role="status">На площадке нет активного коллектора — агент регистрируется через коллектор своей площадки.{otherSites.length?<> Коллектор есть: {otherSites.map(([id,name],i)=><span key={id}>{i?', ':''}<button type="button" className="a" onClick={()=>setSite(id)}>{name}</button></span>)}</>:' Сначала установите коллектор.'}</div>:null}
-    {field('Адрес коллектора',<input className="inp mono" aria-label="Адрес коллектора" value={url} onChange={e=>setUrl(e.target.value)}/>)}
-   </>:field('Адрес центра для коллектора'+(centerURL?'':' · центр не знает свой адрес — укажите машинный (TLS) порт'),<input className="inp mono" aria-label="Адрес центра" value={url} onChange={e=>{setUrl(e.target.value);setChecks(null)}} placeholder="https://10.170.108.20:39345"/>)}
+    {field('Коллектор',<select className="inp" aria-label="Коллектор" value={manual} onChange={e=>{setManual(e.target.value);setCustom(null);setScope('')}}>
+     <option value="">Автоматически по IP{!manual&&chosen?' · '+(chosen.name||chosen.address||chosen.collector_id.slice(0,8)):''}</option>
+     {active.map(c=><option key={c.collector_id} value={c.collector_id}>{c.site_name} · {c.name||c.collector_id.slice(0,8)} · {c.address||'без адреса'}{c.online?'':' · нет связи'}</option>)}
+    </select>)}
+    {scope||manual||custom?<button type="button" className="a" onClick={()=>chooseSite('')}>Подобрать по IP на всех площадках</button>:null}
+    {colError?<div role="alert">Не удалось загрузить коллекторы. Откройте форму повторно.</div>:
+     !manual&&list?<div className="note" role="status">{netError?'Не удалось получить полный список подсетей. Выберите коллектор вручную.':!auto?'Загрузка подсетей…':auto.reason??'Коллектор подобран по подсети.'}</div>:null}
+    {cols&&!collectors.length?<div className="note" role="status">На площадке нет активного коллектора — агент регистрируется через коллектор своей площадки.{otherSites.length?<> Коллектор есть: {otherSites.map(([id,name],i)=><span key={id}>{i?', ':''}<button type="button" className="a" onClick={()=>chooseSite(id)}>{name}</button></span>)}</>:' Сначала установите коллектор.'}</div>:null}
+    {field('Адрес коллектора',<input className="inp mono" aria-label="Адрес коллектора" value={url} disabled={!chosen} placeholder="https://адрес:8443" onChange={e=>{setManual(collector);setCustom({id:collector,url:e.target.value})}}/>)}
+   </>:field('Адрес центра для коллектора'+(centerURL?'':' · центр не знает свой адрес — укажите машинный (TLS) порт'),<input className="inp mono" aria-label="Адрес центра" value={url} onChange={e=>{setCenterEdit(e.target.value);setChecks(null)}} placeholder="https://10.170.108.20:39345"/>)}
   </form>
   {err?<div className="err" role="alert">{err instanceof ApiError&&err.status===409?'На один из адресов установка уже идёт или в выпуске нет пакетов этого компонента.':errorMessage(err)}</div>:null}
   <div style={{display:'flex',gap:8}}>
