@@ -42,7 +42,7 @@ function NodePanelEdit({sel,doc,model,hosts,close,onChange,onSelect}:{sel:{k:'no
  const p=sel.p,o=doc.overrides[p.id]??{};const orig=p.base??p.label;
  const [label,setLabel]=useState(o.label??orig),[zone,setZone]=useState(o.zone??''),[tier,setTier]=useState<MapTier|undefined>(placeTier(doc,p));
  const r=p.node?.asset_uid?hosts.get(p.node.asset_uid):undefined;const ip=r?.ip??(p.node?.kind==='host'?p.node.detail:'')??'';
- const tiered=p.role==='core'||p.role==='access'||p.role==='router';
+ const tiered=p.role!=='group'&&p.role!=='internet'; // №254: «Уровень» — у любого устройства
  const sub=p.role==='group'?['подсеть',p.sub].join(' · '):[classText[p.node?.device??'unknown']??'устройство',tier?tierName[tier]:'',ip].filter(Boolean).join(' · ');
  const rows=model.wires.filter(w=>w.a.id===p.id||w.b.id===p.id).map((w,i)=>{const other=w.a.id===p.id?w.b:w.a;const ev=w.link?.evidence[0]?.source;
   const kind=w.manual?'вручную · '+kindShort[w.kind??'logical']:[ev?sourceShort[ev]??ev:other.role==='group'?'подсеть':'',speedText(w.link?.speed_mbps)].filter(Boolean).join(' · ');

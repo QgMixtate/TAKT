@@ -37,7 +37,8 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
  const dirty=!!draft&&!!saved&&JSON.stringify(draft)!==JSON.stringify(saved.document);
  const selNode=sel?.k==='node'?sel.p:null;
  const startEdit=()=>{if(!saved)return;setEditing(true);setDraft(d=>d??structuredClone(saved.document));setPick(null);setUnl(false);setTool('select')};
- const addZone=(d:MapDocument,p:MapPlace)=>{const id=newMapId();const n=d.groups.length+1;return withOverride({...d,groups:[...d.groups,{id,label:'Зона '+n,color:'blue',at:{x:Math.round(p.x),y:Math.round(p.y)},width:200,height:120}]},p.id,{zone:id})};
+ // №254: номер — по видимым зонам схемы (зоны без узлов и других площадок не видны)
+ const addZone=(d:MapDocument,p:MapPlace)=>{const id=newMapId();const n=(model?.zones.length??0)+1;return withOverride({...d,groups:[...d.groups,{id,label:'Зона '+n,color:'blue',at:{x:Math.round(p.x),y:Math.round(p.y)},width:200,height:120}]},p.id,{zone:id})};
  function editPick(p:MapPlace|null){if(!draft)return;
   if(!p){setSel(null);setLinkFrom('');return}
   if(tool==='link'){if(!linkFrom||linkFrom===p.id){setLinkFrom(p.id);setSel({k:'node',p});return}
@@ -62,12 +63,13 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
   <div className="mk"><div className="body"><div className="content" style={{gap:12}}>
   {editing?<div className="toolbar ne-bar" role="toolbar" aria-label="Правка схемы">
    <span className="seg" role="radiogroup" aria-label="Режим схемы"><button role="radio" aria-checked={false} onClick={()=>{setEditing(false);setSel(null)}}>Просмотр</button><button role="radio" aria-checked className="on">Редактирование</button></span>
+   <button className="btn" disabled={!dirty||saving} onClick={()=>{setDraft(saved?structuredClone(saved.document):null);setSel(null);setTool('select');setLinkNote('')}}>Отменить</button>
+   <button className="btn p" disabled={!dirty||saving} onClick={()=>void saveMap()}>{saving?'Сохранение…':'Сохранить'}</button>
    <span className="seg" aria-label="Инструменты">{([['select','Выбрать'],['zone','+ Зона'],['link','+ Связь'],['note','+ Подпись']] as [MapTool,string][]).map(([k,l])=><button key={k} aria-pressed={tool===k} className={tool===k?'on':''} onClick={()=>{
      if(k==='zone'&&selNode&&draft){setDraft(addZone(draft,selNode));setTool('select');return}
      setTool(k);setLinkFrom(k==='link'&&selNode?selNode.id:'')}}>{l}</button>)}
     <button aria-pressed={!!selNode&&!!draft&&placeTier(draft,selNode)==='gateway'} disabled={!selNode||selNode.role==='group'||selNode.role==='internet'} onClick={()=>{if(!selNode||!draft)return;const on=draft.overrides[selNode.id]?.tier==='gateway';setDraft(withOverride(draft,selNode.id,{tier:on?undefined:'gateway'}))}}>Шлюз сегмента</button></span>
-   <button className="btn" disabled={!dirty||saving} onClick={()=>{setDraft(saved?structuredClone(saved.document):null);setSel(null);setTool('select');setLinkNote('')}}>Отменить</button>
-   <button className="btn p" disabled={!dirty||saving} onClick={()=>void saveMap()}>{saving?'Сохранение…':'Сохранить'}</button>
+   {tool==='zone'&&!selNode?<span className="muted" role="status">Выберите узел — зона появится вокруг него</span>:tool==='note'?<span className="muted" role="status">Щёлкните по месту на схеме, где поставить подпись</span>:tool==='link'?<span className="muted" role="status">{linkFrom?'Выберите второй узел':'Выберите первый узел'}</span>:tool==='select'?<span className="muted">Узлы можно перетаскивать</span>:null}
   </div>:<div className="toolbar">
    <span className="seg" role="tablist" aria-label="Уровень схемы">{([['l3','L3'],['l2','L2'],['systems','Системы']] as [Level,string][]).map(([k,l])=><button key={k} role="tab" aria-selected={level===k} className={level===k?'on':''} onClick={()=>{setLevel(k);setEditing(false)}}>{l}</button>)}</span>
    {mapSite?<span className="chip">Площадка: {mapSiteName} <button className="chip-x" aria-label="Убрать фильтр площадки" onClick={()=>setMapSite('·all')}>×</button></span>:null}
@@ -88,7 +90,8 @@ export function NetworkScreen({csrf,canWrite,focus,onOpenAsset,onOpenHosts,onExp
   {level==='l3'&&editing&&net.topo&&model&&draft?<div style={{flex:1,display:'flex',minHeight:620,minWidth:0}}><NetMap topo={net.topo} hosts={net.hosts} alarms={net.alarms} segments={net.segments} site={mapSite} siteName={mapSiteName||'Все площадки'} collector={mapCollector} q="" doc={draft} model={model} editing tool={tool}
     selected={sel?.k==='node'?sel.p.id:''} selZone={sel?.k==='zone'?sel.id:''} selNote={sel?.k==='note'?sel.id:''} selLink={sel?.k==='node'?sel.link??'':''} onSelect={p=>editPick(p)}
     onZone={id=>setSel({k:'zone',id})} onNote={id=>setSel({k:'note',id})} onLink={id=>{const l=draft.links.find(x=>x.id===id);const p=model.places.find(x=>x.id===l?.a);if(p)setSel({k:'node',p,link:id})}}
-    onCanvas={pt=>{const id=newMapId();setDraft({...draft,notes:[...draft.notes,{id,text:'Подпись',at:pt}]});setTool('select');setSel({k:'note',id})}}/></div>:null}
+    onCanvas={pt=>{const id=newMapId();setDraft({...draft,notes:[...draft.notes,{id,text:'Подпись',at:pt}]});setTool('select');setSel({k:'note',id})}}
+    onMove={(id,pt)=>setDraft(d=>d&&{...d,positions:{...d.positions,[id]:pt}})}/></div>:null}
   {level==='l3'&&editing&&sel&&draft&&model?<MapEditPanel sel={sel} doc={draft} model={model} hosts={net.hosts} onClose={()=>setSel(null)} onChange={setDraft} onSelect={setSel}/>:null}
   {level==='l3'&&!editing&&pick&&net.topo?<NodePanel csrf={csrf} place={pick} topo={net.topo} hosts={net.hosts} alarms={net.alarms} onClose={()=>setPick(null)} onOpenAsset={onOpenAsset} onOpenHosts={onOpenHosts} onPick={setPick}/>:null}
   {level==='l2'?<div className="page-pad"><Panel title={'Связи L2 · '+l2.length} flush>{l2.length?<table className="panel-table"><thead><tr><th>Устройство</th><th>Сосед</th><th>Достоверность</th><th>Основание</th></tr></thead><tbody>{l2.map((l,i)=><tr key={i}><td>{nodes.get(l.a)?.label??l.a}</td><td>{nodes.get(l.b)?.label??l.b}</td><td><Pill tone={l.confidence==='confirmed'?'green':l.confidence==='probable'?'blue':'grey'}>{l.confidence==='confirmed'?'подтверждена':l.confidence==='probable'?'вероятна':'слабая'}</Pill></td><td className="muted">{l.evidence.map(e=>e.detail).join('; ')}</td></tr>)}</tbody></table>:<p className="muted pad">Связей L2 нет: соседи по LLDP/CDP и MAC-таблицы коммутаторов ещё не собраны (SNMP-цели коммутаторов — в «Обнаружении»).</p>}</Panel></div>:null}

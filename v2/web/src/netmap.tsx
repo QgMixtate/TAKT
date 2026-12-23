@@ -1,4 +1,4 @@
-import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {Fragment,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {api,ApiError,c58,type Alarm,type LinkKind,type MapDocument,type RegistryHost,type Segment,type Topology,type TopologyLink,type TopologyNode,type TopologySwitch,type TopologyUnlinked,type UnlinkedReason} from './api';
 import {collectorLabel,useLoad} from './ui';
 import {Drop,n as fmt,plural,since} from './mk';
@@ -15,6 +15,8 @@ type Icon='cloud'|'router'|'firewall'|'switch'|'rack'|'bolt'|'grid'|'desk';
 type Wire={a:Place;b:Place;link?:TopologyLink;dashed?:boolean;path:string;mid:Pt;vertical:boolean;ab:boolean;manual?:string;kind?:LinkKind};
 // макет 62: зона — пунктирная рамка вокруг узлов, отнесённых к ней вручную
 export type MapZone={id:string;label:string;x:number;y:number;w:number;h:number};
+// позицию можно сохранить только узлам с ключом из C22 (host|subnet|gw|m:)
+const movable=(p:Place)=>/^(host|subnet|gw|m):/.test(p.id);
 export type MapTool='select'|'zone'|'link'|'note';
 
 const C={ok:'#1E9E62',warn:'#D9A21B',bad:'#C4251A',grey:'#B8C0CC',line:'#B8C4D2',blue:'#1E7BB0',text:'#141B26',muted:'#5E6A7B'};
@@ -52,20 +54,26 @@ function elbow(a:Pt,b:Pt,ya:number,yb:number,yMid:number):{d:string;mid:Pt;verti
  return {d:`M${a.x} ${ya}L${a.x} ${yMid-r}Q${a.x} ${yMid} ${a.x+dir*r} ${yMid}L${b.x-dir*r} ${yMid}Q${b.x} ${yMid} ${b.x} ${yMid+r}L${b.x} ${yb}`,mid:{x:(a.x+b.x)/2,y:yMid},vertical:false};
 }
 
-export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onSelect,selected,unlinked=0,onUnlinked,doc,model:given,editing=false,tool='select',selZone='',selNote='',selLink='',onZone,onNote,onLink,onCanvas}:{topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];site:string;siteName:string;collector:string;q:string;onSelect:(p:Place|null,host?:TopologyNode)=>void;selected:string;unlinked?:number;onUnlinked?:()=>void;
- doc?:MapDocument;model?:MapModel;editing?:boolean;tool?:MapTool;selZone?:string;selNote?:string;selLink?:string;onZone?:(id:string)=>void;onNote?:(id:string)=>void;onLink?:(id:string)=>void;onCanvas?:(p:Pt)=>void}){
+export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onSelect,selected,unlinked=0,onUnlinked,doc,model:given,editing=false,tool='select',selZone='',selNote='',selLink='',onZone,onNote,onLink,onCanvas,onMove}:{topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];site:string;siteName:string;collector:string;q:string;onSelect:(p:Place|null,host?:TopologyNode)=>void;selected:string;unlinked?:number;onUnlinked?:()=>void;
+ doc?:MapDocument;model?:MapModel;editing?:boolean;tool?:MapTool;selZone?:string;selNote?:string;selLink?:string;onZone?:(id:string)=>void;onNote?:(id:string)=>void;onLink?:(id:string)=>void;onCanvas?:(p:Pt)=>void;onMove?:(id:string,p:Pt)=>void}){
  const [load,setLoad]=useState(()=>topo.links.some(l=>!!l.load)) /* №199: «Загрузка» сразу — только когда есть счётчики портов */,[tip,setTip]=useState<{x:number;y:number;text:ReactNode}|null>(null);
  const box=useRef<HTMLDivElement>(null);
- // №238: колесо над схемой масштабирует схему (не страницу), точка под курсором остаётся на месте; перетаскивание — сдвиг
- const [z,setZ]=useState(1);const anchor=useRef<{fx:number;fy:number;cx:number;cy:number}|null>(null);const drag=useRef<{x:number;y:number;l:number;t:number;moved:boolean}|null>(null);
- const zoomTo=(nz:number,cx?:number,cy?:number)=>{const el=box.current;if(!el)return;const r=el.getBoundingClientRect();const px=cx??r.width/2,py=cy??r.height/2;
-  anchor.current={fx:(el.scrollLeft+px)/Math.max(1,el.scrollWidth),fy:(el.scrollTop+py)/Math.max(1,el.scrollHeight),cx:px,cy:py};setZ(Math.min(4,Math.max(1,Math.round(nz*100)/100)))};
- useEffect(()=>{const el=box.current;if(!el)return;const h=(e:WheelEvent)=>{e.preventDefault();const r=el.getBoundingClientRect();setZ(cur=>{const nz=Math.min(4,Math.max(1,Math.round(cur*Math.exp(-e.deltaY*0.0015)*100)/100));
-   anchor.current={fx:(el.scrollLeft+e.clientX-r.left)/Math.max(1,el.scrollWidth),fy:(el.scrollTop+e.clientY-r.top)/Math.max(1,el.scrollHeight),cx:e.clientX-r.left,cy:e.clientY-r.top};return nz})};
+ // №238/№243: колесо масштабирует схему через viewBox (страница не расширяется), точка под курсором остаётся на месте; перетаскивание — сдвиг
+ const [view,setView]=useState({z:1,x:0,y:0});const z=view.z;const drag=useRef<{x:number;y:number;vx:number;vy:number;k:number;moved:boolean}|null>(null);
+ const dims=useRef({W:960,H:400});
+ const clampV=(v:{z:number;x:number;y:number})=>{const {W,H}=dims.current,vw=W/v.z,vh=H/v.z;return {z:v.z,x:Math.min(Math.max(0,v.x),W-vw),y:Math.min(Math.max(0,v.y),H-vh)}};
+ // fx,fy — доля ширины/высоты svg, где точка должна остаться на месте
+ const zoomAt=(nz:number,fx=0.5,fy=0.5)=>setView(v=>{const {W,H}=dims.current,z2=Math.min(4,Math.max(1,Math.round(nz*100)/100));const px=v.x+fx*W/v.z,py=v.y+fy*H/v.z;return clampV({z:z2,x:px-fx*W/z2,y:py-fy*H/z2})});
+ const zoomTo=(nz:number)=>zoomAt(nz);
+ const nodeDrag=useRef<{id:string;x:number;y:number;ox:number;oy:number;moved:boolean}|null>(null);
+ const toSvg=(cx:number,cy:number)=>{const svg=box.current?.querySelector('svg');const m=svg?.getScreenCTM();if(!m)return null;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());return {x:p.x,y:p.y}};
+ useEffect(()=>{const el=box.current;if(!el)return;const h=(e:WheelEvent)=>{const svg=el.querySelector('svg');if(!svg)return;e.preventDefault();const r=svg.getBoundingClientRect();
+   setView(v=>{const {W,H}=dims.current,z2=Math.min(4,Math.max(1,Math.round(v.z*Math.exp(-e.deltaY*0.0015)*100)/100));const fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),fy=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));
+    const px=v.x+fx*W/v.z,py=v.y+fy*H/v.z;return clampV({z:z2,x:px-fx*W/z2,y:py-fy*H/z2})})};
   el.addEventListener('wheel',h,{passive:false});return ()=>el.removeEventListener('wheel',h)},[]);
- useLayoutEffect(()=>{const el=box.current,a=anchor.current;if(!el||!a)return;anchor.current=null;el.scrollLeft=a.fx*el.scrollWidth-a.cx;el.scrollTop=a.fy*el.scrollHeight-a.cy},[z]);
  const model=useMemo(()=>given??build(topo,hosts,alarms,segments,site,doc),[given,topo,hosts,alarms,segments,site,doc]);
  const {places,wires,zones,notes,W,H,total,counters}=model;
+ dims.current={W,H};
  const svgPt=(e:{clientX:number;clientY:number;currentTarget:Element})=>{const svg=(e.currentTarget as Element).closest('svg')!;const m=svg.getScreenCTM();if(!m)return {x:0,y:0};const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return {x:Math.round(p.x),y:Math.round(p.y)}};
  const fq=q.trim().toLowerCase();
  const hit=(p:Place)=>!!fq&&(p.label.toLowerCase().includes(fq)||p.sub.toLowerCase().includes(fq)||(p.hosts??[]).some(h=>h.label.toLowerCase().includes(fq)||(h.detail??'').includes(fq)||(hosts.get(h.asset_uid??'')?.ip??'').startsWith(fq)));
@@ -74,11 +82,12 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
    {ld?<span>{(w.ab?'→ ':'← ')+fmt(Math.round(w.ab?ld.ab_pct:ld.ba_pct))+' % ('+bps(w.ab?ld.ab_bps:ld.ba_bps)+') · '+(w.ab?'← ':'→ ')+fmt(Math.round(w.ab?ld.ba_pct:ld.ab_pct))+' % ('+bps(w.ab?ld.ba_bps:ld.ab_bps)+')'}</span>:<span>загрузки нет — счётчики порта ещё не собраны</span>}
    {ld?<span className="muted-w">за {since(new Date(Date.now()-ld.window_seconds*1000).toISOString())} · {new Date(ld.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span>:null}</>};
  const titleW=siteName.length*9.2+28;
- return <div className="cv-wrap"><div className={'cv'+(z>1?' zoomed':'')+(editing?' editing':'')} ref={box} onMouseLeave={()=>{setTip(null);drag.current=null}}
-  onMouseDown={e=>{if(z>1&&e.button===0){const el=box.current!;drag.current={x:e.clientX,y:e.clientY,l:el.scrollLeft,t:el.scrollTop,moved:false}}}}
-  onMouseMove={e=>{const d=drag.current;if(!d)return;const el=box.current!;if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)d.moved=true;el.scrollLeft=d.l-(e.clientX-d.x);el.scrollTop=d.t-(e.clientY-d.y)}}
-  onMouseUp={()=>{setTimeout(()=>{drag.current=null},0)}} onClickCapture={e=>{if(drag.current?.moved){e.stopPropagation();e.preventDefault()}}}>
-  <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={z>1?{width:W*z,height:H*z,maxWidth:'none'}:undefined} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(e.target!==e.currentTarget)return;if(editing&&tool==='note'&&onCanvas)onCanvas(svgPt(e));else onSelect(null)}}>
+ return <div className="cv-wrap"><div className={'cv'+(z>1?' zoomed':'')+(editing?' editing':'')} ref={box} onMouseLeave={()=>{setTip(null);drag.current=null;nodeDrag.current=null}}
+  onMouseDown={e=>{const svg=box.current?.querySelector('svg');if(z>1&&e.button===0&&svg){drag.current={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,k:W/z/Math.max(1,svg.getBoundingClientRect().width),moved:false}}}}
+  onMouseMove={e=>{const nd=nodeDrag.current;if(nd&&onMove){const pt=toSvg(e.clientX,e.clientY);if(!pt)return;if(Math.abs(pt.x-nd.x)+Math.abs(pt.y-nd.y)>4)nd.moved=true;if(nd.moved)onMove(nd.id,{x:Math.round(nd.ox+pt.x-nd.x),y:Math.round(nd.oy+pt.y-nd.y)});return}
+   const d=drag.current;if(!d)return;if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)d.moved=true;if(d.moved)setView(v=>clampV({z:v.z,x:d.vx-(e.clientX-d.x)*d.k,y:d.vy-(e.clientY-d.y)*d.k}))}}
+  onMouseUp={()=>{setTimeout(()=>{drag.current=null;nodeDrag.current=null},0)}} onClickCapture={e=>{if(drag.current?.moved||nodeDrag.current?.moved){e.stopPropagation();e.preventDefault()}}}>
+  <svg viewBox={z>1?`${view.x} ${view.y} ${W/z} ${H/z}`:`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(editing&&tool==='note'&&onCanvas){onCanvas(svgPt(e));return}if(e.target!==e.currentTarget)return;onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
    <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+collectorLabel(collector):''}</text>
    {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
@@ -106,7 +115,8 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
       {ld?(w.vertical?<><rect x={w.mid.x+8} y={w.mid.y-8} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x+8+pctW/2} y={w.mid.y+3.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>
        :<><rect x={w.mid.x-pctW/2} y={w.mid.y-24} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x} y={w.mid.y-12.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>):null}</>:null}
     </g>})}
-   {places.map(p=>{const r=p.scale*13.2,on=selected===p.id||hit(p);return <g key={p.id} className="nd" role="button" aria-label={p.role==='group'?p.label+' '+p.sub:p.label} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onSelect(p)}}>
+   {places.map(p=>{const r=p.scale*13.2,on=selected===p.id||hit(p);return <g key={p.id} className="nd" role="button" aria-label={p.role==='group'?p.label+' '+p.sub:p.label} style={{cursor:editing&&tool==='select'&&movable(p)?'move':'pointer'}} onClick={e=>{e.stopPropagation();onSelect(p)}}
+    onMouseDown={e=>{if(!editing||tool!=='select'||!onMove||!movable(p)||e.button!==0)return;const pt=toSvg(e.clientX,e.clientY);if(!pt)return;e.stopPropagation();nodeDrag.current={id:p.id,x:pt.x,y:pt.y,ox:p.x,oy:p.y,moved:false}}}>
     <rect x={p.x-44} y={p.y-r-6} width="88" height={r+60} fill="transparent"/>
     {on&&editing&&selected===p.id?<g className="handles"><rect x={p.x-r-36} y={p.y-r-14} width={2*r+72} height={r+80} fill="none" stroke={C.blue} strokeWidth="1.6"/>
      {[[p.x-r-36,p.y-r-14],[p.x+r+36,p.y-r-14],[p.x-r-36,p.y+66],[p.x+r+36,p.y+66]].map(([hx,hy],k)=><rect key={k} x={hx-5} y={hy-5} width="10" height="10" fill="#fff" stroke={C.blue} strokeWidth="1.4"/>)}</g>
@@ -124,7 +134,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
   </svg>
   {tip?<div className="tip" style={{left:tip.x,top:tip.y,flexDirection:'column',alignItems:'flex-start',maxWidth:360}}>{tip.text}</div>:null}
  </div>
- <div className="map-zoom" role="group" aria-label="Масштаб схемы"><button type="button" aria-label="Приблизить" disabled={z>=4} onClick={()=>zoomTo(z*1.25)}>+</button><button type="button" aria-label="Отдалить" disabled={z<=1} onClick={()=>zoomTo(z/1.25)}>−</button><button type="button" aria-label="По размеру окна" disabled={z===1} onClick={()=>zoomTo(1)}>{Math.round(z*100)} %</button></div>
+ <div className="map-zoom" role="group" aria-label="Масштаб схемы"><button type="button" aria-label="Приблизить" disabled={z>=4} onClick={()=>zoomTo(z*1.25)}>+</button><button type="button" aria-label="Отдалить" disabled={z<=1} onClick={()=>zoomTo(z/1.25)}>−</button><span className="zoom-pct" aria-live="polite">{Math.round(z*100)} %</span><button type="button" aria-label="Вписать" disabled={z===1} onClick={()=>zoomTo(1)}>Вписать</button></div>
  </div>;
 }
 
@@ -215,6 +225,10 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
  for(const s of orphan){const g=groupPlace(s,Math.max(gx,(parent?.x??0)+140));places.push(g);
   if(parent){const r=9,x0=parent.x+27,y0=parent.y;wires.push({a:parent,b:g,path:`M${x0} ${y0}L${g.x-r} ${y0}Q${g.x} ${y0} ${g.x} ${y0+r}L${g.x} ${yGrp-28}`,mid:{x:g.x,y:(y0+yGrp)/2},vertical:true,ab:true,dashed:true})}
   gx=g.x+140}
+ // №254: перенесённые вручную узлы — на свои места, их связи — заново
+ const moved=new Set<string>();for(const p of places){const pt=doc?.positions?.[p.id];if(pt){p.x=pt.x;p.y=pt.y;moved.add(p.id)}}
+ if(moved.size)for(const w of wires){if(!moved.has(w.a.id)&&!moved.has(w.b.id))continue;const [a,b]=w.a.y<=w.b.y?[w.a,w.b]:[w.b,w.a];
+  const e=b.y-a.y>90?elbow(a,b,a.y+40,b.y-28,(a.y+b.y)/2):{d:`M${a.x} ${a.y}L${b.x} ${b.y}`,mid:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},vertical:false};w.path=e.d;w.mid=e.mid;w.vertical=e.vertical}
  const at=new Map(places.map(p=>[p.id,p]));
  for(const l of doc?.links??[]){const a=at.get(l.a),b=at.get(l.b);if(!a||!b)continue;const flat=Math.abs(a.y-b.y)<20,steep=Math.abs(a.x-b.x)<60;const mx=(a.x+b.x)/2+(steep&&!flat?90:0),my=flat?Math.min(a.y,b.y)-44:(a.y+b.y)/2;
   wires.push({a,b,manual:l.id,kind:l.kind,dashed:true,path:`M${a.x} ${a.y}Q${mx} ${my} ${b.x} ${b.y}`,mid:{x:mx,y:my},vertical:false,ab:true})}

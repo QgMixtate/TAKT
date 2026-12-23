@@ -1249,7 +1249,7 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .mk .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff;flex:none}
 .mk .seg button{padding:6px 11px;font-size:12.5px;color:var(--text-2);border:0;border-right:1px solid var(--line);background:#fff;white-space:nowrap}
 .mk .seg button:last-child{border-right:0}.mk .seg button.on{background:#EEF5FB;color:var(--blue);font-weight:600}
-.mk .cv{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:auto;min-height:0;position:relative}
+.mk .cv{flex:1;min-width:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:auto;min-height:0;position:relative}
 /* 16.12: карта в натуральном масштабе (не растягивается на всю ширину), сужается только на узком экране */
 .mk .cv svg{max-width:100%;height:auto;display:block;margin:0 auto}
 .mk .net-sites{width:220px;flex:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 0;align-self:flex-start;max-height:100%;overflow:auto}
@@ -1554,10 +1554,11 @@ button.chip{cursor:pointer}
 /* №229: «Обнаружение» и др. сводки при 125 % (CSS-ширина ~1024): счётчики не переносятся по словам, кнопки справа уходят на свою строку */
 @media(max-width:1280px){.mk .kpis{flex-wrap:wrap;column-gap:18px;row-gap:0}.mk .kpis>.kpi{white-space:nowrap}.mk .kpis>div[style*="margin-left"]{flex-wrap:wrap}}
 /* №238: масштаб схемы колесом — схема в своей области, кнопки +/− поверх */
-.mk .cv-wrap{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.mk .cv-wrap{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;position:relative}
 .mk .cv.zoomed{cursor:grab}.mk .cv.zoomed:active{cursor:grabbing}
 .map-zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:0;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 8px #0F1A2B14;z-index:3}
 .map-zoom button{border:0;background:none;padding:4px 10px;font:600 13px Inter,sans-serif;color:var(--text-2);cursor:pointer;min-width:30px}
+.map-zoom .zoom-pct{padding:4px 8px;font:600 13px Inter,sans-serif;color:var(--muted);border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .map-zoom button+button{border-left:1px solid var(--line)}.map-zoom button:disabled{color:var(--muted);cursor:default}
 /* итоговый макет 57: сводка узла «Состояния» */
 .mk .sm-side .sm-h{font-size:20px;display:flex;align-items:center;gap:10px}
