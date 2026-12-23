@@ -144,7 +144,10 @@ function SiteCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,note,err,for
 function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpired}:{csrf:string;site:Site;isAdmin:boolean;canRun:boolean;busy:boolean;ver:number;collectors:C58Collector[];act:(fn:()=>Promise<string>)=>Promise<void>;onExpired:()=>void}){
  const [collector,setCollector]=useState(''),[cred,setCred]=useState(''),[onlyNew,setOnlyNew]=useState(false),[filter,setFilter]=useState(''),[sort,setSort]=useState('new'),[desc,setDesc]=useState(true);
  const [closed,setClosed]=useState<Record<string,boolean>>({}),[cut,setCut]=useState(false),[adding,setAdding]=useState(false),[hideOff,setHideOff]=useState(true),[edit,setEdit]=useState<Segment|null>(null);
- const [segs]=useLoad(()=>c58.segments({site:site.site_id,credential:cred||undefined}),[site.site_id,cred,ver],onExpired);
+ const [tick,setTick]=useState(0);
+ const [segs]=useLoad(()=>c58.segments({site:site.site_id,credential:cred||undefined}),[site.site_id,cred,ver,tick],onExpired);
+ // №255: пока идёт обнаружение — обновлять раз в 10 с, иначе «идёт · Остановить» остаётся после окончания
+ useEffect(()=>{if(!(segs?.items??[]).some(g=>g.last_run_state==='running'||g.last_run_state==='queued'))return;const t=setTimeout(()=>setTick(x=>x+1),10000);return()=>clearTimeout(t)},[segs]);
  const [props]=useLoad(()=>c58.proposals({site:site.site_id}),[site.site_id,ver],onExpired);
  const [sched]=useLoad<{items:SiteSchedule[]}>(()=>c58.siteSchedules(site.site_id),[site.site_id,ver],onExpired);
  const [nets,setNets]=useState<Record<string,CollectorNetworks|null>>({});

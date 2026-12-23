@@ -69,7 +69,10 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
  // расписание — для площадки фильтра или для всех площадок
  const targetScheds=(scheds?.items??[]).filter(s=>!site||s.site_id===site);
  const same=(a:SiteSchedule,b:SiteSchedule)=>(a.active?a.schedule_minutes:null)===(b.active?b.schedule_minutes:null)&&schedLabel(a)===schedLabel(b);
- const schedText=!targetScheds.length?'вручную':targetScheds.every(s=>same(s,targetScheds[0]))?(()=>{const s=targetScheds[0];const l=schedLabel(s);return s.active&&s.at_minute!=null?(s.schedule_minutes===1440?'ежедневно ':'еженедельно ')+l:l})():'по площадкам';
+ const schedText=!targetScheds.length?'вручную':targetScheds.every(s=>same(s,targetScheds[0]))?(()=>{const s=targetScheds[0];const l=schedLabel(s);return s.active&&s.at_minute!=null?(s.schedule_minutes===1440?'ежедневно ':'еженедельно ')+l:l})():'по площадкам'
+ // №255: сегменты со своим расписанием идут мимо расписания площадки
+ const ownSched=(segs?.items??[]).filter(g=>(!site||g.site_id===site)&&g.schedule_minutes).length;
+ const schedFull=schedText+(ownSched?' · своё у '+ownSched+' сегм.':'');
  const siteName=(cols?.items??[]).find(c=>c.site_id===site)?.site_name??(segs?.items??[]).find(s=>s.site_id===site)?.site_name;
  const clear=()=>{setSite('');setNetwork('');setKind('');setSince('');setPort('');setTyped('');setOffset(0)};
  function saveView(){const name=window.prompt('Название представления (видно только вам, в этом браузере)','')?.trim();if(!name)return;const x:View={key:'mine:'+Date.now(),label:name,q:{...v.q,site:site||undefined,kind,network:network||undefined,port:port?Number(port):undefined},mine:true};const next=[...saved,x];setSaved(next);try{localStorage.setItem(savedKey,JSON.stringify(next))}catch{/* без хранилища — до перезагрузки */}setView(x.key);setNote('Представление «'+name+'» сохранено')}
@@ -86,7 +89,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
    <button className="kpi w" onClick={()=>setSide(true)}><b>{props?n(props.total):'…'}</b>{plural(props?.total??0,'сеть ждёт','сети ждут','сетей ждут')} решения</button>
    <button className={'kpi'+(scan?' on':'')} aria-expanded={!!scan} onClick={()=>{const r=open?.items[0]??last?.items[0];if(r)showScan(r)}}><b>{open?n(open.total):'…'}</b>{plural(open?.total??0,'сканирование идёт','сканирования идут','сканирований идёт')}</button>
    <div style={{marginLeft:'auto',display:'flex',gap:8,paddingBottom:8}}>
-    {canRun?<ScheduleDrop label={schedText} scheds={targetScheds} disabled={busy} site={site} onSet={(m,at)=>act(async()=>{for(const s of targetScheds)await c58.setSiteSchedule(csrf,s.site_id,s.revision,m,at);return 'Расписание обнаружения'+(site?'':' всех площадок')+': '+(m?periods.find(p=>p[0]===String(m))?.[1]+(at!=null?' '+hm(utcAt(at)):''):'вручную')})}/>:null}
+    {canRun?<ScheduleDrop label={schedFull} scheds={targetScheds} disabled={busy} site={site} onSet={(m,at)=>act(async()=>{for(const s of targetScheds)await c58.setSiteSchedule(csrf,s.site_id,s.revision,m,at);return 'Расписание обнаружения'+(site?'':' всех площадок')+': '+(m?periods.find(p=>p[0]===String(m))?.[1]+(at!=null?' '+hm(utcAt(at)):''):'вручную')})}/>:null}
     {canRun?<button className="btn p" disabled={busy} onClick={()=>void act(async()=>{const r=await c58.scanAll(csrf,site?{site_id:site}:{});return 'Обнаружение поставлено: сегментов '+r.queued+(r.busy?', уже идёт: '+r.busy:'')})}>Обнаружить всё</button>:null}
    </div>
   </div>
