@@ -103,7 +103,7 @@ func (Store) Alarms(ctx context.Context, tx pgx.Tx, tenant string, f AlarmFilter
    AND ($8='' OR array_position(ARRAY['unknown','low','medium','high','critical'],s.criticality) >= array_position(ARRAY['unknown','low','medium','high','critical'],$8))))`, args...).Scan(&total); e != nil {
 		return nil, 0, e
 	}
-	rows, e := tx.Query(ctx, `SELECT a.alarm_id::text,a.asset_uid::text,a.metric,a.label,a.severity,a.state,a.opened_at,a.closed_at,a.last_value,a.rule,a.acknowledged_by,a.acknowledged_at,
+	rows, e := tx.Query(ctx, `SELECT a.alarm_id::text,a.asset_uid::text,a.metric,a.label,a.severity,a.state,a.opened_at,a.closed_at,a.last_value,a.rule,COALESCE((SELECT u.username FROM access.users u WHERE u.tenant_id=a.tenant_id AND u.user_id::text=a.acknowledged_by),a.acknowledged_by),a.acknowledged_at,
  CASE WHEN a.silenced_until>now() THEN a.silenced_until END,a.suppressed_by::text,sw.number,sw.state,a.incident_id::text,it.number,it.state,
  CASE WHEN a.window_maintenance OR a.silenced_until>now() THEN a.window_id::text END,(SELECT ww.kind FROM monitoring.windows ww WHERE ww.tenant_id=a.tenant_id AND ww.window_id=a.window_id AND (a.window_maintenance OR a.silenced_until>now())),
  a.revision::text FROM monitoring.alarms a LEFT JOIN itsm.tickets sw ON sw.tenant_id=a.tenant_id AND sw.ticket_id=a.suppressed_by
@@ -151,7 +151,7 @@ func (Store) Alarm(ctx context.Context, tx pgx.Tx, tenant, id string) (Alarm, []
 	if !identifier.Valid(id) {
 		return Alarm{}, nil, domain.NotFound
 	}
-	a, e := scanAlarm(tx.QueryRow(ctx, `SELECT a.alarm_id::text,a.asset_uid::text,a.metric,a.label,a.severity,a.state,a.opened_at,a.closed_at,a.last_value,a.rule,a.acknowledged_by,a.acknowledged_at,
+	a, e := scanAlarm(tx.QueryRow(ctx, `SELECT a.alarm_id::text,a.asset_uid::text,a.metric,a.label,a.severity,a.state,a.opened_at,a.closed_at,a.last_value,a.rule,COALESCE((SELECT u.username FROM access.users u WHERE u.tenant_id=a.tenant_id AND u.user_id::text=a.acknowledged_by),a.acknowledged_by),a.acknowledged_at,
  CASE WHEN a.silenced_until>now() THEN a.silenced_until END,a.suppressed_by::text,sw.number,sw.state,a.incident_id::text,it.number,it.state,
  CASE WHEN a.window_maintenance OR a.silenced_until>now() THEN a.window_id::text END,(SELECT ww.kind FROM monitoring.windows ww WHERE ww.tenant_id=a.tenant_id AND ww.window_id=a.window_id AND (a.window_maintenance OR a.silenced_until>now())),
  a.revision::text FROM monitoring.alarms a LEFT JOIN itsm.tickets sw ON sw.tenant_id=a.tenant_id AND sw.ticket_id=a.suppressed_by

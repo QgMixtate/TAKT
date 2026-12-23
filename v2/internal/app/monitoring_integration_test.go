@@ -289,6 +289,15 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	view("POST", "/api/v1/monitoring/alarms/"+open.ID+"/acknowledge", `{"revision":"`+open.Revision+`"}`, 403, "")
 	op("POST", "/api/v1/monitoring/alarms/"+open.ID+"/acknowledge", `{"revision":"`+open.Revision+`"}`, 200, "AlarmDetail")
 	op("POST", "/api/v1/monitoring/alarms/"+open.ID+"/acknowledge", `{"revision":"`+open.Revision+`"}`, 412, "")
+	// №253: «Подтверждена» — логин, а не user_id
+	for _, x := range page("open").Items {
+		if x.ID == open.ID && (x.AcknowledgedBy == nil || *x.AcknowledgedBy != "op55") {
+			t.Fatalf("acknowledged by: %+v", x.AcknowledgedBy)
+		}
+	}
+	if raw := view("GET", "/api/v1/monitoring/alarms/"+open.ID, "", 200, "AlarmDetail"); !strings.Contains(string(raw), `"acknowledged_by":"op55"`) {
+		t.Fatalf("acknowledged by in detail: %s", raw)
+	}
 	view("GET", "/api/v1/monitoring/thresholds", "", 200, "ThresholdList")
 	op("PUT", "/api/v1/monitoring/thresholds", `{"metric":"cpu_pct","scope_kind":"default","warn_value":70,"warn_minutes":15,"crit_value":85,"crit_minutes":15}`, 403, "")
 	var saved monitoring.Threshold
