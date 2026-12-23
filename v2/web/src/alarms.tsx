@@ -96,7 +96,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{
 export function HostAlarms({asset,onExpired}:{asset:string;onExpired:()=>void}){
  const [page,error]=useLoad(()=>api.alarms({state:'open',asset,limit:50}),[asset],onExpired);
  return <Panel title={'Тревоги хоста'+(page?' · '+page.total:'')} flush>{error?<div className="pad"><Err e={error}/></div>:!page?<p className="muted pad">Загрузка…</p>:page.items.length===0?<p className="muted pad">Открытых тревог нет.</p>:
-  <table className="panel-table"><tbody>{page.items.map(a=><tr key={a.alarm_id}><td><span className={'hdot h-'+dot(a)}/> {alarmTitle(a)}<div className="muted">с {when(a.opened_at)}{a.incident?' · инцидент '+a.incident.number:''}{a.acknowledged_at?' · подтверждена':''}{a.suppressed_by?' · подавлена окном '+a.suppressed_by.number:a.window?' · '+(a.window.kind==='maintenance'?'подавлена окном обслуживания':'окно тишины'):''}</div></td><td className="muted">{span(a.opened_at)}</td></tr>)}</tbody></table>}</Panel>;
+  <table className="panel-table"><tbody>{page.items.map(a=><tr key={a.alarm_id}><td className="wrap"><span className={'hdot h-'+dot(a)}/> {alarmTitle(a)}<div className="muted">с {when(a.opened_at)}{a.incident?' · инцидент '+a.incident.number:''}{a.acknowledged_at?' · подтверждена':''}{a.suppressed_by?' · подавлена окном '+a.suppressed_by.number:a.window?' · '+(a.window.kind==='maintenance'?'подавлена окном обслуживания':'окно тишины'):''}</div></td><td className="muted">{span(a.opened_at)}</td></tr>)}</tbody></table>}</Panel>;
 }
 
 const thr=(v:number|null,m:number)=>v==null?'—':'> '+v+' %'+(m?' · '+m+' мин':'');
@@ -367,7 +367,7 @@ function WindowPanel({w,csrf,onExpired,onClose,onDone}:{w:MonitoringWindow|null;
    <div><div className="lbl">Вид</div><div className="seg" role="radiogroup" aria-label="Вид окна">{([['maintenance','Обслуживание'],['silence','Тишина']] as [MonitoringWindow['kind'],string][]).map(([k,l])=><button key={k} role="radio" aria-checked={kind===k} className={kind===k?'on':''} onClick={()=>setKind(k)}>{l}</button>)}</div></div>
    <div><div className="lbl">Объекты</div><div className="toolbar" style={{gap:6,flexWrap:'wrap'}}>
     {objects.map(o=><span key={o.kind+o.id} className="chip on">{objKind[o.kind]}: {o.name}<button className="chip-x" aria-label={'Убрать '+o.name} onClick={()=>setObjects(objects.filter(x=>!(x.kind===o.kind&&x.id===o.id)))}>×</button></span>)}
-    {objects.length<50?<div className="drop"><button type="button" className="chip d" aria-expanded={adding} onClick={()=>setAdding(!adding)}>+ Объект</button>
+    {objects.length<50?<div className="drop" style={{display:'block'}}><button type="button" className="chip d" aria-expanded={adding} onClick={()=>setAdding(!adding)}>+ Объект</button>
      {adding?<ObjectPicker onExpired={onExpired} onClose={()=>setAdding(false)} onPick={o=>{if(!objects.some(x=>x.kind===o.kind&&x.id===o.id))setObjects([...objects,o]);setAdding(false)}}/>:null}</div>:null}
    </div></div>
    <div className="two"><div><div className="lbl">Начало</div><input className="inp" type="datetime-local" aria-label="Начало" value={start} onChange={e=>setStart(e.target.value)} style={{width:'100%'}}/></div>
@@ -392,7 +392,8 @@ function ObjectPicker({onPick,onClose,onExpired}:{onPick:(o:WindowObject)=>void;
   if(kind==='label')return (await api.labels()).items.filter((x:Label)=>has(x.name)).map((x:Label)=>({kind,id:x.label_id,name:x.name}));
   return (await api.hosts({q:ql||undefined,limit:100})).items.map(x=>({kind,id:x.asset_uid,name:x.name}));
  },[kind,ql],onExpired);
- return <div className="pop" role="dialog" aria-label="Объект окна" style={{left:0,top:'calc(100% + 4px)',width:320}}>
+ // №249: выбор объекта — в потоке панели, по её ширине (абсолютный выезжал вправо за край)
+ return <div className="pop" role="dialog" aria-label="Объект окна" style={{position:'static',width:'100%',marginTop:8,boxSizing:'border-box'}}>
   <div className="seg" role="radiogroup" aria-label="Вид объекта" style={{flexWrap:'wrap'}}>{(['site','rack','system','component','label','host'] as WindowObject['kind'][]).map(k=><button key={k} role="radio" aria-checked={kind===k} className={kind===k?'on':''} onClick={()=>setKind(k)}>{objKind[k]}</button>)}</div>
   <input className="inp" autoFocus style={{width:'100%',margin:'8px 0'}} aria-label="Поиск объекта" placeholder="Название" value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')onClose()}}/>
   <Err e={err}/>
