@@ -163,6 +163,11 @@ func (Store) RetireWindow(ctx context.Context, tx pgx.Tx, tenant, id string) err
 	if e == nil && tag.RowsAffected() == 0 {
 		return domain.NotFound
 	}
+	if e != nil {
+		return e
+	}
+	// №248: «Снять» тишину — её открытые тревоги снова активны
+	_, e = tx.Exec(ctx, `UPDATE monitoring.alarms SET silenced_until=NULL,window_id=NULL,revision=revision+1 WHERE tenant_id=$1 AND window_id=$2 AND state='open' AND NOT window_maintenance AND silenced_until IS NOT NULL`, tenant, id)
 	return e
 }
 

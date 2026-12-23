@@ -353,7 +353,7 @@ function nextHour(h:number){const d=new Date();d.setMinutes(0,0,0);d.setHours(d.
 
 function WindowPanel({w,csrf,onExpired,onClose,onDone}:{w:MonitoringWindow|null;csrf:string;onExpired:()=>void;onClose:()=>void;onDone:(msg:string)=>void}){
  const [kind,setKind]=useState<MonitoringWindow['kind']>(w?.kind??'maintenance'),[objects,setObjects]=useState<WindowObject[]>(w?.objects??[]);
- const [start,setStart]=useState(localInput(w?new Date(w.starts_at):nextHour(1))),[end,setEnd]=useState(localInput(w?new Date(w.ends_at):nextHour(3))),[repeat,setRepeat]=useState<MonitoringWindow['repeat']>(w?.repeat??'once');
+ const [start,setStart]=useState(localInput(w?new Date(w.starts_at):new Date())),[end,setEnd]=useState(localInput(w?new Date(w.ends_at):nextHour(2))),[repeat,setRepeat]=useState<MonitoringWindow['repeat']>(w?.repeat??'once');
  const [adding,setAdding]=useState(false),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
  const run=(p:Promise<unknown>,msg:string)=>{setBusy(true);setErr(null);p.then(()=>onDone(msg)).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
  const save=()=>{const a=new Date(start),b=new Date(end);if(isNaN(a.getTime())||isNaN(b.getTime())){setErr(new Error('Укажите начало и конец окна'));return}
@@ -375,7 +375,7 @@ function WindowPanel({w,csrf,onExpired,onClose,onDone}:{w:MonitoringWindow|null;
   </div></div>
   <Err e={err}/>
   <Acts items={[{label:'Сохранить',primary:true,disabled:busy||!objects.length,run:save},{label:'Отмена',run:onClose},
-   !!w?.window_id&&{label:'Удалить окно',disabled:busy,run:()=>run(api.retireWindow(w.window_id!,csrf),'Окно удалено: тревоги снова открываются как обычно.')}]}/>
+   !!w?.window_id&&{label:'Снять',disabled:busy,run:()=>{if(window.confirm('Снять окно? Его тревоги снова станут активными.'))run(api.retireWindow(w.window_id!,csrf),'Окно снято: тревоги снова активны.')}}]}/>
  </div>;
 }
 

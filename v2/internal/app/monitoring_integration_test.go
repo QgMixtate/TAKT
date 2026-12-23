@@ -360,6 +360,11 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	if wl.Active != 1 || wl.Items[0].Repeat != "daily" {
 		t.Fatalf("daily window list: %+v", wl)
 	}
+	// №248: тишина, начавшаяся после открытия тревоги, глушит и её — при следующем значении
+	send(6, 99, true)
+	if p = page("open"); p.Total != 1 || p.Items[0].Window == nil || p.Items[0].Window.Kind != "silence" || p.Items[0].SilencedUntil == nil {
+		t.Fatalf("silence of an already open alarm: %+v", p.Items)
+	}
 	// макет 61: «Хосты» — фильтр «С тревогами», сортировка по состоянию, поле monitor (тревога и окно) по контракту c54
 	if _, e = f.registry.RecomputeHostRegistry(ctx, tenant); e != nil {
 		t.Fatal(e)
@@ -397,6 +402,11 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 		t.Fatalf("sort by state: %+v", hp.Items)
 	}
 	view("GET", "/api/v1/hosts?alarm=bogus", "", 422, "")
+	// №248: «Снять» тишину — тревога снова активна
+	admin("POST", "/api/v1/monitoring/windows/"+made.ID+"/retire", `{}`, 200, "")
+	if p = page("open"); p.Total != 1 || p.Items[0].Window != nil || p.Items[0].SilencedUntil != nil {
+		t.Fatalf("after silence retired: %+v", p.Items)
+	}
 }
 
 func itsmCreate(ctx context.Context, f *registryFixture, in itsm.Input) (string, error) {

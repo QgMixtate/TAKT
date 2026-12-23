@@ -106,11 +106,18 @@ ON CONFLICT (tenant_id,asset_uid,metric,label) DO UPDATE SET warn_since=EXCLUDED
 			return out, e
 		}
 		var id, severity string
-		e = tx.QueryRow(ctx, `SELECT alarm_id::text,severity FROM monitoring.alarms WHERE tenant_id=$1 AND asset_uid=$2 AND metric=$3 AND label=$4 AND state='open' FOR UPDATE`,
-			tenant, asset, s.Metric, s.Label).Scan(&id, &severity)
+		var silencedUntil *time.Time
+		e = tx.QueryRow(ctx, `SELECT alarm_id::text,severity,silenced_until FROM monitoring.alarms WHERE tenant_id=$1 AND asset_uid=$2 AND metric=$3 AND label=$4 AND state='open' FOR UPDATE`,
+			tenant, asset, s.Metric, s.Label).Scan(&id, &severity, &silencedUntil)
 		open := e == nil
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			return out, e
+		}
+		// №248: окно тишины глушит и тревогу, открытую до его начала
+		if open && level != "" && (silencedUntil == nil || !silencedUntil.After(s.At)) {
+			if e = st.silenceOpen(ctx, tx, tenant, asset, id, s.At); e != nil {
+				return out, e
+			}
 		}
 		switch {
 		case (level == "warn" || level == "crit") && !open:
@@ -151,6 +158,18 @@ ON CONFLICT (tenant_id,asset_uid,metric,label) DO UPDATE SET warn_since=EXCLUDED
 		}
 	}
 	return out, nil
+}
+
+// silenceOpen — если на хост сейчас действует окно тишины, заглушить уже открытую тревогу до конца окна.
+func (st Store) silenceOpen(ctx context.Context, tx pgx.Tx, tenant, asset, id string, at time.Time) error {
+	w, e := st.WindowAt(ctx, tx, tenant, asset, at)
+	if e != nil || w == nil || w.Kind == "maintenance" {
+		return e
+	}
+	if _, e = tx.Exec(ctx, `UPDATE monitoring.alarms SET silenced_until=$3,window_id=$4,revision=revision+1 WHERE tenant_id=$1 AND alarm_id=$2`, tenant, id, w.Until, w.ID); e != nil {
+		return e
+	}
+	return event(ctx, tx, tenant, id, "silenced", "monitoring", "окно тишины до "+w.Until.UTC().Format("02.01 15:04")+" UTC")
 }
 
 func event(ctx context.Context, tx pgx.Tx, tenant, alarm, kind, actor, detail string) error {
