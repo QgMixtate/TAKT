@@ -73,6 +73,33 @@ func (s Store) CreateDirection(ctx context.Context, tx pgx.Tx, tenant, actor, na
 	return d, e
 }
 
+// RetireDirection — №242: направление выводится, только когда в нём нет действующих систем (иначе Conflict): связи систем
+// молча не снимаются. Имя после этого свободно.
+func (s Store) RetireDirection(ctx context.Context, tx pgx.Tx, tenant, actor, uid string) error {
+	if !identifier.Valid(uid) {
+		return domain.NotFound
+	}
+	var name string
+	e := tx.QueryRow(ctx, "SELECT name FROM cmdb.directions WHERE tenant_id=$1 AND direction_uid=$2 AND retired_at IS NULL FOR UPDATE", tenant, uid).Scan(&name)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return domain.NotFound
+	}
+	if e != nil {
+		return e
+	}
+	var used bool
+	if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM cmdb.services WHERE tenant_id=$1 AND direction_uid=$2 AND retired_at IS NULL)", tenant, uid).Scan(&used); e != nil {
+		return e
+	}
+	if used {
+		return domain.Conflict
+	}
+	if _, e = tx.Exec(ctx, "UPDATE cmdb.directions SET retired_at=now(),revision=revision+1 WHERE tenant_id=$1 AND direction_uid=$2", tenant, uid); e != nil {
+		return e
+	}
+	return s.change(ctx, tx, tenant, "direction", uid, "retired", actor, map[string]string{"name": name})
+}
+
 // SystemFields — поля системы поверх сервиса C26 (nil — не менять; пустая строка в ссылке — снять).
 type SystemFields struct {
 	DirectionUID      *string `json:"direction_uid,omitempty"`
@@ -117,6 +144,14 @@ func (s Store) UpdateSystem(ctx context.Context, tx pgx.Tx, tenant, uid, revisio
 	}
 	if current.RetiredAt != nil {
 		return current, domain.Conflict
+	}
+	if dir != nil { // блокировка — чтобы направление не вывели одновременно с назначением
+		var one int
+		if e = tx.QueryRow(ctx, "SELECT 1 FROM cmdb.directions WHERE tenant_id=$1 AND direction_uid=$2 AND retired_at IS NULL FOR SHARE", tenant, *dir).Scan(&one); errors.Is(e, pgx.ErrNoRows) {
+			return current, domain.NotFound
+		} else if e != nil {
+			return current, e
+		}
 	}
 	tag, e := tx.Exec(ctx, `UPDATE cmdb.services SET
 direction_uid=CASE WHEN $4 THEN $5::uuid ELSE direction_uid END,

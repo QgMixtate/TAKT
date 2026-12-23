@@ -48,6 +48,8 @@ export function RSMView({start='list',open,csrf,canWrite,onOpenAsset,onNavigate,
   <button className="menu-item" onClick={()=>setMode({kind:'import'})}>Импорт привязок CSV…</button>
   <button className="menu-item" onClick={()=>onNavigate('software')}>Учёт ПО</button>
   <form className="menu-form" onSubmit={e=>{e.preventDefault();if(!dirName.trim())return;void act(()=>api.rsmCreateDirection(csrf,dirName.trim()),()=>{setDirName('');setV(x=>x+1);setNote('Направление добавлено')})}}><label>Новое направление<input value={dirName} onChange={e=>setDirName(e.target.value)} placeholder="например, Финансы"/></label><button className="button small" disabled={busy||!dirName.trim()}>Добавить</button></form>
+  {overview?.directions.length?<div className="menu-form" style={{maxHeight:220,overflowY:'auto'}}><small className="muted">Направления</small>{overview.directions.map(d=><div key={d.direction_uid} style={{display:'flex',gap:8,alignItems:'center',fontSize:13}}><span style={{flex:1,minWidth:0,overflowWrap:'anywhere'}}>{d.name}</span>
+   <button className="link" aria-label={'Удалить направление «'+d.name+'»'} disabled={busy} onClick={()=>{if(window.confirm('Удалить направление «'+d.name+'»?'))void act(()=>api.rsmRetireDirection(d.direction_uid,csrf),()=>{setV(x=>x+1);setNote('Направление «'+d.name+'» удалено')})}}>удалить</button></div>)}</div>:null}
  </div></details>:null;
  return <section className="rsm">
   <Err e={error}/><Err e={actError}/>{note?<p className="rsm-note" role="status">{note} <button className="link" onClick={()=>setNote('')}>скрыть</button></p>:null}

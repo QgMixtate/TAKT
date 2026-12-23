@@ -641,6 +641,13 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 		})
 		created(w, req, out, e)
 	})
+	h["POST /api/v1/rsm/directions/{direction_uid}/retire"] = write(none, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, _ any) {
+		uid := req.PathValue("direction_uid")
+		e := r.rsmWrite(ctx, id, "direction_retired", "direction", func(tx pgx.Tx) (string, error) {
+			return uid, r.CMDB.RetireDirection(ctx, tx, id.TenantID, id.UserID, uid)
+		})
+		reply(w, req, map[string]string{"direction_uid": uid}, e)
+	})
 	type envInput struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`

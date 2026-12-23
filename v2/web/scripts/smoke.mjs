@@ -77,7 +77,11 @@ try{
  const tree=await (await context.request.get(config.origin+'/api/v1/rsm/systems/'+crm.service_uid)).json();if(tree.environments[0]?.components[0]?.state?.hosts!==1)throw new Error('rsm tree state missing: '+JSON.stringify(tree));
  checks.push('C53.02/C54.04 systems screen: counters strip filters, composition panel with environment/component/host, filter in the panel, system card: environment and component with baseline, host bound by list, rule, recompute, unassigned queue');
  // C53.07: мастер «Новая система» — шаги описание → среды → компонент с правилом → проверка; система создаётся настоящими вызовами
- await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Системы/}).click();await page.locator('summary',{hasText:'Действия'}).click();await page.keyboard.press('Escape');await expect(page.locator('details.actions-menu[open]')).toHaveCount(0);await page.locator('summary',{hasText:'Действия'}).click();await page.getByRole('button',{name:'Новая система…'}).click();
+ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Системы/}).click();await page.locator('summary',{hasText:'Действия'}).click();await page.keyboard.press('Escape');await expect(page.locator('details.actions-menu[open]')).toHaveCount(0);await page.locator('summary',{hasText:'Действия'}).click();
+ // №242: пустое направление удаляется из «Действий»
+ await page.getByLabel('Новое направление').fill('Smoke лишнее');await page.getByRole('button',{name:'Добавить',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Направление добавлено'})).toBeVisible();await page.locator('summary',{hasText:'Действия'}).click();
+ {const del=page.getByRole('button',{name:'Удалить направление «Smoke лишнее»'});await expect(del).toBeVisible();page.once('dialog',d=>void d.accept());await del.click();await expect(page.getByRole('status').filter({hasText:'Направление «Smoke лишнее» удалено'})).toBeVisible();await page.locator('summary',{hasText:'Действия'}).click();await expect(page.getByRole('button',{name:'Новая система…'})).toBeVisible();await expect(del).toHaveCount(0)}
+ await page.getByRole('button',{name:'Новая система…'}).click();
  await page.getByLabel('Название',{exact:true}).fill('Smoke мастер');
  // №236: направление создаётся прямо из мастера; компоненты необязательны (добавляются кнопкой)
  await page.getByLabel('Направление').selectOption('+new');await page.getByLabel('Название направления').fill('Smoke направление');await page.getByRole('button',{name:'Создать',exact:true}).click();

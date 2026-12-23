@@ -122,6 +122,24 @@ func TestC54RSMHTTP(t *testing.T) {
 	send("POST", "/api/v1/rsm/directions", `{"name":"продажи"}`, 409, "")
 	send("PATCH", "/api/v1/rsm/systems/"+service.UID, `{"revision":"`+service.Revision+`","direction_uid":"`+dir.UID+`","business_owner":"Коммерческий департамент"}`, 200, "System")
 	send("PATCH", "/api/v1/rsm/systems/"+service.UID, `{"revision":"`+service.Revision+`","business_owner":"x"}`, 412, "")
+	// №242: направление с системой не удаляется, пустое — удаляется, имя снова свободно, назначить его нельзя
+	send("POST", "/api/v1/rsm/directions/"+dir.UID+"/retire", `{}`, 409, "")
+	var spare struct {
+		UID string `json:"direction_uid"`
+	}
+	_ = json.Unmarshal(send("POST", "/api/v1/rsm/directions", `{"name":"Лишнее"}`, 201, "DirectionCreated"), &spare)
+	send("POST", "/api/v1/rsm/directions/"+spare.UID+"/retire", `{}`, 200, "")
+	send("POST", "/api/v1/rsm/directions/"+spare.UID+"/retire", `{}`, 404, "")
+	var current struct {
+		System struct {
+			Revision string `json:"revision"`
+		} `json:"system"`
+	}
+	_ = json.Unmarshal(get("/api/v1/rsm/systems/"+service.UID, "SystemDetail"), &current)
+	send("PATCH", "/api/v1/rsm/systems/"+service.UID, `{"revision":"`+current.System.Revision+`","direction_uid":"`+spare.UID+`"}`, 404, "")
+	if raw := get("/api/v1/rsm/directions", "DirectionList"); strings.Contains(string(raw), spare.UID) || !strings.Contains(string(raw), dir.UID) {
+		t.Fatalf("directions after retire: %s", raw)
+	}
 	var env struct {
 		ID string `json:"environment_id"`
 	}
