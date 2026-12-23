@@ -295,7 +295,15 @@ def installers_index(source, version):
     return {'format': 'surveyscan-installers-v1', 'files': files}
 
 
+def require_lf(root):
+    """№264: CRLF в контрактах или миграциях меняет SHA-256 — центр откажет в migrate, Web сочтёт API несовместимым."""
+    for path in [*root.glob('contracts/*.json'), *root.glob('internal/**/schema/*.sql')]:
+        require(b'\r\n' not in path.read_bytes(),
+                f'CRLF in {path.relative_to(root).as_posix()}; restore LF: git rm --cached -rq . && git reset --hard')
+
+
 def build(output, version, distribution, web, go, search=None, installers=None):
+    require_lf(ROOT)
     require(VERSION.fullmatch(version) is not None, 'semantic version required')
     require(not output.exists() and not output.is_symlink(), 'new output directory required')
     output.parent.mkdir(parents=True, exist_ok=True)

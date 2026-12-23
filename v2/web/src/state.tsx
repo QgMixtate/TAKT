@@ -140,10 +140,9 @@ function hostsOf(sel:Sel,scope:Scope):HostsInit{
 function SummarySide({sel,scope,nav,onClose,onOpenAlarms,onOpenReconcile,onOpenHosts}:{sel:Sel;scope:Scope;nav:Nav;onClose:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:(f:HostsInit)=>void}){
  const [x,err]=useLoad<RSMNodeSummary>(()=>api.rsmSummary(scope.kind,scope.id,scope.site),[scope.kind,scope.id,scope.site??''],nav.onExpired);
  const me=sel.path[sel.path.length-1];
- const color:RSMColor=x?(x.red?'red':x.yellow?'yellow':x.green?'green':me.color):me.color;
  const seg=(v:number,c:string)=>v&&x?.hosts?<span style={{flex:v,background:c}}/>:null;
  return <div className="side-r slide sm-side" role="complementary" aria-label={'Сводка: '+me.level+' '+me.name} style={{width:440}}>
-  <div className="dh"><h2 className="sm-h">{me.name} <span className={'tag '+colorTag[color][0]}>{colorTag[color][1]}</span></h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
+  <div className="dh"><h2 className="sm-h">{me.name} {/* №247: значок — цвет узла по правилам РСМ, как у точки в дереве; худшие хосты видны в полосе */}<span className={'tag '+colorTag[me.color][0]}>{colorTag[me.color][1]}</span></h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
   <div className="sub">{sel.sub??me.level}{x?' · '+hostsN(x.hosts):''}</div>
   {err?<div className="err" role="alert">{errorMessage(err)}</div>:!x?<p className="t2">Загрузка…</p>:<>
    <div className="card sm-card">
@@ -232,7 +231,7 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const siteRows=(sites?.items??[]).map(st=>{const list=st.systems.map(x=>({x,full:byUid.get(x.service_uid)})).filter(v=>v.full&&okSys(v.full)) as {x:typeof st.systems[number];full:RSMSystemState}[];
   const colors=list.map(v=>capped(v.full,v.x));const color:RSMColor=colors.length?colors.reduce((a,b)=>rank[b]>rank[a]?b:a,'grey' as RSMColor):colorOf(st);return {st,list,color}}).filter(v=>!ql&&!crit||v.list.length);
  const badSites=siteRows.filter(v=>v.color!=='green'),goodSites=siteRows.filter(v=>v.color==='green');
- const critRed=(systems??[]).filter(s=>s.state.color==='red'&&(s.criticality==='high'||s.criticality==='critical')).length;
+ const critAll=(systems??[]).filter(s=>critOf(s)==='high'),critBad=critAll.filter(s=>s.state.color!=='green').length;
  const sysList=(list:{full:RSMSystemState;color:RSMColor;counts?:Counts}[],depth:number,trail:Step[],site?:string)=>{
   const bad=list.filter(v=>v.color!=='green'),good=list.filter(v=>v.color==='green');
   const node=(v:typeof list[number])=><SystemNode key={v.full.service_uid+(site??'')} s={v.full} color={v.color} depth={depth} trail={trail} site={site} counts={v.counts} nav={nav}/>;
@@ -248,7 +247,7 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const axisSeg=<div className="seg dark" role="group" aria-label="Ось"><button className={axis==='systems'?'on':''} aria-pressed={axis==='systems'} onClick={()=>setAxis('systems')}>Ось: Системы</button><button className={axis==='infra'?'on':''} aria-pressed={axis==='infra'} onClick={()=>setAxis('infra')}>Ось: Инфраструктура</button></div>;
  return <Ctx.Provider value={{sel,pick:setSel,onlyBad,dirs:dirMap}}><div className="mk state">
   {axis==='systems'?<div className="hdr" style={{paddingBottom:12}}>
-   <h1><span className="st-sun" style={{background:dotBg[company]}}/> Компания: {head} <span className="t2" style={{fontSize:14,fontWeight:400,fontFamily:'Inter,sans-serif'}}>{n(badSites.length)} {plural(badSites.length,'площадка','площадки','площадок')} · {n(critRed)} {plural(critRed,'критичная система','критичные системы','критичных систем')}</span><span className="acts">{axisSeg}</span></h1>
+   <h1><span className="st-sun" style={{background:dotBg[company]}}/> Компания: {head} <span className="t2" style={{fontSize:14,fontWeight:400,fontFamily:'Inter,sans-serif'}}>не в норме: площадок {n(badSites.length)} из {n(siteRows.length)}, критичных систем {n(critBad)} из {n(critAll.length)}</span><span className="acts">{axisSeg}</span></h1>
   </div>:<div className="hdr" style={{paddingBottom:0}}><h1>Состояние<span className="acts">{axisSeg}</span></h1>
    <div className="kpis" style={{padding:'4px 0 0',border:0}}><span className="kpi"><b>{n(cnt.green)}</b>систем в норме</span><span className="kpi w"><b>{n(cnt.yellow)}</b>с предупреждением</span><span className="kpi m"><b>{n(cnt.red)}</b>в аварии</span></div></div>}
   {axis==='infra'?<InfraAxis csrf={csrf} canWrite={canWrite} nav={nav} onOpenSystems={()=>setAxis('systems')} onOpenAlarms={onOpenAlarms}/>:<div className="body"><div className="content">

@@ -474,7 +474,7 @@ RETURNING kind,auto,last_collected_at IS NULL`, actor.Tenant, target, actor.Sour
 		return e
 	}
 	// SNMPv3: отказ ключей не отличить от молчания — для ещё ни разу не собранной автоцели пробуется следующая учётка
-	if !ok && auto && (authProblem(problem) || kind == "snmp" && never && problem != "") {
+	if !ok && auto && (authProblem(problem) || kind == "snmp" && never && problem != "" && problem != "collector:waiting_profile") {
 		if _, e = (Store{}).RotateAutoCredential(ctx, tx, actor.Tenant, target); e != nil {
 			return e
 		}

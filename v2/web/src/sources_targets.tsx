@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import {Drop,Th,n,seen} from './mk';
 import {api,ApiError,errorMessage,c58,type CollectCredential,type CollectKind,type RemoteTarget,type TargetLabel} from './api';
-import {collectPending,errName} from './discovery';
+import {collectPending,collectUnanswered,errName} from './discovery';
 import {collectorLabel} from './ui';
 
 // 16.12 (макет 47, принят пользователем): «Источники → Цели сбора». Сводка: всего / с ошибкой / ждут первого сбора /
@@ -15,7 +15,7 @@ const stateOf=(t:RemoteTarget):State=>t.state==='disabled'?'off':t.last_error?'e
 const authCodes=/auth_failed|access_denied|kerberos_login|kerberos_refused|second_factor/;
 const netCodes=/unreachable|timeout|host_unreachable/;
 // короткая причина для таблицы: подробная — в панели
-const errShort=(e:string)=>/command_timeout/.test(e)?'вход выполнен, команда '+(e.split('command_timeout:')[1]??'')+' не ответила':/login_timeout/.test(e)?'вход не завершился':authCodes.test(e)?'ошибка входа':netCodes.test(e)?'нет ответа':/host_key_changed|cert_changed|tls_/.test(e)?'сменился ключ или сертификат':/unsupported_platform|not_platform/.test(e)?'не тот способ сбора':'ошибка сбора';
+const errShort=(e:string)=>e==='collector:waiting_profile'?'ждёт профиль 1.2':/command_timeout/.test(e)?'вход выполнен, команда '+(e.split('command_timeout:')[1]??'')+' не ответила':/login_timeout/.test(e)?'вход не завершился':authCodes.test(e)?'ошибка входа':netCodes.test(e)?'нет ответа':/host_key_changed|cert_changed|tls_/.test(e)?'сменился ключ или сертификат':/unsupported_platform|not_platform/.test(e)?'не тот способ сбора':'ошибка сбора';
 const plural=(x:number,one:string,few:string,many:string)=>{const m=x%10,h=x%100;return m===1&&h!==11?one:m>=2&&m<=4&&(h<12||h>14)?few:many};
 const p2=(v:number)=>String(v).padStart(2,'0');
 const ddmm=(v:string)=>{const d=new Date(v);return p2(d.getDate())+'.'+p2(d.getMonth()+1)};
@@ -80,6 +80,7 @@ function CollectCell({t}:{t:RemoteTarget}){
  if(s==='off')return <span className="muted">отключена</span>;
  if(collectPending(t))return <span className="muted"><i className="dot" style={{background:'var(--muted)'}}/>сбор запрошен…</span>;
  if(s==='error')return <span style={{color:'var(--bad)'}}><i className="dot" style={{background:'var(--bad)'}}/>{errShort(t.last_error??'')}</span>;
+ if(collectUnanswered(t))return <span style={{color:'var(--warn-text)'}}><i className="dot" style={{background:'var(--warn)'}}/>запрошен {seen(t.collect_requested_at)}, ответа нет</span>;
  if(s==='waiting')return <span style={{color:'var(--warn-text)'}}><i className="dot" style={{background:'var(--warn)'}}/>ждёт первого сбора</span>;
  return <span><i className="dot" style={{background:'var(--ok)'}}/>{seen(t.last_collected_at)}</span>;
 }

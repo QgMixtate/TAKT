@@ -189,6 +189,17 @@ func TestC58AutoCollect(t *testing.T) {
 	if y := target("10.58.15.10"); y.cred != ssh3 {
 		t.Fatalf("new credential picked %+v", y)
 	}
+	// №260: SNMP без профиля 1.2 — не отказ ключей: учётка остаётся, причина видна в цели
+	snmp1, snmpT := cred("aaa snmp", "snmp", ""), identifier.New()
+	cred("bbb snmp", "snmp", "")
+	exec("INSERT INTO sources.remote_targets(tenant_id,target_id,collector_id,address,kind,port,credential_id,auto) VALUES($1,$2,$3,'10.58.15.31','snmp',161,$4,true)", tenant, snmpT, source, snmp1)
+	if e := machine.TargetReport(ctx, fp, snmpT, false, "collector:waiting_profile"); e != nil {
+		t.Fatal(e)
+	}
+	if y := target("10.58.15.31"); y.cred != snmp1 || y.err != "collector:waiting_profile" {
+		t.Fatalf("waiting profile must not rotate %+v", y)
+	}
+	exec("DELETE FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2", tenant, snmpT)
 	// ручная цель не перебирается
 	manual := identifier.New()
 	exec("INSERT INTO sources.remote_targets(tenant_id,target_id,collector_id,address,kind,port,credential_id,host_key_sha256,host_key_origin) VALUES($1,$2,$3,'10.58.15.30','ssh',22,$4,NULL,NULL)", tenant, manual, source, ssh1)

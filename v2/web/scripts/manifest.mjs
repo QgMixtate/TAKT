@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const pkg=JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const extension=readFileSync(new URL('../../contracts/c09.openapi.json',import.meta.url));
 const contract=readFileSync(new URL('../../contracts/openapi.json', import.meta.url));
+for(const name of readdirSync(new URL('../../contracts/',import.meta.url)))if(name.endsWith('.json')&&readFileSync(new URL('../../contracts/'+name,import.meta.url)).includes('\r\n'))throw new Error('contracts/'+name+': CRLF — SHA-256 не совпадёт с API; верните LF (№264: git rm --cached -rq . && git reset --hard)');
 const cwd=new URL('..',import.meta.url);
 const revision=execFileSync('git',['rev-parse','HEAD'],{cwd,encoding:'utf8'}).trim();
 const source_dirty=execFileSync('git',['status','--porcelain','--untracked-files=normal'],{cwd,encoding:'utf8'}).trim() ? 'true':'false';

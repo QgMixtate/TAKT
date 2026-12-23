@@ -1,3 +1,6 @@
+# №264: LF в рабочей копии на любой ОС — SHA-256 контрактов и миграций считается по байтам, CRLF ломает сверку
+* text=auto eol=lf
+docs/plans/surveyscan-v2/tasks.csv -text
 # Статистика языков GitHub: сгенерированные и документационные файлы не считаются кодом проекта
 v2/web/src/generated/** linguist-generated=true
 v2/contracts/*.json linguist-generated=true

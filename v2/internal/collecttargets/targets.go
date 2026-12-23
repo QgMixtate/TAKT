@@ -249,12 +249,18 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 	var targetProblem atomic.Value // последний код отказа подключения цели (пишет сбор, читает отчёт)
 	targetProblem.Store("")
 	pinned := "" // отпечаток сертификата WinRM, с которым запущен сбор (цель без PEM)
+	waiting := 0 // подряд сообщений «нет профиля 1.2» (раз в 20 с): при запуске это норма, дольше минуты — причина для Web (№260)
 	report := func(s string) {
 		if !strings.HasPrefix(s, "detail:") {
 			telemetry.Log(os.Stderr, "collector", "target_"+t.ID[:8]+"_"+s) // состояние цикла цели (без секретов)
 		}
 		switch {
+		case s == "inventory_waiting_profile":
+			if waiting++; waiting%3 == 0 {
+				c.report(ctx, t.ID, false, "collector:waiting_profile")
+			}
 		case s == "inventory_queued":
+			waiting = 0
 			targetProblem.Store("") // успешный сбор: прежняя причина отказа больше не актуальна
 			c.report(ctx, t.ID, true, "")
 		case s == "inventory_failed" || s == "inventory_collection_deadline":

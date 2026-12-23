@@ -166,7 +166,7 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
  // №207: остановить идущее/ожидающее обнаружение, отключить/включить, удалить сегмент без узлов
  const stop=(g:Segment)=>act(async()=>{const r=(await api.discoveryRuns(g.network_id)).items.find(x=>x.state==='queued'||x.state==='running');if(!r)return 'Обнаружение по «'+g.name+'» уже закончилось';await api.cancelDiscovery(g.network_id,r.run_id,csrf);return 'Обнаружение по «'+g.name+'» остановлено'+(r.state==='running'?': коллектор доработает текущий проход, результат центр не примет':'')});
  const toggle=(g:Segment)=>act(async()=>{await api.patchDiscoveryNetwork(g.network_id,csrf,{revision:g.revision,active:!g.active});return 'Сегмент «'+g.name+'» '+(g.active?'отключён: не обследуется, узлы сохранены':'включён')});
- const drop=(g:Segment)=>{if(g.present_hosts+g.missing_hosts>0)return;void act(async()=>{await api.deleteDiscoveryNetwork(g.network_id,csrf);return 'Сегмент «'+g.name+'» ('+g.cidr+') удалён'})};
+ const drop=(g:Segment)=>{if(g.present_hosts+g.missing_hosts>0||!confirm('Удалить сегмент «'+g.name+'» ('+g.cidr+')?'))return;void act(async()=>{await api.deleteDiscoveryNetwork(g.network_id,csrf);return 'Сегмент «'+g.name+'» ('+g.cidr+') удалён'})};
  const decide=(p:SegmentProposal,accept:boolean)=>{if(accept&&p.reason==='too_wide'){setWide(p);return Promise.resolve()}return act(async()=>{if(accept){await c58.acceptProposal(csrf,p.proposal_id,p.revision);return 'Сеть '+p.cidr+' включена'}await c58.rejectProposal(csrf,p.proposal_id,p.revision);return 'Сеть '+p.cidr+' не сканируется'})};
  return <div className="card" style={{overflow:'hidden'}}>
   {edit?<SegmentEdit csrf={csrf} seg={edit} onClose={()=>setEdit(null)} onSaved={t=>{setEdit(null);void act(async()=>t)}}/>:null}
@@ -182,7 +182,7 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
     return <Drop variant="chip-sm" aria="Автосбор" label={'Автосбор: '+(on===act_.length?'вкл':on===0?'выкл':'частично')} value={on===act_.length?'on':on===0?'off':''} options={[['on','включить на всех сегментах'],['off','выключить на всех сегментах']]}
      onChange={v=>void act(async()=>{for(const g of act_)if(g.auto_collect!==(v==='on'))await api.patchDiscoveryNetwork(g.network_id,csrf,{revision:g.revision,auto_collect:v==='on'});return v==='on'?'Автосбор включён: обнаруженные устройства собираются сами':'Автосбор выключен: устройства — только вручную'})}/>})():null}
    {isAdmin&&collectors.length?<span style={{position:'relative'}}><button className="chip sm d" aria-expanded={adding} onClick={()=>setAdding(!adding)}>+ Сегмент вручную</button>
-    {adding?<SegmentForm csrf={csrf} site={site} collectors={collectors} onClose={()=>setAdding(false)} onSaved={t=>{setAdding(false);void act(async()=>t)}}/>:null}</span>:null}
+    {adding?<SegmentForm csrf={csrf} site={site} collectors={collectors} onClose={()=>setAdding(false)} onSaved={(t,c)=>{setAdding(false);setFilter('');setOnlyNew(false);setCred('');setCollector('');setClosed(x=>({...x,[c]:false}));void act(async()=>t)}}/>:null}</span>:null}
   </span></h3>
   <table><thead><tr><Th k="name" label="Коллектор / сегмент" sort={sort} desc={desc} onSort={onSort}/><Th k="cidr" label="Сеть" sort={sort} desc={desc} onSort={onSort}/><Th k="devices" label="Устройств" sort={sort} desc={desc} onSort={onSort}/><Th k="new" label="Не в учёте" sort={sort} desc={desc} onSort={onSort}/><th>Учётные данные</th><th>Обнаружение</th></tr></thead>
    <tbody>{groups.map(({c,own,devices,fresh})=>{const shut=closed[c.collector_id];const ps=(props?.items??[]).filter(p=>p.collector_id===c.collector_id);return <Fragment key={c.collector_id}>
@@ -204,19 +204,23 @@ function SegmentsCard({csrf,site,isAdmin,canRun,busy,ver,collectors,act,onExpire
 
 // «+ Сегмент вручную» (решение пользователя 10.12): сеть, которую коллектор сам не сообщил (за маршрутизатором без
 // ARP и т. п.), — IPv4 не шире /22, обследует выбранный коллектор площадки (C51, POST /api/v1/discovery/networks).
-function SegmentForm({csrf,site,collectors,onClose,onSaved}:{csrf:string;site:Site;collectors:C58Collector[];onClose:()=>void;onSaved:(t:string)=>void}){
+// №245: IPv4-сети пересекаются, когда совпадают по более короткой маске
+const cidrsMeet=(a:string,b:string)=>{const p=(x:string)=>{const [ip,m]=x.trim().split('/');return {v:ip.split('.').reduce((s,o)=>s*256+Number(o),0),m:Number(m)}};const x=p(a),y=p(b),size=2**(32-Math.min(x.m,y.m));return Math.floor(x.v/size)===Math.floor(y.v/size)};
+function SegmentForm({csrf,site,collectors,onClose,onSaved}:{csrf:string;site:Site;collectors:C58Collector[];onClose:()=>void;onSaved:(t:string,collector:string)=>void}){
  const ref=useOutside(true,onClose);
  const [name,setName]=useState(''),[cidr,setCidr]=useState(''),[collector,setCollector]=useState(collectors[0]?.collector_id??''),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);
+ const [have,setHave]=useState<Segment[]>([]);useEffect(()=>{c58.segments({site:site.site_id}).then(p=>setHave(p.items)).catch(()=>undefined)},[site.site_id]);
  // №204: почему «Добавить» неактивна — пишется под полями
  const mask=/^\s*\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})\s*$/.exec(cidr);
  const why=!name.trim()?'Укажите название сегмента':!cidr.trim()?'Укажите сеть, например 10.10.20.0/24':!mask?'Сеть — адрес IPv4 с маской, например 10.10.20.0/24':Number(mask[1])<22?'Сеть шире /22: заведите её несколькими сегментами /22 или уже':!collector?'Выберите коллектор':'';
- async function save(){const m=/^\s*\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})\s*$/.exec(cidr);if(!m){setErr(new UserError('Сеть — адрес IPv4 с маской, например 10.10.20.0/24'));return}if(Number(m[1])<22){setErr(new UserError('Сеть шире /22: заведите её несколькими сегментами /22 или уже'));return}setBusy(true);setErr(null);try{const x=await api.createDiscoveryNetwork(csrf,{site_id:site.site_id,collector_id:collector,name:name.trim(),cidr:cidr.trim(),probes:['tcp','arp','icmp'],schedule_minutes:null});onSaved('Сегмент «'+x.name+'» ('+x.cidr+') заведён')}catch(e){setErr(e)}finally{setBusy(false)}}
+ const near=why?[]:have.filter(g=>cidrsMeet(g.cidr,cidr));
+ async function save(){const m=/^\s*\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})\s*$/.exec(cidr);if(!m){setErr(new UserError('Сеть — адрес IPv4 с маской, например 10.10.20.0/24'));return}if(Number(m[1])<22){setErr(new UserError('Сеть шире /22: заведите её несколькими сегментами /22 или уже'));return}setBusy(true);setErr(null);try{const x=await api.createDiscoveryNetwork(csrf,{site_id:site.site_id,collector_id:collector,name:name.trim(),cidr:cidr.trim(),probes:['tcp','arp','icmp'],schedule_minutes:null});onSaved('Сегмент «'+x.name+'» ('+x.cidr+') заведён',collector)}catch(e){setErr(e)}finally{setBusy(false)}}
  return <div className="pop" ref={ref} role="dialog" aria-label="Новый сегмент" style={{position:'fixed',left:'50%',top:'18vh',transform:'translateX(-50%)',zIndex:60,width:340,fontWeight:400,color:'var(--text)',fontSize:13,boxShadow:'0 12px 40px rgba(16,24,40,.18)'}}>
   <b style={{fontSize:13.5}}>Сегмент вручную</b>
   <div><div className="lbl">Название</div><input className="inp" aria-label="Название сегмента" value={name} maxLength={128} onChange={e=>setName(e.target.value)} placeholder="Офис, 2 этаж"/></div>
   <div style={{display:'flex',gap:8}}><div style={{flex:1}}><div className="lbl">Сеть (не шире /22)</div><input className="inp" aria-label="Сеть" value={cidr} onChange={e=>setCidr(e.target.value)} placeholder="10.10.20.0/24"/></div>
    <div style={{flex:1,minWidth:0}}><div className="lbl">Коллектор</div><Drop block variant="inp" aria="Коллектор сегмента" label={collectors.find(c=>c.collector_id===collector)?.name??'…'} value={collector} options={collectors.map(c=>[c.collector_id,c.name] as [string,string])} onChange={setCollector}/></div></div>
-  {err?<div className="err" role="alert">{errorMessage(err)}</div>:why&&(name||cidr)?<div className="t2" role="status">{why}</div>:null}
+  {err?<div className="err" role="alert">{errorMessage(err)}</div>:why&&(name||cidr)?<div className="t2" role="status">{why}</div>:near.length?<div className="warn-t" role="status">Пересекается с {near.slice(0,3).map(g=>'«'+g.name+'» ('+g.cidr+')').join(', ')}{near.length>3?' и ещё '+(near.length-3):''} — адреса будут обследоваться дважды</div>:null}
   <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}><button className="btn s" onClick={onClose}>Отмена</button><button className="btn s p" disabled={busy||!!why} title={why||undefined} onClick={()=>void save()}>Добавить</button></div>
  </div>;
 }
