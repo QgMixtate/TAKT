@@ -38,12 +38,15 @@ function loadCols():Col[]{try{const v=JSON.parse(localStorage.getItem('takt.host
 // Макет 61: колонка «Состояние» — худшая открытая тревога («CPU 97 %»), окно тишины/обслуживания или «норма» у хоста с агентом.
 const alarmNames:Record<string,string>={open:'авария, предупреждение',crit:'авария',warn:'предупреждение'};
 const metricShort:Record<string,string>={cpu_pct:'CPU',memory_pct:'память',disk_used_pct:'диск',unreachable:'нет ответа',service_down:'служба'};
-const ddmm=(v:string)=>new Date(v).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'});
+// сегодня — только время, иначе дата и время
+const until=(v:string)=>{const d=new Date(v),t=d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});return d.toDateString()===new Date().toDateString()?t:d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+' '+t};
 export function alarmText(a:NonNullable<HostMonitor['alarm']>){return a.metric==='unreachable'?'нет ответа':a.metric==='service_down'?'служба '+(a.label||'остановлена'):metricShort[a.metric]+' '+Math.round(a.value)+'\u00a0%'}
 function HostStateCell({h}:{h:RegistryHost}){
  const m=h.monitor;
- if(m?.window)return <span className="muted">{m.window.kind==='maintenance'?'обслуживание':'тишина'} до {ddmm(m.window.until)}</span>;
- if(m?.alarm)return <span className={m.alarm.severity==='crit'?'problem-text':'amber-text'}><span className={'hdot h-'+(m.alarm.severity==='crit'?'red':'yellow')}/> {alarmText(m.alarm)}</span>;
+ // №251: окно — со временем окончания и не вместо тревоги, а рядом с ней
+ const win=m?.window?<span className="muted">{m.window.kind==='maintenance'?'обслуживание':'тишина'} до {until(m.window.until)}</span>:null;
+ if(m?.alarm)return <span><span className={m.alarm.severity==='crit'?'problem-text':'amber-text'}><span className={'hdot h-'+(m.alarm.severity==='crit'?'red':'yellow')}/> {alarmText(m.alarm)}</span>{win?<> · {win}</>:null}</span>;
+ if(win)return win;
  return h.sources.includes('agent')?<span><span className="hdot h-green"/> норма</span>:<span className="muted">—</span>;
 }
 
