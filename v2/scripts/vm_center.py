@@ -462,6 +462,16 @@ def persistent(args):
     else:
         print('PERSISTENT стенд найден, агентов переподключать не нужно:', state, flush=True)
     settings = json.loads(settings_file.read_text())
+    # Как и метка копии, адрес VictoriaMetrics должен переживать запуск без переменных окружения.
+    metrics_url = os.environ.get("SURVEYSCAN_METRICS_URL", settings.get("metrics_url", ""))
+    if metrics_url:
+        host, _, port = metrics_url.rpartition(":")
+        if host not in ("http://127.0.0.1", "http://[::1]") or not port.isascii() or not port.isdigit() or not 1 <= int(port) <= 65535:
+            raise ValueError("VictoriaMetrics требует локальный HTTP-адрес с портом")
+        os.environ["SURVEYSCAN_METRICS_URL"] = metrics_url
+    if settings.get("metrics_url", "") != metrics_url:
+        settings["metrics_url"] = metrics_url
+        settings_file.write_text(json.dumps(settings))
     # Метка резервной копии (задание №8, замечание пилота №9): путь запоминается в vm.json и подставляется при каждом
     # запуске — ручной перезапуск центра больше не теряет SURVEYSCAN_V2_BACKUP_MARKER.
     marker = args.backup_marker or os.environ.get('SURVEYSCAN_V2_BACKUP_MARKER') or settings.get('backup_marker')
