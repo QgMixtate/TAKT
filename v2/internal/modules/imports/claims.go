@@ -13,7 +13,7 @@ import (
 
 var ErrQuota = errors.New("staging admission limit reached")
 var ErrLeaseLost = errors.New("processing lease lost")
-var ErrDeadLetter = errors.New("delivery awaits operator retry")
+var ErrDeadLetter = errors.New("delivery awaits delayed retry")
 
 type Limits struct {
 	SourceBytes, TenantBytes           int64
@@ -73,8 +73,13 @@ func (s *UploadService) claim(ctx context.Context, tenant, id string) (string, b
 	if state == "completed" {
 		return "", false, nil
 	}
+	// №282: dead_letter повторяется сам раз в 15 минут — короткий сбой базы не должен останавливать доставку навсегда.
+	// Одна попытка: новая неудача (или обрыв аренды) снова даёт dead_letter.
 	if state == "dead_letter" {
-		return "", false, ErrDeadLetter
+		if retry != nil && now.Before(*retry) {
+			return "", false, ErrDeadLetter
+		}
+		failures = 4
 	}
 	if owner != nil && until != nil && now.Before(*until) {
 		return "", false, nil
@@ -83,7 +88,7 @@ func (s *UploadService) claim(ctx context.Context, tenant, id string) (string, b
 		failures++
 	}
 	if failures >= 5 {
-		_, e = tx.Exec(ctx, `UPDATE imports.processing_claims SET state='dead_letter',owner=NULL,lease_until=NULL,failures=$3,failure_code='LEASE_EXPIRED' WHERE tenant_id=$1 AND delivery_id=$2`, tenant, id, failures)
+		_, e = tx.Exec(ctx, `UPDATE imports.processing_claims SET state='dead_letter',owner=NULL,lease_until=NULL,retry_at=clock_timestamp()+interval '15 minutes',failures=$3,failure_code='LEASE_EXPIRED' WHERE tenant_id=$1 AND delivery_id=$2`, tenant, id, failures)
 		if e != nil {
 			return "", false, e
 		}
@@ -131,5 +136,5 @@ func (s *UploadService) failClaim(tenant, id, owner string, cause error) {
 		return
 	}
 	// Ошибка в журнале фиксированная: никакой raw payload/SQL/credential error text.
-	_, _ = s.Pool.Exec(ctx, `UPDATE imports.processing_claims SET failures=failures+1,state=CASE WHEN failures+1>=5 THEN 'dead_letter' ELSE 'retry' END,retry_at=clock_timestamp()+LEAST(4.0,0.25*power(2,LEAST(failures,4)))*$4*interval '1 second',failure_code='PROCESSING_FAILED',owner=NULL,lease_until=NULL WHERE tenant_id=$1 AND delivery_id=$2 AND owner=$3`, tenant, id, owner, (.75 + rand.Float64()*.5))
+	_, _ = s.Pool.Exec(ctx, `UPDATE imports.processing_claims SET failures=failures+1,state=CASE WHEN failures+1>=5 THEN 'dead_letter' ELSE 'retry' END,retry_at=clock_timestamp()+CASE WHEN failures+1>=5 THEN 900 ELSE LEAST(4.0,0.25*power(2,LEAST(failures,4))) END*$4*interval '1 second',failure_code='PROCESSING_FAILED',owner=NULL,lease_until=NULL WHERE tenant_id=$1 AND delivery_id=$2 AND owner=$3`, tenant, id, owner, (.75 + rand.Float64()*.5))
 }

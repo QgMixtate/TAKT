@@ -446,6 +446,45 @@
       "$ref": "#/$defs/ServiceState"
      }
     },
+    "limits": {
+     "type": "array",
+     "description": "Действующие пороги хоста с учётом самой узкой области",
+     "maxItems": 16,
+     "items": {
+      "type": "object",
+      "properties": {
+       "metric": {
+        "type": "string"
+       },
+       "warn_value": {
+        "oneOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "crit_value": {
+        "oneOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "metric",
+       "warn_value",
+       "crit_value"
+      ],
+      "additionalProperties": false
+     }
+    },
     "availability": {
      "oneOf": [
       {
@@ -494,6 +533,7 @@
     "memory_total_mb",
     "series",
     "services",
+    "limits",
     "availability"
    ],
    "additionalProperties": false

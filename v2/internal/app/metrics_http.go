@@ -225,6 +225,14 @@ type HostMetrics struct {
 	Series        []MetricSeries           `json:"series"`
 	Services      []contracts.ServiceState `json:"services"`
 	Availability  *HostAvailability        `json:"availability"`
+	Limits        []MetricLimit            `json:"limits"`
+}
+
+// MetricLimit — действующий порог хоста с учётом самой узкой области (№273).
+type MetricLimit struct {
+	Metric string   `json:"metric"`
+	Warn   *float64 `json:"warn_value"`
+	Crit   *float64 `json:"crit_value"`
 }
 
 // HostAvailability — доступность ping/TCP с collector (C55.02 ч. 3): последняя проверка и доля за 24 ч.
@@ -249,7 +257,7 @@ var metricNames = map[string][2]string{
 }
 
 func (r *Registry) HostMetrics(ctx context.Context, id accessport.Identity, uid, rng string, now time.Time) (HostMetrics, error) {
-	out := HostMetrics{AssetUID: uid, Range: rng, Series: []MetricSeries{}, Services: []contracts.ServiceState{}}
+	out := HostMetrics{AssetUID: uid, Range: rng, Series: []MetricSeries{}, Services: []contracts.ServiceState{}, Limits: []MetricLimit{}}
 	spec, ok := metricRanges[rng]
 	if !identifier.Valid(uid) {
 		return out, domain.NotFound
@@ -266,6 +274,14 @@ func (r *Registry) HostMetrics(ctx context.Context, id accessport.Identity, uid,
 	if _, e = r.Assets.Get(ctx, tx, id.TenantID, uid); e != nil {
 		return out, e
 	}
+	limits, e := r.Monitoring.Effective(ctx, tx, id.TenantID, uid)
+	if e != nil {
+		return out, e
+	}
+	for _, t := range limits {
+		out.Limits = append(out.Limits, MetricLimit{t.Metric, t.Warn, t.Crit})
+	}
+	sort.Slice(out.Limits, func(i, j int) bool { return out.Limits[i].Metric < out.Limits[j].Metric })
 	_ = tx.Rollback(ctx)
 	if !r.Metrics.Configured() {
 		return out, nil

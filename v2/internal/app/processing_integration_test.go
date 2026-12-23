@@ -157,6 +157,7 @@ func (unavailableRegistry) Apply(context.Context, string, []byte) (contracts.Rec
 }
 func TestC10TransientRetriesDeadLetterAndRawGuard(t *testing.T) {
 	u := uploadSetup(t)
+	registry := u.service.Registry
 	u.service.Registry = unavailableRegistry{}
 	batch, raw := u.batch(t, u.observation("1"))
 	if _, e := u.service.Stage(u.f.ctx, u.fingerprint, raw); e != nil {
@@ -182,6 +183,28 @@ func TestC10TransientRetriesDeadLetterAndRawGuard(t *testing.T) {
 		t.Fatal("payload discarded without receipt")
 	}
 	count(t, u.f, "inventory.observations", 0)
+	// №282: после паузы — одна новая попытка; неудача снова даёт dead_letter, а восстановленный центр принимает доставку
+	due := func() {
+		if _, e := u.f.pool.Exec(u.f.ctx, "UPDATE imports.processing_claims SET retry_at=now()-interval '1 second'"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	u.service.Registry = unavailableRegistry{}
+	due()
+	if _, e := u.service.Process(u.f.ctx, u.fingerprint, batch.DeliveryID); e == nil || errors.Is(e, imports.ErrDeadLetter) {
+		t.Fatal("dead letter not retried after the pause", e)
+	}
+	if _, e := u.service.Process(u.f.ctx, u.fingerprint, batch.DeliveryID); !errors.Is(e, imports.ErrDeadLetter) {
+		t.Fatal("failed retry must return to dead letter", e)
+	}
+	u.service.Registry = registry
+	due()
+	receipt, e := u.service.Process(u.f.ctx, u.fingerprint, batch.DeliveryID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	u.verifyReceipt(t, receipt, batch)
+	count(t, u.f, "inventory.observations", 1)
 }
 func TestC10ConcurrentProcessingBurstReturnsOneDurableReceipt(t *testing.T) {
 	u := uploadSetup(t)

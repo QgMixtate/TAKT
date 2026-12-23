@@ -211,6 +211,16 @@ func TestWindowsInstall(t *testing.T) {
 	if uploads != 3 || !strings.Contains(install, "'REG_CODE="+code+"'") || !strings.Contains(install, "'COLLECTOR_URL=https://10.0.0.2:8443'") || !strings.Contains(install, "'/qn'") {
 		t.Fatalf("uploads=%d install=%q", uploads, install)
 	}
+	ok := ps.answer
+	ps.answer = func(s string) (string, error) {
+		if strings.Contains(s, "msiexec.exe") {
+			return "1603\r\n", nil
+		}
+		return ok(s)
+	}
+	if r = m.Run(context.Background(), claim{Job: &job, Secret: Secret{Password: "pw"}, Fingerprint: strings.Repeat("ee", 32), Packages: []Package{p}}); r.Problem != "msi_1603" {
+		t.Fatalf("msiexec code %+v", r)
+	}
 	job.Port = 5985
 	if r = m.Run(context.Background(), claim{Job: &job, Secret: Secret{Password: "pw"}, Fingerprint: "ee", Packages: []Package{p}}); r.Problem != "winrm_https_required" {
 		t.Fatalf("http winrm %+v", r)

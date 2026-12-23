@@ -597,7 +597,9 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if cn.CollectAt == nil {
 		t.Fatalf("collect request %+v", cn)
 	}
-	call("op51", "POST", "/api/v1/discovery/targets/"+tg.ID+"/collect", `{}`, 409)
+	if raw := call("op51", "POST", "/api/v1/discovery/targets/"+tg.ID+"/collect", `{}`, 409); !strings.Contains(string(raw), "COLLECT_TOO_SOON") {
+		t.Fatalf("repeated collect: %s", raw)
+	}
 	call("view51", "POST", "/api/v1/discovery/targets/"+tg.ID+"/collect", `{}`, 403)
 	if code, raw = post("/api/v1/machine/collect-targets", []byte("{}")); code != 200 || !strings.Contains(string(raw), `"collect_requested_at":"`) {
 		t.Fatalf("collector must see the collect request: %d %s", code, raw)

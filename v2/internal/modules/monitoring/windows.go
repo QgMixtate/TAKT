@@ -168,7 +168,8 @@ func (Store) RetireWindow(ctx context.Context, tx pgx.Tx, tenant, id string) err
 		return e
 	}
 	// №248: «Снять» тишину — её открытые тревоги снова активны
-	_, e = tx.Exec(ctx, `UPDATE monitoring.alarms SET silenced_until=NULL,window_id=NULL,revision=revision+1 WHERE tenant_id=$1 AND window_id=$2 AND state='open' AND NOT window_maintenance AND silenced_until IS NOT NULL`, tenant, id)
+	_, e = tx.Exec(ctx, `WITH freed AS (UPDATE monitoring.alarms SET silenced_until=NULL,window_id=NULL,revision=revision+1 WHERE tenant_id=$1 AND window_id=$2 AND state='open' AND NOT window_maintenance AND silenced_until IS NOT NULL RETURNING alarm_id)
+INSERT INTO monitoring.alarm_events(tenant_id,alarm_id,kind,actor,detail) SELECT $1,alarm_id,'released','monitoring','окно тишины снято' FROM freed`, tenant, id)
 	return e
 }
 

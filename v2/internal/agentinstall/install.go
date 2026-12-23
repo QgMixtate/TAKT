@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -277,6 +278,8 @@ func (m *Manager) fetchPackage(ctx context.Context, pkgs []Package, os string, f
 	return Package{}, nil, fail{"download", "package_not_in_release"}
 }
 
+var msiCode = regexp.MustCompile(`^[0-9]{1,5}$`)
+
 // shellQuote — одинарные кавычки sh (значения задания — без управляющих символов).
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
@@ -506,6 +509,9 @@ func (m *Manager) windows(ctx context.Context, j Job, c claim, sp spec, collecto
 	args := "@('/i',$p,'/qn'," + psQuote(sp.urlKey+"="+collectorURL) + "," + psQuote("CENTER_FINGERPRINT="+c.Fingerprint) + "," + psQuote("REG_CODE="+j.Code) + ")"
 	out, e = ps.RunPowerShell(ctx, path+"$r=(Start-Process -FilePath msiexec.exe -ArgumentList "+args+" -Wait -PassThru).ExitCode;Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue;$r", 1024)
 	if code := strings.TrimSpace(out); e != nil || code != "0" && code != "3010" {
+		if e == nil && msiCode.MatchString(code) {
+			return fail{"install", "msi_" + code} // №274: код msiexec — в Web
+		}
 		return fail{"install", "install_failed"}
 	}
 	r.Step = "installed"

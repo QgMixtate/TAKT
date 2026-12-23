@@ -138,4 +138,42 @@ func TestCollectorLargeSignedC03BatchSurvivesSpoolEncoding(t *testing.T) {
 	// Same authenticated request is idempotently acknowledged from the readable
 	// durable packet; it must not fail after a simulated sender ACK loss.
 	post()
+	// №282: подписанный отказ центра окончательный — пакет уходит из очереди и не занимает её навсегда, итог остаётся источнику.
+	// Итог с чужой подписью права удаления не даёт.
+	public, center, _ := ed25519.GenerateKey(rand.Reader)
+	c.Claims.CenterPublic = public
+	sum := sha256.Sum256(canonical)
+	result := contracts.CenterResult{Version: contracts.Version{Major: 1}, ReceiptID: identifier.New(), TenantID: claims.Tenant, DeliveryID: batch.DeliveryID, BatchDigest: hex.EncodeToString(sum[:]), CommittedAt: time.Now().UTC(), Revision: "1", Status: "completed_with_errors"}
+	for _, record := range batch.Records {
+		signed, o, _, err := c.wire.Observation(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result.Results = append(result.Results, contracts.RecordResult{SourceID: claims.Source, ObservationID: o.ID, Digest: signed.Digest, Disposition: "rejected", Reason: "SOURCE_NOT_AUTHORIZED", SpoolAction: "retain"})
+	}
+	body, _ := json.Marshal(result)
+	body, _ = wire.Canonical(body)
+	digest := sha256.Sum256(body)
+	_, forger, _ := ed25519.GenerateKey(rand.Reader)
+	for _, x := range []struct {
+		key     ed25519.PrivateKey
+		removed bool
+	}{{forger, false}, {center, true}} {
+		cached := p
+		cached.Batch = nil
+		cached.Receipt, _ = json.Marshal(contracts.SignedCenterResult{Payload: result, KeyID: c.Claims.CenterKeyID, Digest: hex.EncodeToString(digest[:]), Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(x.key, append([]byte("SURVEYSCAN-CENTER-RESULT-V1\n"), body...)))})
+		packed, _ := marshalPacket(cached)
+		if err = atomicWrite(c.path(batch.DeliveryID, ".receipt"), packed); err != nil {
+			t.Fatal(err)
+		}
+		if err = c.Pump(context.Background()); (err == nil) != x.removed {
+			t.Fatal("pump over a rejected delivery", x.removed, err)
+		}
+		if _, err = readPacket(c.path(batch.DeliveryID, ".pending")); (err != nil) != x.removed {
+			t.Fatal("rejected packet in the relay queue", x.removed, err)
+		}
+	}
+	if _, err = readPacket(c.path(batch.DeliveryID, ".receipt")); err != nil {
+		t.Fatal("center result lost for the source", err)
+	}
 }

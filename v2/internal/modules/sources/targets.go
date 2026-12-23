@@ -474,7 +474,7 @@ RETURNING kind,auto,last_collected_at IS NULL`, actor.Tenant, target, actor.Sour
 		return e
 	}
 	// SNMPv3: отказ ключей не отличить от молчания — для ещё ни разу не собранной автоцели пробуется следующая учётка
-	if !ok && auto && (authProblem(problem) || kind == "snmp" && never && problem != "" && problem != "collector:waiting_profile") {
+	if !ok && auto && (authProblem(problem) || kind == "snmp" && never && problem != "" && problem != "collector:waiting_profile" && problem != "collector:delivery_pending") {
 		if _, e = (Store{}).RotateAutoCredential(ctx, tx, actor.Tenant, target); e != nil {
 			return e
 		}
@@ -604,7 +604,10 @@ var certPinRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // fqdnRe — полное имя ПК для Kerberos (минимум два уровня, не адрес).
 var fqdnRe = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\.[a-z][a-z0-9-]{0,62}$`)
 
-// RequestCollect — «Собрать сейчас»: отключённая цель или повтор раньше чем через 2 минуты — Conflict.
+// ErrCollectTooSoon — сбор этой цели уже запрошен меньше 2 минут назад (№272).
+var ErrCollectTooSoon = errors.New("collect requested too soon")
+
+// RequestCollect — «Собрать сейчас»: отключённая цель — Conflict, повтор раньше чем через 2 минуты — ErrCollectTooSoon.
 func (Store) RequestCollect(ctx context.Context, tx pgx.Tx, tenant, id string) (RemoteTarget, error) {
 	tag, e := tx.Exec(ctx, `UPDATE sources.remote_targets SET collect_requested_at=now()
 WHERE tenant_id=$1 AND target_id=$2 AND state<>'disabled' AND (collect_requested_at IS NULL OR collect_requested_at < now()-interval '2 minutes')`, tenant, id)
@@ -616,6 +619,9 @@ WHERE tenant_id=$1 AND target_id=$2 AND state<>'disabled' AND (collect_requested
 		return t, e
 	}
 	if tag.RowsAffected() != 1 {
+		if t.State != "disabled" {
+			return t, ErrCollectTooSoon
+		}
 		return t, domain.Conflict
 	}
 	return t, nil

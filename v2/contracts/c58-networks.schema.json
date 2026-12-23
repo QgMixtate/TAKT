@@ -1174,6 +1174,17 @@
       }
      ]
     },
+    "collect_credential_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
     "collected": {
      "oneOf": [
       {
@@ -1219,6 +1230,7 @@
     "progress_new",
     "collect",
     "collect_credential",
+    "collect_credential_id",
     "collected",
     "collected_kinds"
    ],

@@ -715,18 +715,14 @@ func (c *Collector) Pump(ctx context.Context) error {
 				c.mu.Unlock()
 				return errors.New("cached receipt binding corrupted")
 			}
-			remove, verify := c.verify(p, cached.Receipt)
-			if verify != nil {
+			if _, verify := c.verify(p, cached.Receipt); verify != nil {
 				c.mu.Unlock()
 				return errors.New("cached receipt verification failed")
 			}
-			if remove {
-				e = os.Remove(path)
-				if e == nil {
-					e = diskspool.SyncDir(c.Config.Spool)
-				}
-			} else {
-				e = nil
+			// №282: подписанный итог центра окончательный и при отказе в записях: оригинал хранит источник, а коллектор —
+			// ретранслятор, иначе отклонённые пакеты навсегда занимают его очередь (SPOOL_FULL для всех источников)
+			if e = os.Remove(path); e == nil {
+				e = diskspool.SyncDir(c.Config.Spool)
 			}
 			c.mu.Unlock()
 			if e != nil {
@@ -748,7 +744,7 @@ func (c *Collector) Pump(ctx context.Context) error {
 			state.Failed(time.Now())
 			continue
 		}
-		remove, e := c.verify(p, raw)
+		accepted, e := c.verify(p, raw)
 		if e != nil {
 			state.Failed(time.Now())
 			continue
@@ -766,18 +762,15 @@ func (c *Collector) Pump(ctx context.Context) error {
 		if e == nil {
 			e = atomicWrite(c.path(p.ID, ".receipt"), body)
 		}
-		if e == nil && remove {
-			e = os.Remove(path)
-			if e == nil {
-				var dir *os.File
-				dir, e = os.Open(c.Config.Spool)
-				if e == nil {
-					e = dir.Sync()
-					dir.Close()
-				}
+		if e == nil {
+			if e = os.Remove(path); e == nil {
+				e = diskspool.SyncDir(c.Config.Spool)
 			}
 		}
 		c.mu.Unlock()
+		if !accepted {
+			telemetry.Log(os.Stderr, "collector", "delivery_rejected")
+		}
 		if e != nil {
 			return e
 		}

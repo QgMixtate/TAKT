@@ -9,8 +9,10 @@ import {FilterBar,useFilter,useRows,type FDef,type FView} from './filters';
 // «Администрирование → Мониторинг» — пороги и правило «тревога → инцидент»; тревоги хоста — во вкладке «Мониторинг».
 
 export const metricName:Record<AlarmMetric,string>={cpu_pct:'ЦП, загрузка',memory_pct:'Память',disk_used_pct:'Диск, заполнение',service_down:'Служба из эталона',unreachable:'Доступность'};
-const eventName:Record<string,string>={opened:'открыта',escalated:'авария',deescalated:'снижена до «внимание»',acknowledged:'подтверждена',silenced:'заглушена',suppressed:'подавлена',incident:'инцидент',incident_linked:'в общий инцидент',notified:'уведомление',closed:'закрыта'};
+const eventName:Record<string,string>={opened:'открыта',escalated:'авария',deescalated:'снижена до «внимание»',acknowledged:'подтверждена',silenced:'заглушена',suppressed:'подавлена',released:'снова активна',incident:'инцидент',incident_linked:'в общий инцидент',notified:'уведомление',closed:'закрыта'};
 
+// №279: срок окна в истории записан в UTC («до 24.12 09:30 UTC») — показать по часам пользователя
+const localTime=(s:string,at:string)=>s.replace(/(\d\d)\.(\d\d) (\d\d:\d\d) UTC/,(_,d,m,t)=>when(new Date(at).getUTCFullYear()+'-'+m+'-'+d+'T'+t+':00Z'));
 const span=(from:string,to?:string|null)=>{const s=Math.max(0,Math.round(((to?Date.parse(to):Date.now())-Date.parse(from))/1000));return s<3600?Math.max(1,Math.round(s/60))+' мин':s<172800?Math.round(s/3600)+' ч':Math.round(s/86400)+' дн'};
 export const alarmTitle=(a:Alarm)=>a.rule+(a.label?' · '+a.label:'');
 function alarmState(a:Alarm){
@@ -50,7 +52,7 @@ function AlarmSide({id,csrf,canWrite,onOpenAsset,onOpenTickets,onClose,onChanged
     {label:'Заглушить на 1 ч',disabled:busy,run:()=>act(api.alarmSilence(a.alarm_id,csrf,a.revision,60))},
     !!a.incident&&!!onOpenTickets&&{label:'Открыть инцидент',run:()=>onOpenTickets!()}]}/>:null}
    <Err e={error}/>
-   <section className="card"><h3>История</h3><ul className="chg-list">{d.events.map((e,i)=><li key={i}><span className="muted">{when(e.at)}</span><span>{eventName[e.kind]??e.kind}{e.detail?' ('+e.detail+')':''}</span></li>)}</ul></section>
+   <section className="card"><h3>История</h3><ul className="chg-list">{d.events.map((e,i)=><li key={i}><span className="muted">{when(e.at)}</span><span>{eventName[e.kind]??e.kind}{e.detail?' ('+localTime(e.detail,e.at)+')':''}</span></li>)}</ul></section>
   </div>}
  </div>;
 }

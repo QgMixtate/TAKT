@@ -96,7 +96,7 @@ func (Store) Alarms(ctx context.Context, tx pgx.Tx, tenant string, f AlarmFilter
 	args := []any{tenant, f.State, f.Severity, f.Asset, f.Metric, f.View, f.System, f.MinCriticality}
 	var total int
 	if e := tx.QueryRow(ctx, `SELECT count(*) FROM monitoring.alarms a WHERE a.tenant_id=$1 AND ($2='all' OR a.state=$2) AND ($3='' OR a.severity=$3) AND ($4='' OR a.asset_uid::text=$4) AND ($5='' OR a.metric=$5)
- AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND (a.suppressed_by IS NOT NULL OR a.window_maintenance)) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
+ AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND (a.suppressed_by IS NOT NULL OR a.window_maintenance OR a.window_id IS NOT NULL AND a.silenced_until>now())) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
  AND ($7='' AND $8='' OR EXISTS (SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id
    JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid
    WHERE b.tenant_id=a.tenant_id AND b.asset_uid=a.asset_uid AND b.status='active' AND b.valid_to IS NULL AND ($7='' OR s.service_uid::text=$7)
@@ -108,7 +108,7 @@ func (Store) Alarms(ctx context.Context, tx pgx.Tx, tenant string, f AlarmFilter
  CASE WHEN a.window_maintenance OR a.silenced_until>now() THEN a.window_id::text END,(SELECT ww.kind FROM monitoring.windows ww WHERE ww.tenant_id=a.tenant_id AND ww.window_id=a.window_id AND (a.window_maintenance OR a.silenced_until>now())),
  a.revision::text FROM monitoring.alarms a LEFT JOIN itsm.tickets sw ON sw.tenant_id=a.tenant_id AND sw.ticket_id=a.suppressed_by
  LEFT JOIN itsm.tickets it ON it.tenant_id=a.tenant_id AND it.ticket_id=a.incident_id WHERE a.tenant_id=$1 AND ($2='all' OR a.state=$2) AND ($3='' OR a.severity=$3) AND ($4='' OR a.asset_uid::text=$4) AND ($5='' OR a.metric=$5)
- AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND (a.suppressed_by IS NOT NULL OR a.window_maintenance)) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
+ AND ($6='' OR ($6='incident' AND a.incident_id IS NOT NULL) OR ($6='suppressed' AND (a.suppressed_by IS NOT NULL OR a.window_maintenance OR a.window_id IS NOT NULL AND a.silenced_until>now())) OR ($6='acknowledged' AND a.acknowledged_at IS NOT NULL))
  AND ($7='' AND $8='' OR EXISTS (SELECT 1 FROM cmdb.bindings b JOIN cmdb.components c ON c.tenant_id=b.tenant_id AND c.component_id=b.component_id
    JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid
    WHERE b.tenant_id=a.tenant_id AND b.asset_uid=a.asset_uid AND b.status='active' AND b.valid_to IS NULL AND ($7='' OR s.service_uid::text=$7)
@@ -142,7 +142,7 @@ type Counters struct {
 func (Store) Counters(ctx context.Context, tx pgx.Tx, tenant string) (Counters, error) {
 	var c Counters
 	e := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='open'),count(*) FILTER (WHERE state='open' AND severity='crit'),count(*) FILTER (WHERE state='open' AND severity='warn'),
- count(*) FILTER (WHERE state='open' AND incident_id IS NOT NULL),count(*) FILTER (WHERE state='open' AND (suppressed_by IS NOT NULL OR window_maintenance)),count(*) FILTER (WHERE state='closed' AND closed_at>now()-interval '24 hours')
+ count(*) FILTER (WHERE state='open' AND incident_id IS NOT NULL),count(*) FILTER (WHERE state='open' AND (suppressed_by IS NOT NULL OR window_maintenance OR window_id IS NOT NULL AND silenced_until>now())),count(*) FILTER (WHERE state='closed' AND closed_at>now()-interval '24 hours')
 FROM monitoring.alarms WHERE tenant_id=$1 AND (state='open' OR closed_at>now()-interval '24 hours')`, tenant).Scan(&c.Open, &c.Crit, &c.Warn, &c.Incident, &c.Suppressed, &c.Closed24h)
 	return c, e
 }

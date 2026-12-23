@@ -444,6 +444,9 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	if p = page("open"); p.Total != 1 || p.Items[0].Window == nil || p.Items[0].Window.Kind != "silence" || p.Items[0].SilencedUntil == nil {
 		t.Fatalf("silence of an already open alarm: %+v", p.Items)
 	}
+	if p.Counters.Suppressed != 1 { // №279: тишина окна — тоже «подавлены окнами»
+		t.Fatalf("silence window not counted: %+v", p.Counters)
+	}
 	// макет 61: «Хосты» — фильтр «С тревогами», сортировка по состоянию, поле monitor (тревога и окно) по контракту c54
 	if _, e = f.registry.RecomputeHostRegistry(ctx, tenant); e != nil {
 		t.Fatal(e)
@@ -494,6 +497,10 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	admin("POST", "/api/v1/monitoring/windows/"+made.ID+"/retire", `{}`, 200, "")
 	if p = page("open"); p.Total != 1 || p.Items[0].Window != nil || p.Items[0].SilencedUntil != nil {
 		t.Fatalf("after silence retired: %+v", p.Items)
+	}
+	var released int // №279: снятие окна видно в истории тревоги
+	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM monitoring.alarm_events WHERE alarm_id=$1 AND kind='released' AND detail='окно тишины снято'", p.Items[0].ID).Scan(&released); e != nil || released != 1 || p.Counters.Suppressed != 0 {
+		t.Fatalf("silence removal in history: %d %v %+v", released, e, p.Counters)
 	}
 }
 

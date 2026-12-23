@@ -15,10 +15,9 @@ const stateOf=(t:RemoteTarget):State=>t.state==='disabled'?'off':t.last_error?'e
 const authCodes=/auth_failed|access_denied|kerberos_login|kerberos_refused|second_factor/;
 const netCodes=/unreachable|timeout|host_unreachable/;
 // короткая причина для таблицы: подробная — в панели
-const errShort=(e:string)=>e==='collector:waiting_profile'?'ждёт профиль 1.2':/command_timeout/.test(e)?'вход выполнен, команда '+(e.split('command_timeout:')[1]??'')+' не ответила':/login_timeout/.test(e)?'вход не завершился':authCodes.test(e)?'ошибка входа':netCodes.test(e)?'нет ответа':/host_key_changed|cert_changed|tls_/.test(e)?'сменился ключ или сертификат':/unsupported_platform|not_platform/.test(e)?'не тот способ сбора':'ошибка сбора';
+const errShort=(e:string)=>e==='collector:waiting_profile'?'ждёт профиль 1.2':e==='collector:delivery_pending'?'данные не доставлены':/command_timeout/.test(e)?'вход выполнен, команда '+(e.split('command_timeout:')[1]??'')+' не ответила':/login_timeout/.test(e)?'вход не завершился':authCodes.test(e)?'ошибка входа':netCodes.test(e)?'нет ответа':/host_key_changed|cert_changed|tls_/.test(e)?'сменился ключ или сертификат':/unsupported_platform|not_platform/.test(e)?'не тот способ сбора':'ошибка сбора';
 const plural=(x:number,one:string,few:string,many:string)=>{const m=x%10,h=x%100;return m===1&&h!==11?one:m>=2&&m<=4&&(h<12||h>14)?few:many};
 const p2=(v:number)=>String(v).padStart(2,'0');
-const ddmm=(v:string)=>{const d=new Date(v);return p2(d.getDate())+'.'+p2(d.getMonth()+1)};
 const schedule=(t:RemoteTarget)=>{const s=t.interval_seconds,at=t.last_collected_at?new Date(t.last_collected_at):null;
  const hm=at?' '+p2(at.getHours())+':'+p2(at.getMinutes()):'';
  return s%86400===0?(s===86400?'ежедневно':'раз в '+s/86400+' дн')+hm:s%3600===0?'каждые '+s/3600+' ч':'каждые '+Math.round(s/60)+' мин'};
@@ -118,7 +117,7 @@ function TargetSide({t,host,cred,collector,csrf,isAdmin,canRun,onError,onClose,o
   <div className="card"><div className="lst">
    <div>Учётные данные<b>{cred||'—'}</b>{isAdmin&&s!=='off'&&!edit?<button className="a" disabled={busy} onClick={chooseCredential}>Изменить</button>:null}</div>
    {t.last_error&&s!=='off'?<div>Ошибка<b style={{whiteSpace:'normal',textAlign:'right'}}>{errName(t.last_error)}</b></div>:null}
-   <div>Успешный сбор<b>{t.last_collected_at?ddmm(t.last_collected_at):'не было'}</b></div>
+   <div>Успешный сбор<b>{t.last_collected_at?seen(t.last_collected_at):'не было'}</b></div>
    <div>Расписание<b>{s==='off'?'не собирается':schedule(t)}</b></div>
   </div></div>
   {isAdmin&&edit?<div className="card" style={{padding:14,display:'grid',gap:10}}>

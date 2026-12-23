@@ -19,8 +19,9 @@ spool требует устранения причины/операторско�
 Физическое ENOSPC Atomic сохраняет прежнее committed содержимое, incomplete temp удаляется.
 
 После crash между durable ACK и unlink оба sender/collector проверяют cached signed receipt и
-bindings по исходному batch. Verified remove завершает unlink даже offline; rejected retain сохраняется
-без повторной отправки неизменного payload. Неизвестный/недостоверный ACK права удаления не даёт.
+bindings по исходному batch. Verified remove завершает unlink даже offline; у источника rejected retain сохраняется
+без повторной отправки неизменного payload. Коллектор — ретранслятор: любой подписанный итог центра, включая
+rejected, освобождает его очередь (№282, 24.12), receipt остаётся для источника. Неизвестный/недостоверный ACK права удаления не даёт.
 Переключение generation/key/expiry и очередь старого signer относятся к C11; не сбрасывать counter.
 
 Исходящие transient retries используют process-local exponential backoff1–60s base с±25% jitter
@@ -47,7 +48,8 @@ Processing claims в imports — persisted row lease120s, random owner UUID, ref
 ожиданием session advisory lock. Конкурентный вызывающий ждёт короткими bounded context polls.
 
 Failures без checkpoint progress: persisted exponential retry250ms–4s base±25%, после5 failures
-state dead_letter. Progress сбрасывает failures; attempts всего сохраняется. Dead-letter не даёт
+state dead_letter. Progress сбрасывает failures; attempts всего сохраняется. С 24.12 (№282) dead_letter
+повторяется сам: одна попытка примерно раз в 15 минут (900s±25%), неудача возвращает dead_letter. Dead-letter не даёт
 remove/подписанного успеха, HTTP503 DELIVERY_DEAD_LETTER. Failure code фиксированный, raw error не хранится.
 Операторский повтор — privileged server DB/runbook до административного CLI C13: при разборе причины
 сбросить state=pending,owner/lease_until/retry_at=NULL,failures=0 конкретного tenant/delivery. Не редактировать

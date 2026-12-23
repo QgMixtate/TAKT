@@ -168,6 +168,9 @@ func TestC55MetricsIngestAndHostSeries(t *testing.T) {
 	if out.Series[0].Metric != "cpu_pct" || out.Series[0].Stat != "avg" || out.Series[2].Metric != "disk_used_pct" || out.Series[2].Label != "/" {
 		t.Fatalf("series order %+v", out.Series)
 	}
+	if len(out.Limits) != 5 || out.Limits[0].Metric != "cpu_pct" || out.Limits[0].Warn == nil { // №273: действующие пороги хоста
+		t.Fatalf("limits %+v", out.Limits)
+	}
 	doc, _ := os.ReadFile("../../contracts/c55-metrics.schema.json")
 	c := jsonschema.NewCompiler()
 	d, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(doc)))

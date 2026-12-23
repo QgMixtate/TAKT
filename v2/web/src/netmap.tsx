@@ -60,20 +60,22 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
  const box=useRef<HTMLDivElement>(null);
  // №238/№243: колесо масштабирует схему через viewBox (страница не расширяется), точка под курсором остаётся на месте; перетаскивание — сдвиг
  const [view,setView]=useState({z:1,x:0,y:0});const z=view.z;const drag=useRef<{x:number;y:number;vx:number;vy:number;k:number;moved:boolean}|null>(null);
- const dims=useRef({W:960,H:400});
- const clampV=(v:{z:number;x:number;y:number})=>{const {W,H}=dims.current,vw=W/v.z,vh=H/v.z;return {z:v.z,x:Math.min(Math.max(0,v.x),W-vw),y:Math.min(Math.max(0,v.y),H-vh)}};
+ const dims=useRef({X:0,Y:0,W:960,H:400});
+ const clampV=(v:{z:number;x:number;y:number})=>{const {X,Y,W,H}=dims.current,vw=W/v.z,vh=H/v.z;return {z:v.z,x:Math.min(Math.max(X,v.x),X+W-vw),y:Math.min(Math.max(Y,v.y),Y+H-vh)}};
  // fx,fy — доля ширины/высоты svg, где точка должна остаться на месте
- const zoomAt=(nz:number,fx=0.5,fy=0.5)=>setView(v=>{const {W,H}=dims.current,z2=Math.min(4,Math.max(1,Math.round(nz*100)/100));const px=v.x+fx*W/v.z,py=v.y+fy*H/v.z;return clampV({z:z2,x:px-fx*W/z2,y:py-fy*H/z2})});
+ const zoomAt=(nz:number,fx=0.5,fy=0.5)=>setView(v0=>{const v=clampV(v0),{W,H}=dims.current,z2=Math.min(4,Math.max(1,Math.round(nz*100)/100));const px=v.x+fx*W/v.z,py=v.y+fy*H/v.z;return clampV({z:z2,x:px-fx*W/z2,y:py-fy*H/z2})});
  const zoomTo=(nz:number)=>zoomAt(nz);
  const nodeDrag=useRef<{id:string;x:number;y:number;ox:number;oy:number;moved:boolean}|null>(null);
  const toSvg=(cx:number,cy:number)=>{const svg=box.current?.querySelector('svg');const m=svg?.getScreenCTM();if(!m)return null;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());return {x:p.x,y:p.y}};
  useEffect(()=>{const el=box.current;if(!el)return;const h=(e:WheelEvent)=>{const svg=el.querySelector('svg');if(!svg)return;e.preventDefault();const r=svg.getBoundingClientRect();
-   setView(v=>{const {W,H}=dims.current,z2=Math.min(4,Math.max(1,Math.round(v.z*Math.exp(-e.deltaY*0.0015)*100)/100));const fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),fy=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));
+   setView(v0=>{const v=clampV(v0),{W,H}=dims.current,z2=Math.min(4,Math.max(1,Math.round(v.z*Math.exp(-e.deltaY*0.0015)*100)/100));const fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),fy=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));
     const px=v.x+fx*W/v.z,py=v.y+fy*H/v.z;return clampV({z:z2,x:px-fx*W/z2,y:py-fy*H/z2})})};
   el.addEventListener('wheel',h,{passive:false});return ()=>el.removeEventListener('wheel',h)},[]);
  const model=useMemo(()=>given??build(topo,hosts,alarms,segments,site,doc),[given,topo,hosts,alarms,segments,site,doc]);
  const {places,wires,zones,notes,W,H,total,counters}=model;
- dims.current={W,H};
+ // №280: границы — по всем узлам, и левее/выше нуля; пока узел тащат, границы стоят на месте (иначе узел убегает из-под курсора)
+ const [hold,setHold]=useState<{X:number;Y:number;W:number;H:number}|null>(null);
+ const b=hold??{X:model.X0,Y:model.Y0,W:W-model.X0,H:H-model.Y0};dims.current=b;
  const svgPt=(e:{clientX:number;clientY:number;currentTarget:Element})=>{const svg=(e.currentTarget as Element).closest('svg')!;const m=svg.getScreenCTM();if(!m)return {x:0,y:0};const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return {x:Math.round(p.x),y:Math.round(p.y)}};
  const fq=q.trim().toLowerCase();
  const hit=(p:Place)=>!!fq&&(p.label.toLowerCase().includes(fq)||p.sub.toLowerCase().includes(fq)||(p.hosts??[]).some(h=>h.label.toLowerCase().includes(fq)||(h.detail??'').includes(fq)||(hosts.get(h.asset_uid??'')?.ip??'').startsWith(fq)));
@@ -82,12 +84,12 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
    {ld?<span>{(w.ab?'→ ':'← ')+fmt(Math.round(w.ab?ld.ab_pct:ld.ba_pct))+' % ('+bps(w.ab?ld.ab_bps:ld.ba_bps)+') · '+(w.ab?'← ':'→ ')+fmt(Math.round(w.ab?ld.ba_pct:ld.ab_pct))+' % ('+bps(w.ab?ld.ba_bps:ld.ab_bps)+')'}</span>:<span>загрузки нет — счётчики порта ещё не собраны</span>}
    {ld?<span className="muted-w">за {since(new Date(Date.now()-ld.window_seconds*1000).toISOString())} · {new Date(ld.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span>:null}</>};
  const titleW=siteName.length*9.2+28;
- return <div className="cv-wrap"><div className={'cv'+(z>1?' zoomed':'')+(editing?' editing':'')} ref={box} onMouseLeave={()=>{setTip(null);drag.current=null;nodeDrag.current=null}}
-  onMouseDown={e=>{const svg=box.current?.querySelector('svg');if(z>1&&e.button===0&&svg){drag.current={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,k:W/z/Math.max(1,svg.getBoundingClientRect().width),moved:false}}}}
+ return <div className="cv-wrap"><div className={'cv'+(z>1?' zoomed':'')+(editing?' editing':'')} ref={box} onMouseLeave={()=>{setTip(null);drag.current=null;nodeDrag.current=null;setHold(null)}}
+  onMouseDown={e=>{const svg=box.current?.querySelector('svg');if(z>1&&e.button===0&&svg){drag.current={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,k:b.W/z/Math.max(1,svg.getBoundingClientRect().width),moved:false}}}}
   onMouseMove={e=>{const nd=nodeDrag.current;if(nd&&onMove){const pt=toSvg(e.clientX,e.clientY);if(!pt)return;if(Math.abs(pt.x-nd.x)+Math.abs(pt.y-nd.y)>4)nd.moved=true;if(nd.moved)onMove(nd.id,{x:Math.round(nd.ox+pt.x-nd.x),y:Math.round(nd.oy+pt.y-nd.y)});return}
    const d=drag.current;if(!d)return;if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)d.moved=true;if(d.moved)setView(v=>clampV({z:v.z,x:d.vx-(e.clientX-d.x)*d.k,y:d.vy-(e.clientY-d.y)*d.k}))}}
-  onMouseUp={()=>{setTimeout(()=>{drag.current=null;nodeDrag.current=null},0)}} onClickCapture={e=>{if(drag.current?.moved||nodeDrag.current?.moved){e.stopPropagation();e.preventDefault()}}}>
-  <svg viewBox={z>1?`${view.x} ${view.y} ${W/z} ${H/z}`:`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(editing&&tool==='note'&&onCanvas){onCanvas(svgPt(e));return}if(e.target!==e.currentTarget)return;onSelect(null)}}>
+  onMouseUp={()=>{setTimeout(()=>{drag.current=null;nodeDrag.current=null;setHold(null)},0)}} onClickCapture={e=>{if(drag.current?.moved||nodeDrag.current?.moved){e.stopPropagation();e.preventDefault()}}}>
+  <svg viewBox={z>1?`${view.x} ${view.y} ${b.W/z} ${b.H/z}`:`${b.X} ${b.Y} ${b.W} ${b.H}`} width={b.W} height={b.H} style={hold?{overflow:'visible'}:undefined} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(editing&&tool==='note'&&onCanvas){onCanvas(svgPt(e));return}if(e.target!==e.currentTarget)return;onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
    <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+collectorLabel(collector):''}</text>
    {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
@@ -116,7 +118,7 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
        :<><rect x={w.mid.x-pctW/2} y={w.mid.y-24} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x} y={w.mid.y-12.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>):null}</>:null}
     </g>})}
    {places.map(p=>{const r=p.scale*13.2,on=selected===p.id||hit(p);return <g key={p.id} className="nd" role="button" aria-label={p.role==='group'?p.label+' '+p.sub:p.label} style={{cursor:editing&&tool==='select'&&movable(p)?'move':'pointer'}} onClick={e=>{e.stopPropagation();onSelect(p)}}
-    onMouseDown={e=>{if(!editing||tool!=='select'||!onMove||!movable(p)||e.button!==0)return;const pt=toSvg(e.clientX,e.clientY);if(!pt)return;e.stopPropagation();nodeDrag.current={id:p.id,x:pt.x,y:pt.y,ox:p.x,oy:p.y,moved:false}}}>
+    onMouseDown={e=>{if(!editing||tool!=='select'||!onMove||!movable(p)||e.button!==0)return;const pt=toSvg(e.clientX,e.clientY);if(!pt)return;e.stopPropagation();nodeDrag.current={id:p.id,x:pt.x,y:pt.y,ox:p.x,oy:p.y,moved:false};setHold(b)}}>
     <rect x={p.x-44} y={p.y-r-6} width="88" height={r+60} fill="transparent"/>
     {on&&editing&&selected===p.id?<g className="handles"><rect x={p.x-r-36} y={p.y-r-14} width={2*r+72} height={r+80} fill="none" stroke={C.blue} strokeWidth="1.6"/>
      {[[p.x-r-36,p.y-r-14],[p.x+r+36,p.y-r-14],[p.x-r-36,p.y+66],[p.x+r+36,p.y+66]].map(([hx,hy],k)=><rect key={k} x={hx-5} y={hy-5} width="10" height="10" fill="#fff" stroke={C.blue} strokeWidth="1.4"/>)}</g>
@@ -236,9 +238,10 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
   const x0=Math.min(...ms.map(p=>p.x))-100,x1=Math.max(...ms.map(p=>p.x))+100,y0=Math.min(...ms.map(p=>p.y))-48,y1=Math.max(...ms.map(p=>p.y))+96;zones.push({id:g.id,label:g.label,x:x0,y:y0,w:x1-x0,h:y1-y0})}
  const notes=doc?.notes??[];
  const W=Math.max(960,...places.map(p=>p.x+120),...zones.map(z=>z.x+z.w+20),...notes.map(n=>n.at.x+n.text.length*7.4+20)),H=places.length?Math.max(...places.map(p=>p.y+90),...zones.map(z=>z.y+z.h+20),...notes.map(n=>n.at.y+20)):400;
+ const X0=Math.min(0,...places.map(p=>p.x-90),...zones.map(z=>z.x-20),...notes.map(n=>n.at.x-20)),Y0=Math.min(0,...places.map(p=>p.y-60),...zones.map(z=>z.y-20),...notes.map(n=>n.at.y-30));
  const total=owner.size;
  const counters=topo.links.some(l=>!!l.load);
- return {places,wires,zones,notes,W,H,total,counters};
+ return {places,wires,zones,notes,X0,Y0,W,H,total,counters};
 }
 
 // путь от Интернета до узла по связям (для панели узла): Интернет › шлюз › ядро › доступ

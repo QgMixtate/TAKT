@@ -58,6 +58,10 @@ func (r *Registry) discoveryDo(w http.ResponseWriter, req *http.Request, status 
 		access.APIError(w, 422, "OUTSIDE_SEGMENTS")
 		return
 	}
+	if errors.Is(e, sources.ErrCollectTooSoon) {
+		access.APIError(w, 409, "COLLECT_TOO_SOON")
+		return
+	}
 	if errors.Is(e, sources.ErrScanTooWide) {
 		access.APIError(w, 422, "SCAN_TOO_WIDE")
 		return

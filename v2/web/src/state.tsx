@@ -21,7 +21,7 @@ const rank:Record<RSMColor,number>={grey:0,green:1,yellow:2,red:3};
 type Counts={green:number;yellow:number;red:number;grey:number};
 const colorOf=(c:Counts):RSMColor=>c.red?'red':c.yellow?'yellow':c.green?'green':'grey';
 
-type Step={level:string;name:string;color:RSMColor};
+type Step={level:string;name:string;color:RSMColor;id?:string};
 type MetricSel={metric:string;label:string;title:string;value:number|null;series:[number,number|null][];alarm:Alarm|null;host:string};
 type Scope={kind:RSMSummaryKind;id:string;site?:string};
 type Sel={key:string;path:Step[];reasons:RSMReason[];asset_uid?:string;service_uid?:string;component_id?:string;metric?:MetricSel;scope?:Scope;sub?:string};
@@ -131,7 +131,7 @@ const pct=(v:number|null,l:string)=>v==null?<span className="t2">—</span>:<spa
 // №246: «Хосты · N» открывает «Хосты» с фильтром узла (направления в фильтрах «Хостов» нет — без фильтра)
 function hostsOf(sel:Sel,scope:Scope):HostsInit{
  const f:HostsInit={filter:{},labels:{}},at=(lv:string)=>sel.path.find(s=>s.level===lv)?.name;
- const site=scope.kind==='site'?scope.id:scope.site;
+ const site=scope.kind==='site'?scope.id:sel.path.find(s=>s.level==='площадка')?.id; // №269: scope.site — имя площадки, фильтру нужен id
  if(site){f.filter.site=site;const nm=at('площадка');if(nm)f.labels.site=nm}
  const sys=scope.kind==='system'?scope.id:scope.kind==='environment'||scope.kind==='component'?sel.service_uid:undefined;
  if(sys){f.filter.system=sys;const nm=at('система');if(nm)f.labels.system=nm}
@@ -231,12 +231,14 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const siteRows=(sites?.items??[]).map(st=>{const list=st.systems.map(x=>({x,full:byUid.get(x.service_uid)})).filter(v=>v.full&&okSys(v.full)) as {x:typeof st.systems[number];full:RSMSystemState}[];
   const colors=list.map(v=>capped(v.full,v.x));const color:RSMColor=colors.length?colors.reduce((a,b)=>rank[b]>rank[a]?b:a,'grey' as RSMColor):colorOf(st);return {st,list,color}}).filter(v=>!ql&&!crit||v.list.length);
  const badSites=siteRows.filter(v=>v.color!=='green'),goodSites=siteRows.filter(v=>v.color==='green');
+ // №278: пустая площадка (ни хостов, ни систем) — «нет данных», а не «не в норме»
+ const notOk=badSites.filter(v=>v.st.hosts||v.st.systems.length).length;
  const critAll=(systems??[]).filter(s=>critOf(s)==='high'),critBad=critAll.filter(s=>s.state.color!=='green').length;
  const sysList=(list:{full:RSMSystemState;color:RSMColor;counts?:Counts}[],depth:number,trail:Step[],site?:string)=>{
   const bad=list.filter(v=>v.color!=='green'),good=list.filter(v=>v.color==='green');
   const node=(v:typeof list[number])=><SystemNode key={v.full.service_uid+(site??'')} s={v.full} color={v.color} depth={depth} trail={trail} site={site} counts={v.counts} nav={nav}/>;
   return <>{(onlyBad?bad:list).map(node)}{onlyBad?<GreenGroup depth={depth} level="системы" count={good.length}>{good.map(node)}</GreenGroup>:null}</>};
- const siteNode=(v:typeof siteRows[number],i:number)=>{const step:Step={level:'площадка',name:v.st.name,color:v.color};
+ const siteNode=(v:typeof siteRows[number],i:number)=>{const step:Step={level:'площадка',name:v.st.name,color:v.color,id:v.st.site_id};
   return <TRow key={v.st.site_id} depth={0} level="площадка" color={v.color} name={v.st.name} sub={hostsN(v.st.hosts)+' · '+n(v.st.systems.length)+' '+plural(v.st.systems.length,'система','системы','систем')} trail={[]} startOpen={i===0&&v.color!=='green'} extra={{reasons:[],scope:{kind:'site',id:v.st.site_id},sub:'площадка · '+n(v.st.systems.length)+' '+plural(v.st.systems.length,'система','системы','систем')}}>
    {sysList(v.list.map(x=>({full:x.full,color:capped(x.full,x.x),counts:x.x})),1,[step],v.st.name)}</TRow>};
  const dirRows=(ov?.directions??[]).map(d=>{const list=(systems??[]).filter(x=>x.direction_uid===d.direction_uid&&okSys(x));if((ql||crit)&&!list.length)return null;const color=d.state?.color??'grey';const step:Step={level:'направление',name:d.name,color};
@@ -247,7 +249,7 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const axisSeg=<div className="seg dark" role="group" aria-label="Ось"><button className={axis==='systems'?'on':''} aria-pressed={axis==='systems'} onClick={()=>setAxis('systems')}>Ось: Системы</button><button className={axis==='infra'?'on':''} aria-pressed={axis==='infra'} onClick={()=>setAxis('infra')}>Ось: Инфраструктура</button></div>;
  return <Ctx.Provider value={{sel,pick:setSel,onlyBad,dirs:dirMap}}><div className="mk state">
   {axis==='systems'?<div className="hdr" style={{paddingBottom:12}}>
-   <h1><span className="st-sun" style={{background:dotBg[company]}}/> Компания: {head} <span className="t2" style={{fontSize:14,fontWeight:400,fontFamily:'Inter,sans-serif'}}>не в норме: площадок {n(badSites.length)} из {n(siteRows.length)}, критичных систем {n(critBad)} из {n(critAll.length)}</span><span className="acts">{axisSeg}</span></h1>
+   <h1><span className="st-sun" style={{background:dotBg[company]}}/> Компания: {head} <span className="t2" style={{fontSize:14,fontWeight:400,fontFamily:'Inter,sans-serif'}}>не в норме: площадок {n(notOk)} из {n(siteRows.length)}, критичных систем {n(critBad)} из {n(critAll.length)}</span><span className="acts">{axisSeg}</span></h1>
   </div>:<div className="hdr" style={{paddingBottom:0}}><h1>Состояние<span className="acts">{axisSeg}</span></h1>
    <div className="kpis" style={{padding:'4px 0 0',border:0}}><span className="kpi"><b>{n(cnt.green)}</b>систем в норме</span><span className="kpi w"><b>{n(cnt.yellow)}</b>с предупреждением</span><span className="kpi m"><b>{n(cnt.red)}</b>в аварии</span></div></div>}
   {axis==='infra'?<InfraAxis csrf={csrf} canWrite={canWrite} nav={nav} onOpenSystems={()=>setAxis('systems')} onOpenAlarms={onOpenAlarms}/>:<div className="body"><div className="content">

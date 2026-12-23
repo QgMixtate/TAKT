@@ -248,8 +248,11 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 		Jitter: 10, Limit: 16 << 20, InventoryPlatform: platform}
 	var targetProblem atomic.Value // последний код отказа подключения цели (пишет сбор, читает отчёт)
 	targetProblem.Store("")
-	pinned := "" // отпечаток сертификата WinRM, с которым запущен сбор (цель без PEM)
-	waiting := 0 // подряд сообщений «нет профиля 1.2» (раз в 20 с): при запуске это норма, дольше минуты — причина для Web (№260)
+	pinned := ""               // отпечаток сертификата WinRM, с которым запущен сбор (цель без PEM)
+	waiting := 0               // подряд сообщений «нет профиля 1.2» (раз в 20 с): при запуске это норма, дольше минуты — причина для Web (№260)
+	var pendingSince time.Time // с какого времени центр не подтверждает доставку (№282); дольше 5 минут — ошибка цели, а не «Работает»
+	collected := false         // последний сбор успешен: причину отказа самого сбора доставкой не перекрываем
+	stuck := func() bool { return !pendingSince.IsZero() && time.Since(pendingSince) > 5*time.Minute }
 	report := func(s string) {
 		if !strings.HasPrefix(s, "detail:") {
 			telemetry.Log(os.Stderr, "collector", "target_"+t.ID[:8]+"_"+s) // состояние цикла цели (без секретов)
@@ -262,8 +265,23 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 		case s == "inventory_queued":
 			waiting = 0
 			targetProblem.Store("") // успешный сбор: прежняя причина отказа больше не актуальна
-			c.report(ctx, t.ID, true, "")
+			if collected = true; !stuck() {
+				c.report(ctx, t.ID, true, "")
+			}
+		case s == "delivery_pending":
+			if pendingSince.IsZero() {
+				pendingSince = time.Now()
+			}
+			if collected && stuck() {
+				c.report(ctx, t.ID, false, "collector:delivery_pending")
+			}
+		case s == "delivery_done":
+			if collected && stuck() {
+				c.report(ctx, t.ID, true, "")
+			}
+			pendingSince = time.Time{}
 		case s == "inventory_failed" || s == "inventory_collection_deadline":
+			collected = false
 			// закреплённый сертификат WinRM сменился во время работы: показать причину, а не общий отказ
 			if pinned != "" {
 				if fp, err := winrminv.FetchCert(t.Address, t.Port, "", 15*time.Second); err == nil && fp != pinned {

@@ -115,12 +115,15 @@ def main(agent_scenario=None,web_scenario=None,browser_origin=None,bao_settings=
    if state:  # постоянный стенд: collector уже зарегистрирован, его ключи и конфиг в каталоге
     collector_source,collector_id,collector_result=state['collector_source'],state['collector_id'],None
     cfg,collector_cert,collector_private=str(directory/'collector.json'),str(directory/'collector.pem'),str(directory/'collector.key')
+    # №282: прежний предел 1 МиБ — очередь стенда переполнялась от нескольких пакетов
+    settings=json.loads(Path(cfg).read_text())
+    if settings['spool_limit_bytes']<64<<20:settings['spool_limit_bytes']=64<<20;save('collector.json',json.dumps(settings))
    else:
     collector_source=uid();collector_key,collector_sign,csr=enroll_material();permission=grant(collector_source,'collector',None,collector_sign,csr)
     body={'grant_id':permission['grant_id'],'source_id':collector_source,'csr_pem':csr.public_bytes(serialization.Encoding.PEM).decode(),'signing_public_key':b64(rawpublic(collector_sign))};status,collector_result,_=request(tls_port,plain,'POST','/api/v1/machine/enroll',body,{'Authorization':'Bearer '+permission['enrollment_token']});assert status==201
     collector_cert=save('collector.pem',collector_result['certificate_chain_pem']);collector_private=save('collector.key',private(collector_key));cert=x509.load_pem_x509_certificate(collector_result['certificate_chain_pem'].encode());uris=cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.UniformResourceIdentifier);collector_id=next(u.rsplit('/',1)[1] for u in uris if '/kind/collector/' in u)
     collector_signing=save('collector-signing.key',private(collector_sign))
-    cfg=save('collector.json',json.dumps({'source_id':collector_source,'credential_directory':str(directory/'collector-credentials'),'signing_private_key_file':collector_signing,'listen':f"{os.environ.get('C15_COLLECTOR_BIND','127.0.0.1')}:{collector_port}",'center_url':origin,'certificate_file':collector_cert,'private_key_file':collector_private,'ca_certificate_file':ca_file,'spool_directory':str(directory/'spool'),'spool_limit_bytes':1048576}))
+    cfg=save('collector.json',json.dumps({'source_id':collector_source,'credential_directory':str(directory/'collector-credentials'),'signing_private_key_file':collector_signing,'listen':f"{os.environ.get('C15_COLLECTOR_BIND','127.0.0.1')}:{collector_port}",'center_url':origin,'certificate_file':collector_cert,'private_key_file':collector_private,'ca_certificate_file':ca_file,'spool_directory':str(directory/'spool'),'spool_limit_bytes':64<<20}))
     if collector_inventory12:
      collector_settings=json.loads(Path(cfg).read_text());collector_settings['inventory12_enabled']=True;Path(cfg).write_text(json.dumps(collector_settings))
     if persist:(directory/'stand.json').write_text(json.dumps({'db':db,'tenant':tenant,'site':site,'scope':scope,'subject':subject,'tls_port':tls_port,'http_port':http_port,'collector_source':collector_source,'collector_id':collector_id}))

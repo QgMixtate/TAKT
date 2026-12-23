@@ -144,7 +144,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
      {page&&shown<page.total?<> · <button className="a" onClick={()=>setOffset(offset+limit)}>дальше →</button></>:null}</div>
    </div>
   </div>
-  {scan&&scanOpen?<ScanPanel key={scan.run_id} run={scan} tick={tick} csrf={csrf} canRun={canRun} collectors={cols?.items??[]} busy={busy} act={act} onClose={()=>setScanOpen(false)} onRun={showScan} onFinished={()=>setVer(x=>x+1)} onExpired={onExpired}/>:null}
+  {scan&&scanOpen?<ScanPanel key={scan.run_id} run={scan} tick={tick} csrf={csrf} isAdmin={isAdmin} canRun={canRun} collectors={cols?.items??[]} busy={busy} act={act} onClose={()=>setScanOpen(false)} onRun={showScan} onFinished={()=>setVer(x=>x+1)} onExpired={onExpired}/>:null}
   {side?<CollectorsDrawer csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} network={network} onClose={()=>setSide(false)} onOpenSites={onOpenSites}
     onNetwork={id=>{setNetwork(network===id?'':id);setOffset(0);setSide(false)}} onChanged={t=>{setNote(t);setVer(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/>:null}
   </div>
@@ -284,7 +284,7 @@ const probeName:Record<string,string>={icmp:'ping',arp:'ARP',tcp:'TCP 22 135 443
 // диапазон запуска; '' — вся подсеть (сервер хранит её без границ)
 const scanRange=(r:RunRow)=>!r.range_from||!r.range_to?'':r.range_from===r.range_to?r.range_from:r.range_from+'-'+r.range_to;
 const scanTarget=(r:RunRow)=>scanRange(r)||r.cidr;
-function ScanPanel({run,tick,csrf,canRun,collectors,busy,act,onClose,onRun,onFinished,onExpired}:{run:RunRow;tick:number;csrf:string;canRun:boolean;collectors:C58Collector[];busy:boolean;act:(fn:()=>Promise<string>)=>Promise<void>;onClose:()=>void;onRun:(r:RunRow)=>void;onFinished:()=>void;onExpired:()=>void}){
+function ScanPanel({run,tick,csrf,isAdmin,canRun,collectors,busy,act,onClose,onRun,onFinished,onExpired}:{run:RunRow;tick:number;csrf:string;isAdmin:boolean;canRun:boolean;collectors:C58Collector[];busy:boolean;act:(fn:()=>Promise<string>)=>Promise<void>;onClose:()=>void;onRun:(r:RunRow)=>void;onFinished:()=>void;onExpired:()=>void}){
  const [fresh]=useLoad(()=>c58.runs({network:run.network_id,limit:1}),[run.run_id,tick],onExpired);
  const r=fresh?.items[0]?.run_id===run.run_id?fresh.items[0]:run;
  const going=r.state==='queued'||r.state==='running';
@@ -322,6 +322,6 @@ function ScanPanel({run,tick,csrf,canRun,collectors,busy,act,onClose,onRun,onFin
    </tbody></table></div>}
   {canRun?<div className="toolbar">{going
    ?<><button className="btn p" disabled={busy} onClick={()=>void act(async()=>{await api.cancelDiscovery(r.network_id,r.run_id,csrf);return 'Сканирование '+target+' остановлено'})}>Остановить</button><button className="btn" onClick={onClose}>Свернуть</button></>
-   :<><button className="btn p" disabled={busy||!r.new_hosts} onClick={()=>void take()}>Взять в учёт · {n(r.new_hosts??0)}</button><button className="btn" disabled={busy} onClick={()=>void act(async()=>{const x=await c58.scan(csrf,target,r.collector_id);const p=await c58.runs({network:x.network_id,limit:1});if(p.items[0])onRun(p.items[0]);return 'Сканирование '+target+' поставлено'})}>Повторить</button></>}</div>:null}
+   :<><button className="btn p" disabled={busy||!r.new_hosts} onClick={()=>void take()}>Взять в учёт · {n(r.new_hosts??0)}</button><button className="btn" disabled={busy} onClick={()=>void act(async()=>{const x=await c58.scan(csrf,target,r.collector_id,r.collect&&isAdmin?{credential_id:r.collect_credential_id??undefined}:undefined);const p=await c58.runs({network:x.network_id,limit:1});if(p.items[0])onRun(p.items[0]);return 'Сканирование '+target+' поставлено'})}>Повторить</button></>}</div>:null}
  </div>;
 }

@@ -45,10 +45,10 @@ export function MonitoringTab({asset,onExpired}:{asset:string;onExpired:()=>void
  const cpu=get('cpu_pct','avg'),mem=get('memory_pct','avg'),netIn=get('net_in_bps','avg'),netOut=get('net_out_bps','avg');
  const any=(d?.series.length??0)>0;
  // итоговый макет 11: порог пунктиром, «выше порога X % уже N мин» / «норма», справа — тревоги, службы, доступность
- const [th]=useLoad(()=>api.thresholds().catch(()=>null),[],onExpired);
  const [al]=useLoad(()=>api.alarms({state:'open',asset,limit:50}).catch(()=>null),[asset],onExpired);
  const alarmOf=(m:string)=>(al?.items??[]).filter(a=>a.metric===m).sort((x,y)=>(x.severity==='crit'?0:1)-(y.severity==='crit'?0:1))[0];
- const limitOf=(m:string)=>{const t=th?.items.find(x=>x.metric===m&&x.scope_kind==='default');if(!t)return null;const a=alarmOf(m);return a?.severity==='crit'?(t.crit_value??t.warn_value):(t.warn_value??t.crit_value)};
+ const limitOf=(m:string)=>{const t=d?.limits.find(x=>x.metric===m); // №273: порог этого хоста (самая узкая область), а не «по умолчанию»
+  if(!t)return null;const a=alarmOf(m);return a?.severity==='crit'?(t.crit_value??t.warn_value):(t.warn_value??t.crit_value)};
  const note=(m:string,v:number|null)=>{const a=alarmOf(m),lim=limitOf(m);if(a){const mins=Math.max(1,Math.round((Date.now()-Date.parse(a.opened_at))/60000));return <span className="mon-note">выше порога {lim??''}{lim!=null?'\u00a0%':''} уже {mins<120?mins+' мин':Math.round(mins/60)+' ч'}</span>}return v==null?null:<span className="mon-note">{lim!=null&&v>lim?'выше порога':'норма'}</span>};
  const tone=(m:string)=>{const a=alarmOf(m);return a?(a.severity==='crit'?' bad':' warn'):''};
  const unavailable=error instanceof ApiError&&error.code==='METRICS_UNAVAILABLE';

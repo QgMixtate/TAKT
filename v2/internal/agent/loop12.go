@@ -190,6 +190,7 @@ func runLoop12(ctx context.Context, cl client12, report func(string), collect fu
 	defer ticker.Stop()
 	inventoryAt, heartbeatAt, renewalAt, profileAt, inventoryProfileAt := time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	var delivery retry.Backoff
+	undelivered := false
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -282,10 +283,15 @@ func runLoop12(ctx context.Context, cl client12, report func(string), collect fu
 				} else {
 					delivery.Failed(time.Now())
 				}
+				undelivered = true
 				report("delivery_pending")
 				reportDetail(report, "flush", err)
 			} else {
 				delivery.Reset()
+				if undelivered {
+					undelivered = false
+					report("delivery_done")
+				}
 			}
 		}
 		select {
