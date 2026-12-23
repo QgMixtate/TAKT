@@ -194,16 +194,24 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  // макеты 63–64 (№219): «Сканировать сейчас» открывает панель запуска; ход с «Остановить» и итог — на подставленном запуске
  await expect(page.getByRole('complementary',{name:/^(Сканирование|Итог) 127\.0\.0\.1/})).toBeVisible();
  {const real=(await (await context.request.get(config.origin+'/api/v1/discovery/runs?limit=1')).json()).items[0];const t0=Date.now()-120000,iso=x=>new Date(x).toISOString();
-  const going={...real,cidr:'10.10.4.0/24',network_name:'app-prod',range_from:null,range_to:null,state:'running',trigger:'scan',started_at:iso(t0),finished_at:null,addresses:254,progress_done:158,progress_found:41,progress_new:6,probes:['icmp','arp','tcp'],collect:true,collect_credential:'svc-winrm-msk',collected:null,found:null,new_hosts:null,missing:null,errors:[]};
+  const going={...real,cidr:'10.10.4.0/24',network_name:'app-prod',range_from:null,range_to:null,state:'running',trigger:'scan',started_at:iso(t0),finished_at:null,addresses:254,progress_done:158,progress_found:41,progress_new:6,probes:['icmp','arp','tcp'],collect:true,collect_credential:'svc-winrm-msk',collected:null,collected_kinds:[],found:null,new_hosts:null,missing:null,errors:[]};
   let run=going;await page.route('**/api/v1/discovery/runs?*',route=>route.fulfill({json:{items:route.request().url().includes('state=open')&&run.state!=='running'?[]:[run],total:route.request().url().includes('state=open')&&run.state!=='running'?0:1}}));
   await page.getByRole('complementary',{name:/127\.0\.0\.1/}).getByRole('button',{name:'Закрыть'}).click();
   await page.getByRole('button',{name:/обнаружено/}).click();await page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/сканирование идёт/}).click();const sp=page.getByRole('complementary',{name:'Сканирование 10.10.4.0/24'});
   await expect(sp).toContainText('158 из 254 адресов');await expect(sp).toContainText('осталось ~');await expect(sp).toContainText('svc-winrm-msk · после сканирования');await expect(sp.getByRole('button',{name:'Остановить'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Представление',exact:true})).toContainText('Сканирование 10.10.4.0/24');await expect(page.getByRole('button',{name:'Убрать фильтр подсети'})).toBeVisible();
   await page.screenshot({path:'../.local/c58-63-scan-progress.png'});
-  run={...going,state:'done',finished_at:iso(t0+360000),found:41,new_hosts:6,missing:2,collected:3};
-  const ip=page.getByRole('complementary',{name:'Итог 10.10.4.0/24'});await expect(ip).toBeVisible({timeout:15000});await expect(ip).toContainText('41 из 254');await expect(ip).toContainText('Пропали с прошлого раза');await expect(ip.getByRole('button',{name:'Взять в учёт · 6'})).toBeVisible();await expect(ip.getByRole('button',{name:'Повторить'})).toBeVisible();
-  await page.screenshot({path:'../.local/c58-64-scan-result.png'});await ip.getByRole('button',{name:'Закрыть'}).click();await page.unroute('**/api/v1/discovery/runs?*');
+  // №256: «Свернуть» оставляет представление; остановленный — «остановлено на N»
+  await sp.getByRole('button',{name:'Свернуть'}).click();await expect(sp).toBeHidden();await expect(page.getByRole('button',{name:'Представление',exact:true})).toContainText('Сканирование 10.10.4.0/24');
+  await page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/сканирование идёт/}).click();await expect(sp).toBeVisible();
+  run={...going,state:'done',finished_at:iso(t0+360000),found:41,new_hosts:6,missing:2,collected:3,collected_kinds:['winrm']};
+  const ip=page.getByRole('complementary',{name:'Итог 10.10.4.0/24'});await expect(ip).toBeVisible({timeout:15000});await expect(ip).toContainText('41 из 254');await expect(ip).toContainText('Пропали с прошлого раза');await expect(ip).toContainText('3 · по WinRM');await expect(ip.getByRole('button',{name:'Взять в учёт · 6'})).toBeVisible();await expect(ip.getByRole('button',{name:'Повторить'})).toBeVisible();
+  await page.screenshot({path:'../.local/c58-64-scan-result.png'});await ip.getByRole('button',{name:'Закрыть'}).click();
+  run={...going,state:'failed',finished_at:iso(t0+60000),range_from:'10.10.4.10',range_to:'10.10.4.200',addresses:191,progress_done:57,progress_found:9,progress_new:1,errors:['cancelled']};
+  await Promise.all([page.waitForResponse(x=>x.url().endsWith('/discovery/runs?limit=1')),page.getByRole('button',{name:/обнаружено/}).click()]);await expect(page.getByRole('button',{name:'Представление',exact:true})).toContainText('Все');
+  await page.getByRole('toolbar',{name:'Сводка обнаружения'}).getByRole('button',{name:/сканирований идёт/}).click();const st=page.getByRole('complementary',{name:'Итог 10.10.4.10-10.10.4.200'});
+  await expect(st).toContainText('57 из 191');await expect(st).toContainText('остановлено');await expect(page.getByLabel('Поиск устройств')).toHaveValue('10.10.4.10-10.10.4.200');
+  await st.getByRole('button',{name:'Закрыть'}).click();await page.getByRole('button',{name:'Убрать фильтр подсети'}).click();await expect(page.getByLabel('Поиск устройств')).toHaveValue('');await page.unroute('**/api/v1/discovery/runs?*');
   checks.push('макеты 63–64: ход сканирования с «Остановить» и итог с «Взять в учёт» и «Повторить»')}
  await page.setViewportSize({width:1600,height:1000});await page.screenshot({path:'../.local/c58-discovery-web.png'});
  // №229: 125 % на 1280 (CSS-ширина 1024) — без горизонтальной прокрутки, «Обнаружить всё» целиком видна, счётчики в одну строку

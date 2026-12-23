@@ -1184,6 +1184,12 @@
        "type": "null"
       }
      ]
+    },
+    "collected_kinds": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
     }
    },
    "required": [
@@ -1213,7 +1219,8 @@
     "progress_new",
     "collect",
     "collect_credential",
-    "collected"
+    "collected",
+    "collected_kinds"
    ],
    "additionalProperties": false
   },

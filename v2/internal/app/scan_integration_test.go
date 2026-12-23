@@ -305,6 +305,11 @@ func TestC58ScanNowScanAllSiteSchedule(t *testing.T) {
 	if targets != 0 {
 		t.Fatal("no ssh/winrm port — no target")
 	}
+	// №256: «Собраны подробно» — число и способ
+	_ = json.Unmarshal(view("GET", "/api/v1/discovery/runs?limit=1&network="+scan.Network, "", 200, "RunPage"), &runs)
+	if r := runs.Items[0]; r.ID != scan.Run || r.Collected == nil || *r.Collected != 1 || strings.Join(r.CollectedKinds, ",") != "ssh" {
+		t.Fatalf("collected kinds %+v", r)
+	}
 	var segs struct {
 		Items []sources.Segment `json:"items"`
 		Total int               `json:"total"`
