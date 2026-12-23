@@ -257,3 +257,9 @@ WHERE i.tenant_id=$1 AND i.asset_uid=$2 AND i.kind='hostname' ORDER BY i.valid_t
 	}
 	return out, rows.Err()
 }
+
+// DropLinks — №87: связи удаляемых по сроку наблюдений (арендаторы и наблюдения попарно).
+func (Store) DropLinks(ctx context.Context, tx pgx.Tx, tenants, observations []string) error {
+	_, e := tx.Exec(ctx, "DELETE FROM assets.observation_links l USING unnest($1::uuid[],$2::uuid[]) AS d(t,o) WHERE l.tenant_id=d.t AND l.observation_id=d.o", tenants, observations)
+	return e
+}

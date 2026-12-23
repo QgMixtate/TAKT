@@ -10,18 +10,20 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/messaging"
 )
 
-// C36.03 (ADR decisions/C36-postgres-operations.md): очистка служебных журналов. Наблюдения и аудит не удаляются.
+// C36.03 (ADR decisions/C36-postgres-operations.md): очистка служебных журналов и (№87) сырых наблюдений. Аудит не удаляется.
 
 type RetentionPolicy struct {
 	EventAge, DeliveryAge time.Duration
+	ObservationAge        time.Duration
 	KeepSyncRuns, Batch   int
 }
 
-var DefaultRetention = RetentionPolicy{EventAge: 30 * 24 * time.Hour, DeliveryAge: 30 * 24 * time.Hour, KeepSyncRuns: 500, Batch: 1000}
+// Наблюдения — 30 дней и день запаса: «Сравнение» за 30 дней берёт сбор до начала суток.
+var DefaultRetention = RetentionPolicy{ObservationAge: 31 * 24 * time.Hour, EventAge: 30 * 24 * time.Hour, DeliveryAge: 30 * 24 * time.Hour, KeepSyncRuns: 500, Batch: 1000}
 
 type RetentionReport struct {
 	messaging.RetentionResult
-	SyncRuns int64
+	SyncRuns, Observations int64
 }
 
 // RunRetention — один проход очистки под арендой (один процесс контура).
@@ -63,9 +65,41 @@ func (r *Registry) RunRetention(ctx context.Context, p RetentionPolicy) (Retenti
 		if out.SyncRuns, e = responsibility.PruneSyncRuns(ctx, tx, p.KeepSyncRuns); e != nil {
 			return e
 		}
-		return tx.Commit(ctx)
+		if e = tx.Commit(ctx); e != nil {
+			return e
+		}
+		for {
+			n, e := r.pruneObservations(ctx, p.ObservationAge, p.Batch)
+			if e != nil {
+				return e
+			}
+			out.Observations += n
+			if n < int64(p.Batch) {
+				return nil
+			}
+		}
 	})
 	return out, e
+}
+
+// pruneObservations — №87: одна пачка в своей транзакции; меньше batch — удалять больше нечего.
+func (r *Registry) pruneObservations(ctx context.Context, age time.Duration, batch int) (int64, error) {
+	tx, e := r.Pool.Begin(ctx)
+	if e != nil {
+		return 0, e
+	}
+	defer tx.Rollback(ctx)
+	tenants, ids, e := r.Inventory.ExpiredObservations(ctx, tx, time.Now().Add(-age), batch)
+	if e != nil || len(ids) == 0 {
+		return 0, e
+	}
+	if e = r.Assets.DropLinks(ctx, tx, tenants, ids); e != nil {
+		return 0, e
+	}
+	if e = r.Inventory.DropObservations(ctx, tx, tenants, ids); e != nil {
+		return 0, e
+	}
+	return int64(len(ids)), tx.Commit(ctx)
 }
 
 // RetentionMaintain — фоновая роль worker/combined: очистка раз в час.
@@ -85,8 +119,8 @@ func (r *Registry) RetentionMaintain(ctx context.Context, log func(string)) {
 		case errors.Is(e, ErrBusy):
 		case e != nil:
 			log("retention failed: " + e.Error())
-		case rep.Events+rep.Deliveries+rep.SyncRuns > 0:
-			log(fmt.Sprintf("retention: events=%d checkpoints=%d deliveries=%d sync_runs=%d", rep.Events, rep.Checkpoints, rep.Deliveries, rep.SyncRuns))
+		case rep.Events+rep.Deliveries+rep.SyncRuns+rep.Observations > 0:
+			log(fmt.Sprintf("retention: events=%d checkpoints=%d deliveries=%d sync_runs=%d observations=%d", rep.Events, rep.Checkpoints, rep.Deliveries, rep.SyncRuns, rep.Observations))
 		}
 		timer.Reset(time.Hour)
 	}

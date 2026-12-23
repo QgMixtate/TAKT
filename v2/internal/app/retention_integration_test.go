@@ -5,13 +5,15 @@ package app_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/app"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/inventory"
 )
 
 // C36.03: очистка журналов — удаляются только события, применённые нужными потребителями и без незавершённых
-// доставок; неизменяемость событий вне транзакции очистки сохраняется; наблюдения и аудит не трогаются.
+// доставок; неизменяемость событий вне транзакции очистки сохраняется; свежие наблюдения и аудит не трогаются.
 func TestRetention(t *testing.T) {
 	f := registrySetup(t)
 	for i := range 3 {
@@ -63,7 +65,7 @@ func TestRetention(t *testing.T) {
 		t.Fatal("held event must remain")
 	}
 	if count("SELECT count(*) FROM inventory.observations") != observations || count("SELECT count(*) FROM audit.audit_events") < audits {
-		t.Fatal("observations and audit must never be pruned")
+		t.Fatal("fresh observations and audit must not be pruned")
 	}
 	// вне транзакции очистки событие по-прежнему нельзя удалить или изменить
 	if _, err = f.pool.Exec(f.ctx, "DELETE FROM messaging.outbox_events"); err == nil {
@@ -71,5 +73,120 @@ func TestRetention(t *testing.T) {
 	}
 	if _, err = f.pool.Exec(f.ctx, "UPDATE messaging.outbox_events SET event_type=event_type"); err == nil {
 		t.Fatal("outbox update must be refused")
+	}
+}
+
+// №87: наблюдения старше срока удаляются, кроме держащих текущие факты и последнего старше срока (опорного);
+// вне очистки наблюдение не удаляется, карточка после очистки и пересборки та же.
+func TestObservationRetention(t *testing.T) {
+	f := registrySetup(t)
+	var asset string
+	for i := 1; i <= 6; i++ {
+		o := f.observation(fmt.Sprint(i))
+		o.Candidates = []contracts.Candidate{{Kind: "machine_uuid", Namespace: "host", Value: "00000000-0000-4000-8000-000000000987"}}
+		o.Sections[0].Records = []map[string]any{{"hostname": fmt.Sprintf("old-%d", i), "machine_uuid": "00000000-0000-4000-8000-000000000987"}}
+		o.CollectedAt = o.CollectedAt.Add(time.Duration(i) * time.Millisecond)
+		for s := range o.Sections {
+			o.Sections[s].CollectedAt = o.CollectedAt
+		}
+		asset = *f.ingest(t, o).AssetID
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Exec(f.ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func() (s string) {
+		_ = f.pool.QueryRow(f.ctx, "SELECT string_agg(source_sequence::text,',' ORDER BY source_sequence::numeric) FROM inventory.observations").Scan(&s)
+		return
+	}
+	facts := func() (s string) {
+		_ = f.pool.QueryRow(f.ctx, "SELECT string_agg(section_name||fact_key||value,'|' ORDER BY section_name,fact_key) FROM inventory.current_facts WHERE asset_uid=$1", asset).Scan(&s)
+		return
+	}
+	// состарить 1–4 (неизменяемость снимается только для подготовки данных)
+	exec("ALTER TABLE inventory.observations DISABLE TRIGGER observation_immutable")
+	exec("UPDATE inventory.observations SET received_at=now()-interval '40 days' WHERE source_sequence::numeric<=4")
+	exec("ALTER TABLE inventory.observations ENABLE TRIGGER observation_immutable")
+	before := facts()
+	rep, err := f.registry.RunRetention(f.ctx, app.DefaultRetention)
+	if err != nil || rep.Observations != 3 || left() != "4,5,6" {
+		t.Fatalf("prune %+v %v, left %s", rep, err, left())
+	}
+	var orphans int
+	_ = f.pool.QueryRow(f.ctx, "SELECT (SELECT count(*) FROM assets.observation_links)-3+(SELECT count(DISTINCT observation_id) FROM inventory.observation_sections)-3").Scan(&orphans)
+	if orphans != 0 || before == "" || facts() != before {
+		t.Fatalf("orphans %d, facts %q -> %q", orphans, before, facts())
+	}
+	tx, _ := f.pool.Begin(f.ctx)
+	defer tx.Rollback(f.ctx)
+	if _, err = (inventory.Store{}).Rebuild(f.ctx, tx, tenant, asset); err != nil {
+		t.Fatal(err)
+	}
+	var rebuilt string
+	_ = tx.QueryRow(f.ctx, "SELECT string_agg(section_name||fact_key||value,'|' ORDER BY section_name,fact_key) FROM inventory.current_facts WHERE asset_uid=$1", asset).Scan(&rebuilt)
+	_ = tx.Rollback(f.ctx)
+	if rebuilt != before {
+		t.Fatalf("rebuild after prune %q -> %q", before, rebuilt)
+	}
+	// всё старое, но держит текущие факты — остаётся
+	exec("ALTER TABLE inventory.observations DISABLE TRIGGER observation_immutable")
+	exec("UPDATE inventory.observations SET received_at=now()-interval '40 days'")
+	exec("ALTER TABLE inventory.observations ENABLE TRIGGER observation_immutable")
+	if rep, err = f.registry.RunRetention(f.ctx, app.DefaultRetention); err != nil || left() != "6" || facts() != before {
+		t.Fatalf("second prune %+v %v, left %s", rep, err, left())
+	}
+	if _, err = f.pool.Exec(f.ctx, "DELETE FROM inventory.observation_results"); err == nil {
+		t.Fatal("evidence delete outside retention must be refused")
+	}
+}
+
+// №266: сбор агентом с адресом карточки, заведённой обнаружением, дополняет её; другой MAC — другая машина.
+func TestDiscoveredCardAdopted(t *testing.T) {
+	f := registrySetup(t)
+	send := func(local, ip, mac, uuid string) (string, string) {
+		o := f.observation("1")
+		o.Record.LocalID = local
+		nic := map[string]any{"name": "eth0", "addresses": []any{map[string]any{"ip": ip, "prefix": 24}}}
+		if mac != "" {
+			nic["mac"] = mac
+		}
+		o.Candidates = []contracts.Candidate{}
+		row := map[string]any{"hostname": "h-" + ip}
+		if uuid != "" {
+			o.Candidates = append(o.Candidates, contracts.Candidate{Kind: "machine_uuid", Namespace: "linux-machine-id", Value: uuid})
+			row["machine_uuid"] = uuid
+		} else {
+			o.Candidates = append(o.Candidates, contracts.Candidate{Kind: "ipv4", Namespace: "site:" + o.Scope.SiteID, Value: ip})
+			if mac != "" {
+				o.Candidates = append(o.Candidates, contracts.Candidate{Kind: "mac", Namespace: "ethernet", Value: mac})
+			}
+		}
+		o.Sections[0].Records = []map[string]any{row}
+		o.Sections = append([]contracts.Section{o.Sections[0]}, contracts.Section{Name: "network", CollectedAt: o.CollectedAt, Status: "ok", Complete: true, Reason: "COLLECTED", Count: 1, Records: []map[string]any{nic}},
+			contracts.Section{Name: "os", CollectedAt: o.CollectedAt, Status: "not_requested", Reason: "TEST", Records: []map[string]any{}})
+		r := f.ingest(t, o)
+		if r.AssetID == nil {
+			t.Fatalf("%s: %+v", local, r)
+		}
+		return *r.AssetID, r.Reason
+	}
+	const seg = "discovered:00000000-0000-4000-8000-0000000000aa:"
+	// свой сервер коллектора: MAC в обнаружении неизвестен
+	own, _ := send(seg+"10.0.0.5", "10.0.0.5", "", "")
+	if a, reason := send("host:own", "10.0.0.5", "aa:bb:cc:00:00:05", "00000000-0000-4000-8000-000000000005"); a != own || reason != "AUTO_DISCOVERED_MATCH" {
+		t.Fatal("agent must complete the discovered card", a, own, reason)
+	}
+	// у карточки уже есть настоящий сбор — второй хост с тем же адресом её не занимает
+	if a, _ := send("host:other", "10.0.0.5", "aa:bb:cc:00:00:55", "00000000-0000-4000-8000-000000000055"); a == own {
+		t.Fatal("collected card must not be adopted twice")
+	}
+	same, _ := send(seg+"10.0.0.6", "10.0.0.6", "aa:bb:cc:00:00:06", "")
+	if a, _ := send("host:moved", "10.0.0.6", "aa:bb:cc:00:00:66", "00000000-0000-4000-8000-000000000066"); a == same {
+		t.Fatal("another MAC is another machine")
+	}
+	if a, _ := send("host:same", "10.0.0.6", "aa:bb:cc:00:00:06", "00000000-0000-4000-8000-000000000006"); a != same {
+		t.Fatal("same MAC and address must complete the discovered card")
 	}
 }

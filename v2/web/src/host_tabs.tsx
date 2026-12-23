@@ -34,10 +34,10 @@ function useProfile(ctx:HostTabCtx,sections:string[]){
   return ()=>{live=false}},[ctx.asset,sections.join(',')]);
  return {rows,error,cut};
 }
-// изменения профиля за period дней (для «новое», «удалено», ленты)
+// изменения профиля за days дней (для «новое», «удалено», ленты); наблюдения хранятся 30 дней (№87)
 function useChanges(ctx:HostTabCtx,days:number){
  const [c,setC]=useState<HostCompare|null>(null);
- useEffect(()=>{let live=true;setC(null);api.hostCompare(ctx.asset,iso(days)).then(x=>{if(live)setC(x)}).catch(e=>{if(e instanceof ApiError&&e.status===401)ctx.onExpired();if(live)setC({asset_uid:ctx.asset,from:'',items:[],sources:{},counters:{}})});return ()=>{live=false}},[ctx.asset,days]);
+ useEffect(()=>{let live=true;setC(null);api.hostCompare(ctx.asset,iso(Math.min(days,30))).then(x=>{if(live)setC(x)}).catch(e=>{if(e instanceof ApiError&&e.status===401)ctx.onExpired();if(live)setC({asset_uid:ctx.asset,from:'',items:[],sources:{},counters:{}})});return ()=>{live=false}},[ctx.asset,days]);
  return c;
 }
 

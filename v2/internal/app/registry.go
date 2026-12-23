@@ -174,7 +174,7 @@ func (r *Registry) IngestAuthorized(ctx context.Context, tenant, source string, 
 			if e != nil {
 				return result, e
 			}
-			if e = r.assetEvent(ctx, tx, tenant, resolved.AssetID, version, "asset.facts_changed.v1", "Assets", "AUTO_STRONG_MATCH", source, o.ID); e != nil {
+			if e = r.assetEvent(ctx, tx, tenant, resolved.AssetID, version, "asset.facts_changed.v1", "Assets", resolved.Reason, source, o.ID); e != nil {
 				return result, e
 			}
 		}

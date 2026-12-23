@@ -99,6 +99,34 @@ func nicMACs(o contracts.Observation) []string {
 	return out
 }
 
+// discoveredPrefix — записи узлов, взятых в учёт обнаружением (sources.TakeLocalPrefix; модули не импортируют друг друга).
+const discoveredPrefix = "discovered:"
+
+// nicIPv4 — адреса IPv4 сетевых карт записи без петли, link-local и виртуальных интерфейсов.
+func nicIPv4(o contracts.Observation) []string {
+	out := []string{}
+	for _, s := range o.Sections {
+		if s.Name != "network" {
+			continue
+		}
+		for _, r := range s.Records {
+			name, _ := r["name"].(string)
+			list, _ := r["addresses"].([]any)
+			if virtualNIC(strings.ToLower(name)) {
+				continue
+			}
+			for _, x := range list {
+				m, _ := x.(map[string]any)
+				v, _ := m["ip"].(string)
+				if a, e := netip.ParseAddr(v); e == nil && a.Is4() && !a.IsLoopback() && !a.IsLinkLocalUnicast() {
+					out = append(out, a.String())
+				}
+			}
+		}
+	}
+	return out
+}
+
 // networkComplete — в наблюдении полный раздел network: по нему можно закрывать пропавшие MAC.
 func networkComplete(o contracts.Observation) bool {
 	for _, s := range o.Sections {
@@ -247,6 +275,42 @@ AND (i.source_record_key=$6 OR NOT EXISTS(SELECT 1 FROM moved WHERE k=$6 OR k=i.
 			}
 		}
 	}
+	attach := func(asset, reason string) error {
+		uid, conflict = &asset, scopeConflict
+		result.AssetID, result.AutoMatched, result.Reason = asset, true, reason
+		if _, e := tx.Exec(ctx, "UPDATE assets.source_records SET asset_uid=$3,resolution_state='resolved',revision=revision+1 WHERE tenant_id=$1 AND source_record_key=$2", o.TenantID, result.RecordKey, asset); e != nil {
+			return e
+		}
+		// прежние открытые конфликты этой записи закрываются (история остаётся)
+		_, e := tx.Exec(ctx, "UPDATE assets.reconciliation_conflicts SET state='resolved',revision=revision+1 WHERE tenant_id=$1 AND source_record_key=$2 AND state='open'", o.TenantID, result.RecordKey)
+		return e
+	}
+	// №266: карточка, заведённая обнаружением («discovered:<сегмент>:<адрес>»), — это узел по адресу, без своей
+	// личности. Первый настоящий сбор с этим адресом (агент, SSH, WinRM) дополняет её, а не создаёт дубль. MAC, если
+	// известен обоим, должен совпасть: иначе адрес перешёл к другой машине.
+	if uid == nil && o.Asserted == nil && !scopeConflict && len(strongHits) == 0 && !strings.HasPrefix(o.Record.LocalID, discoveredPrefix) {
+		if ips := nicIPv4(o); len(ips) > 0 {
+			var found string
+			e = tx.QueryRow(ctx, `SELECT a.asset_uid::text FROM assets.assets a WHERE a.tenant_id=$1 AND a.scope_id=$2 AND a.merged_into IS NULL AND a.retired_at IS NULL
+AND a.asset_uid IN (SELECT i.asset_uid FROM assets.asset_identifiers i WHERE i.tenant_id=$1 AND i.kind='ipv4' AND i.namespace='site:'||$3 AND i.normalized_value=ANY($4::text[]) AND i.valid_to IS NULL)
+AND NOT EXISTS(SELECT 1 FROM assets.source_records r WHERE r.tenant_id=$1 AND r.asset_uid=a.asset_uid AND NOT starts_with(r.source_local_id,$5))
+AND NOT EXISTS(SELECT 1 FROM assets.asset_identifiers m WHERE m.tenant_id=$1 AND m.asset_uid=a.asset_uid AND m.kind='mac' AND m.valid_to IS NULL
+ HAVING count(*)>0 AND NOT bool_or(m.normalized_value=ANY($6::text[])))
+ORDER BY a.created_at,a.asset_uid LIMIT 1`, o.TenantID, o.Scope.ScopeID, o.Scope.SiteID, ips, discoveredPrefix, nics).Scan(&found)
+			if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+				return result, e
+			}
+			only := e == nil
+			for hit := range hits {
+				only = only && hit == found
+			}
+			if only {
+				if e = attach(found, "AUTO_DISCOVERED_MATCH"); e != nil {
+					return result, e
+				}
+			}
+		}
+	}
 	// C25.01 вариант Б: запись без актива (новая или прежде ушедшая в конфликт) привязывается к существующему активу,
 	// если ровно один актив совпал по надёжному сильному идентификатору, все прочие совпадения указывают на него же,
 	// нет утверждения asserted_asset_uid, конфликта scope и противоречащего сильного идентификатора того же вида.
@@ -294,14 +358,7 @@ AND (i.source_record_key=$6 OR NOT EXISTS(SELECT 1 FROM moved WHERE k=$6 OR k=i.
 			auto = !renamed
 		}
 		if auto {
-			uid = &candidate
-			conflict = scopeConflict
-			result.AssetID, result.AutoMatched, result.Reason = candidate, true, "AUTO_STRONG_MATCH"
-			if _, e = tx.Exec(ctx, "UPDATE assets.source_records SET asset_uid=$3,resolution_state='resolved',revision=revision+1 WHERE tenant_id=$1 AND source_record_key=$2", o.TenantID, result.RecordKey, candidate); e != nil {
-				return result, e
-			}
-			// прежние открытые конфликты этой записи закрываются (история остаётся)
-			if _, e = tx.Exec(ctx, "UPDATE assets.reconciliation_conflicts SET state='resolved',revision=revision+1 WHERE tenant_id=$1 AND source_record_key=$2 AND state='open'", o.TenantID, result.RecordKey); e != nil {
+			if e = attach(candidate, "AUTO_STRONG_MATCH"); e != nil {
 				return result, e
 			}
 		}
