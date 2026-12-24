@@ -296,7 +296,10 @@ func (r *Registry) AssetComponents(ctx context.Context, id accessport.Identity, 
 
 func (r *Registry) SoftwareProducts(ctx context.Context, id accessport.Identity, query string) (ProductList, error) {
 	out := ProductList{Tenant: id.TenantID, Query: query, Items: []inventory.Product{}}
-	if l := len([]rune(query)); l < 2 || l > 128 {
+	limit := 100
+	if query == "" {
+		limit = 5000 // весь учёт ПО — для своих отчётов
+	} else if l := len([]rune(query)); l < 2 || l > 128 {
 		return out, domain.Invalid
 	}
 	tx, e := r.readTx(ctx, id)
@@ -304,7 +307,7 @@ func (r *Registry) SoftwareProducts(ctx context.Context, id accessport.Identity,
 		return out, e
 	}
 	defer tx.Rollback(ctx)
-	if out.Items, e = r.Inventory.Products(ctx, tx, id.TenantID, query, 100); e != nil {
+	if out.Items, e = r.Inventory.Products(ctx, tx, id.TenantID, query, limit); e != nil {
 		return out, e
 	}
 	return out, tx.Commit(ctx)

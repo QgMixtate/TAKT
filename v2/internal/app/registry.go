@@ -18,6 +18,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/infra"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/inventory"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/monitoring"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/reports"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/responsibility"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/scope"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/sources"
@@ -51,6 +52,7 @@ type Registry struct {
 	CMDB              cmdb.Store
 	Monitoring        monitoring.Store // C55.02: пороги и тревоги
 	Infra             infra.Store      // C55.03: помещения, стойки, размещение
+	Reports           reports.Store    // свои отчёты: шаблоны и формы Word
 	Scope             scope.Store      // C58.01: площадки (№156)
 	topology          topologyCache
 	Metrics           *tsdb.Client   // C55.01: VictoriaMetrics (metrics_url); nil — мониторинг не настроен

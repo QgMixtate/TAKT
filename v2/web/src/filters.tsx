@@ -66,7 +66,7 @@ export function FilterBar({fs,views,fields,placeholder,aria,extra,total}:{fs:FSt
  </div>;
 }
 
-function AddFilter({fields,onPick}:{fields:FField[];onPick:(k:string,v:string)=>void}){
+export function AddFilter({fields,onPick}:{fields:FField[];onPick:(k:string,v:string)=>void}){
  const [open,setOpen]=useState(false),[field,setField]=useState('');
  const ref=useOutside(open,()=>setOpen(false));
  const f=fields.find(x=>x.key===field);

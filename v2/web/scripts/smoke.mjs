@@ -1,4 +1,4 @@
-import {readFileSync,writeFileSync} from 'node:fs';
+import {copyFileSync,readFileSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {chromium,expect} from '@playwright/test';
 const config=JSON.parse(readFileSync(process.argv[2]));const browser=await chromium.launch({headless:true,executablePath:process.env.SURVEYSCAN_CHROMIUM||undefined});const checks=[],errors=[],external=[];
@@ -332,7 +332,7 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  await expect(page.locator('.warehouse')).toContainText('недостачи нет');checks.push('W2 inventory in the Web: location counted, serial matched, inventory closed without discrepancies');
  // печать акта (стенд №16): отдельный печатный вид — одна страница A4 с номером акта и подписями
  await page.getByRole('tab',{name:'Журнал и акты'}).click();await page.getByRole('button',{name:'Акт',exact:true}).first().click();const actDialog=page.getByRole('dialog',{name:/Акт /});await expect(actDialog).toBeVisible();
- await page.evaluate(()=>document.documentElement.classList.add('print-act'));const pdf=await page.pdf({format:'A4'});await page.evaluate(()=>document.documentElement.classList.remove('print-act'));
+ await page.evaluate(()=>document.documentElement.classList.add('print-act'));await page.emulateMedia({media:'print'});await expect(page.locator('#act-print-root')).toBeVisible();await page.emulateMedia({media:null});const pdf=await page.pdf({format:'A4'});await page.evaluate(()=>document.documentElement.classList.remove('print-act'));
  const pages=(pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g)||[]).length;if(pages!==1)throw new Error('act print must be one A4 page, got '+pages);
  await actDialog.getByRole('button',{name:'Закрыть'}).click();checks.push('W2 act prints as a single A4 page from a dedicated print view');
  // W3 обращения: регистрация инцидента → в работу → решён (с решением) — журнал в карточке
@@ -382,6 +382,21 @@ await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{n
  const revoked=await context.request.delete(config.origin+'/api/v1/auth/session',{headers:{Origin:config.origin,'X-CSRF-Token':authSession.csrf_token}});if(!revoked.ok())throw new Error('session revocation failed');
  await page.getByRole('combobox',{name:'Представление'}).selectOption('Устарели');await expect(page.getByRole('heading',{name:'Вход',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).toHaveCount(0);checks.push('real expired session clears old card and tenant workspace cache');
  await page.getByLabel('Логин').fill(config.username);await page.getByLabel('Пароль',{exact:true}).fill(config.password);await page.getByRole('button',{name:'Войти',exact:true}).click();await expect(page.locator('.asset-link').first()).toBeVisible();
+ // Свои отчёты: блоки с живыми данными и схемой, сохранение, Word и Excel, заполнение формы, выход без потери
+ {const nav=page.getByRole('navigation',{name:'Разделы'});await nav.getByRole('button',{name:/^Отчёты/}).click();await page.getByRole('button',{name:'+ Отчёт'}).click();
+  const paper=page.getByRole('article',{name:'Просмотр отчёта'}),get=async name=>{const [d]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name,exact:true}).click()]);const path=await d.path();return {path,name:d.suggestedFilename()}};
+  await expect(paper.getByRole('img',{name:/^Схема сети/})).toBeVisible({timeout:20000});await expect(paper.getByRole('columnheader',{name:'Хост',exact:true})).toBeVisible();
+  await page.getByLabel('Название отчёта').fill('Паспорт стенда');const hosts=page.getByRole('region',{name:/^Блок 2 · Таблица/});await hosts.getByRole('button',{name:'Ответственный',exact:true}).click();await expect(paper).toContainText('Скрыто без флажка «Персональные данные»: Ответственный');
+  await page.getByLabel('Персональные данные').check();await expect(paper.getByRole('columnheader',{name:'Ответственный'})).toBeVisible();
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Отчёт сохранён');await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+  const word=await get('Word'),excel=await get('Excel');if(word.name!=='Паспорт стенда.docx'||excel.name!=='Паспорт стенда.xlsx')throw new Error('report file names: '+word.name+' '+excel.name);
+  await page.getByLabel('Ещё действия').click();await page.getByRole('button',{name:'Форма Word…'}).click();const form=page.getByRole('dialog',{name:'Форма Word'});
+  await form.getByLabel('Файл формы Word').setInputFiles({name:'форма.docx',mimeType:'application/octet-stream',buffer:Buffer.from('not a document')});await expect(form.getByRole('alert')).toContainText('не похож на документ Word');
+  await form.getByLabel('Файл формы Word').setInputFiles({name:'форма.docx',mimeType:'application/octet-stream',buffer:readFileSync(word.path)});await expect(form).toContainText('Меток в форме нет');await form.getByRole('button',{name:'Закрыть'}).click();
+  await page.evaluate(()=>{window.print=()=>{}});await page.getByRole('button',{name:'Печать / PDF'}).click();await page.emulateMedia({media:'print'});await expect(page.locator('#act-print-root').getByRole('columnheader',{name:'Хост',exact:true})).toBeVisible();await page.emulateMedia({media:null});await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));await expect(page.locator('#act-print-root')).toHaveCount(0);
+  await get('По форме');if(process.env.OUT){copyFileSync(word.path,process.env.OUT+'/smoke.docx');copyFileSync(excel.path,process.env.OUT+'/smoke.xlsx')}
+  await page.getByRole('button',{name:'Убрать блок'}).first().click();await page.getByRole('button',{name:'← Отчёты'}).click();await page.getByRole('dialog',{name:'Выйти без сохранения?'}).getByRole('button',{name:'Выйти',exact:true}).click();
+  await expect(page.getByRole('row',{name:/Паспорт стенда/})).toContainText('форма.docx');checks.push('custom report: live tables, metrics and network map; personal columns need the checkbox; saved template; Word, Excel and own form')}
  // №159: «Вход в ТАКТ» — администратор выдаёт локальную учётку (разовый пароль показан один раз), сотрудник входит им и задаёт свой
  {page.once('dialog',d=>d.accept());await page.getByRole('navigation',{name:'Разделы'}).getByRole('button',{name:/^Оргструктура/}).click();
   await page.getByRole('button',{name:'+ Добавить'}).click();await page.getByLabel('Имя',{exact:true}).fill('Ершова Анна');await page.getByLabel('Контакт',{exact:true}).fill('ershova@example.test');await page.getByRole('button',{name:'Добавить',exact:true}).click();

@@ -199,6 +199,7 @@ func TestC26CMDB(t *testing.T) {
 		t.Fatalf("product search: %s", raw)
 	}
 	get("/api/v1/software?q=x", 400)
+	get("/api/v1/software", 200) // без запроса — весь учёт ПО для отчётов
 	// компоненты
 	raw = get("/api/v1/assets/"+bAsset+"/components", 200)
 	valid("ComponentList", raw)

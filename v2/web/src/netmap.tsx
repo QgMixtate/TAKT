@@ -274,7 +274,7 @@ export function useNetData(onExpired:()=>void){
  const [cols]=useLoad(()=>c58.collectors(),[],onExpired);
  const hosts=useMemo(()=>new Map((reg??[]).map(h=>[h.asset_uid,h])),[reg]);
  const alarms=useMemo(()=>{const m=new Map<string,Alarm>();for(const a of al?.items??[]){const x=m.get(a.asset_uid);if(!x||a.severity==='crit'&&x.severity!=='crit')m.set(a.asset_uid,a)}return m},[al]);
- return {topo,topoErr,reloadTopo,hosts,alarms,segments:segs?.items??[],collectors:cols?.items??[]};
+ return {ready:!!(topo&&reg&&al&&segs),topo,topoErr,reloadTopo,hosts,alarms,segments:segs?.items??[],collectors:cols?.items??[]};
 }
 
 export {Fragment};

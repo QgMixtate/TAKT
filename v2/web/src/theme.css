@@ -1445,11 +1445,11 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .label-preview{display:flex;gap:14px;align-items:center;border:1px dashed #b8bec8;border-radius:6px;padding:10px;background:#fff;color:#111;width:fit-content;font-size:12.5px;line-height:1.5}
 .print-labels{display:none}
 @media print{
- body>*:not(.print-labels){display:none!important}
- .print-labels{display:block}
+ body:has(>.print-labels)>*:not(.print-labels){display:none!important}
+ .print-labels{display:block;page:label}
  .label-58{width:58mm;height:40mm;display:flex;gap:3mm;align-items:center;padding:2mm;box-sizing:border-box;page-break-after:always;font:9pt sans-serif;color:#000}
  .label-58 svg{width:24mm;height:24mm}
- @page{size:58mm 40mm;margin:0}
+ @page label{size:58mm 40mm;margin:0}
 }
 .scan-page{min-height:100vh;background:#fff;display:flex;flex-direction:column;color:#111;font:15px system-ui,sans-serif;max-width:520px;margin:0 auto}
 .scan-page header{display:flex;flex-direction:column;gap:2px;position:relative;background:#141a24;color:#fff;padding:14px 48px 14px 16px}
@@ -1629,3 +1629,24 @@ button.chip{cursor:pointer}
 .wz-sw input:after{content:'';position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff}
 .wz-sw input:checked{background:var(--ok)}.wz-sw input:checked:after{left:15px}
 @media(max-width:900px){.wz-steps{flex-wrap:wrap}.wz-steps button{flex:1 1 45%}.wz-two{grid-template-columns:1fr}}
+
+/* Свои отчёты: слева блоки, справа лист; печать — тем же #act-print-root, широкие таблицы и схемы на альбомных листах */
+.rep-grid{display:grid;grid-template-columns:minmax(340px,430px) minmax(0,1fr);gap:16px;align-items:start}
+.rep-edit{display:flex;flex-direction:column;gap:10px;align-items:stretch}
+.mk .rep-block{overflow:visible;padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.rep-bh{display:flex;align-items:center;gap:5px}.rep-bh .spacer{flex:1}
+.rep-f{display:grid;grid-template-columns:82px minmax(0,1fr);gap:8px;align-items:start;font-size:13px}.rep-f>span{color:var(--muted);padding-top:7px}
+.rep-f textarea{resize:vertical}
+.rep-side{display:flex;flex-direction:column;gap:8px;min-width:0}.rep-check{display:flex;gap:7px;align-items:center;font-size:13px}
+.mk .rep-paper{padding:28px 32px;max-width:1100px}
+.mk .rep-paper h1,.mk .rep-paper h2,.mk .rep-paper h3{padding:0;border:0}.mk .rep-block>.a{align-self:flex-start}
+.mk .rep-paper h1,.rep-paper h1{font-size:22px;letter-spacing:0;margin:0 0 14px}.mk .rep-paper h2,.rep-paper h2{font-size:18px;margin:20px 0 8px}.mk .rep-paper h3,.rep-paper h3{font-size:15px;margin:18px 0 8px}
+.rep-paper img{max-width:100%;height:auto;display:block}.rep-scroll{overflow-x:auto}
+.rep-paper table{width:100%;border-collapse:collapse;font-size:12.5px}.mk .rep-paper th,.mk .rep-paper td{border:1px solid var(--line);padding:5px 8px;text-align:left;white-space:normal;vertical-align:top}
+.rep-group th{background:var(--panel);font-weight:600}
+.rep-bar{display:flex;align-items:center;gap:8px;min-width:160px}.rep-bar i{height:9px;background:var(--blue);border-radius:2px;min-width:2px;max-width:calc(100% - 56px)}.rep-bar b{font-weight:500}
+.rep-signs{display:grid;gap:22px;margin-top:22px}.rep-signs>div{display:grid;grid-template-columns:1.4fr 1fr 1.4fr;gap:14px;align-items:end;min-height:24px}.rep-signs i{border-bottom:1px solid var(--text)}
+.rep-maps{position:absolute;left:-20000px;top:0;width:1200px;visibility:hidden}
+label.btn.off{opacity:.55;pointer-events:none}
+@media(max-width:1100px){.rep-grid{grid-template-columns:1fr}}
+@media print{@page wide{size:A4 landscape;margin:14mm}#act-print-root .rep-wide{page:wide}#act-print-root .rep-scroll{overflow:visible}#act-print-root .rep-paper table{font-size:9pt}#act-print-root .rep-bar i{print-color-adjust:exact}#act-print-root img{max-height:170mm;object-fit:contain}}

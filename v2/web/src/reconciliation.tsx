@@ -4,7 +4,7 @@ import {Drop,n,seen,useOutside} from './mk';
 
 // C25.02 + C53.07 (макет «Сверка»): очередь записей источников, которые не сопоставились с активом
 // автоматически. Справа — сравнение признаков записи (из её последнего наблюдения) с карточкой-кандидатом и решение.
-const reasons:Record<string,[string,string]>={IDENTITY_CONFLICT:['Признаки совпадают с несколькими активами','Сильные признаки записи указывают на существующие карточки, но свести автоматически нельзя — решает оператор.']};
+export const reasons:Record<string,[string,string]>={IDENTITY_CONFLICT:['Признаки совпадают с несколькими активами','Сильные признаки записи указывают на существующие карточки, но свести автоматически нельзя — решает оператор.']};
 const states:[Conflict['state'],string][]=[['open','открытых'],['resolved','разобрано'],['dismissed','отложено']];
 const idNames:Record<string,string>={hostname:'Имя ПК',fqdn:'FQDN',mac:'MAC',machine_uuid:'Machine UUID',bios_uuid:'BIOS UUID',serial:'Серийный номер',serial_number:'Серийный номер',ip:'IP'};
 type Cand={detail:InventoryDetail|null;error:unknown};

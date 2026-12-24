@@ -1,0 +1,251 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:surveyscan:reports:1:0",
+ "title": "Свои отчёты: шаблоны и выгрузка файла",
+ "$defs": {
+  "ReportBlock": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "enum": [
+      "heading",
+      "text",
+      "table",
+      "metrics",
+      "map",
+      "signatures"
+     ]
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 8000
+    },
+    "dataset": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+     },
+     "maxItems": 40
+    },
+    "filters": {
+     "type": "object",
+     "propertyNames": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+     },
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 256
+      },
+      "maxItems": 200
+     },
+     "maxProperties": 40
+    },
+    "query": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "sort": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "desc": {
+     "type": "boolean"
+    },
+    "group": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "site": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "signers": {
+     "type": "array",
+     "maxItems": 20,
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 128
+      },
+      "minItems": 2,
+      "maxItems": 2
+     }
+    }
+   },
+   "required": [
+    "kind",
+    "title"
+   ],
+   "additionalProperties": false
+  },
+  "ReportTemplate": {
+   "type": "object",
+   "properties": {
+    "template_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 128
+    },
+    "blocks": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/ReportBlock"
+     },
+     "maxItems": 50
+    },
+    "form_name": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 128
+    },
+    "form_marks": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]{1,20}$"
+    },
+    "updated_at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "template_id",
+    "name",
+    "blocks",
+    "form_name",
+    "form_marks",
+    "revision",
+    "updated_at"
+   ],
+   "additionalProperties": false
+  },
+  "ReportTemplateList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/ReportTemplate"
+     },
+     "maxItems": 200
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "ReportFile": {
+   "type": "object",
+   "properties": {
+    "format": {
+     "enum": [
+      "docx",
+      "xlsx",
+      "form"
+     ]
+    },
+    "template_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "personal": {
+     "type": "boolean"
+    },
+    "values": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     }
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 512,
+     "minLength": 1
+    },
+    "blocks": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 50,
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "enum": [
+         "heading",
+         "text",
+         "table",
+         "map",
+         "signatures"
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "columns": {
+        "type": "array",
+        "maxItems": 40,
+        "items": {
+         "type": "string"
+        }
+       },
+       "rows": {
+        "type": "array",
+        "maxItems": 20000,
+        "items": {
+         "type": "array",
+         "maxItems": 40,
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "image": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "contentMediaType": "image/png"
+       }
+      },
+      "required": [
+       "kind"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "format",
+    "personal",
+    "title",
+    "blocks"
+   ],
+   "additionalProperties": false
+  }
+ }
+}
