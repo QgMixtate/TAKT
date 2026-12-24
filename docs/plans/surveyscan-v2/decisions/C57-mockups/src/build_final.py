@@ -12,7 +12,7 @@ def run(script):
     subprocess.run([PY, script], cwd=D, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 # порядок важен: gen28 удаляет 22–26 и 27m, genv3 перезаписывает 22–26 версией 2, gen58 — последним
-run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py"); run("gen16.py"); run("gen18.py"); run("gen24.py")
+run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py"); run("gen16.py"); run("gen18.py"); run("gen24.py"); run("gen25.py")
 
 spec = importlib.util.spec_from_file_location("g58", D / "gen58.py"); g58 = importlib.util.module_from_spec(spec)
 _p = builtins.print; builtins.print = lambda *a, **k: None
@@ -112,6 +112,15 @@ FILES = [
  ("w-69-dogovor-prodlit.html", "69-dogovor-prodlit", "", ""),
  ("w-70-dogovory-stoimost.html", "70-dogovory-stoimost", "", ""),
  ("w-71-karta-hosta-dogovory.html", "71-karta-hosta-dogovory", "", ""),
+ ("u-72-komponent.html", "72-komponent-rezervirovanie", "", ""),
+ ("u-73-zavisimosti.html", "73-sistema-zavisimosti", "", ""),
+ ("u-74-pochta.html", "74-integracii-pochta", "", ""),
+ ("u-75-rassylka.html", "75-pochta-rassylka", "", ""),
+ ("u-76-obyavlenie.html", "76-sostoyanie-obyavlenie", "", ""),
+ ("u-77-portal.html", "77-portal-obyavleniya", "", ""),
+ ("u-78-panel.html", "78-panel-iz-otcheta", "", ""),
+ ("u-79-vhod.html", "79-vhod-edinyy", "", ""),
+ ("u-80-edinyy-vhod.html", "80-integracii-edinyy-vhod", "", ""),
 ]
 
 NUM = [  # единые демо-цифры: 6 площадок, 1 024 318 хостов, 486 систем
