@@ -54,12 +54,17 @@ func NewSNMPCollect12(t SNMPTarget) func(context.Context) (Snapshot, error) {
 		if err != nil {
 			return Snapshot{}, err
 		}
-		if t.OnL2 != nil {
-			rep := snmpnet.L2(r)
-			rep.CollectedAt = time.Now().UTC()
-			t.OnL2(rep)
-		}
-		sections := snmpnet.Sections12(r, time.Now())
-		return Snapshot{Candidates: snmpnet.Candidates12(sections), Sections: sections}, nil
+		return networkSnapshot(r, t.OnL2), nil
 	}
+}
+
+// networkSnapshot — разделы сетевого устройства и отчёт L2; источник данных — SNMP или командная строка.
+func networkSnapshot(r snmpnet.Result, onL2 func(contracts.L2Report)) Snapshot {
+	if onL2 != nil {
+		rep := snmpnet.L2(r)
+		rep.CollectedAt = time.Now().UTC()
+		onL2(rep)
+	}
+	sections := snmpnet.Sections12(r, time.Now())
+	return Snapshot{Candidates: snmpnet.Candidates12(sections), Sections: sections}
 }

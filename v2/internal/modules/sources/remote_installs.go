@@ -26,7 +26,7 @@ type RemoteInstallInput struct {
 	Site            string
 	CollectorSource string // агент: активный collector площадки, через который он регистрируется
 	Address         string
-	Kind            string // ssh | winrm
+	Kind            string // ssh | winrm | smb
 	Port            int
 	Username        string
 	RegisterURL     string // агент — адрес collector, collector — адрес центра
@@ -86,8 +86,11 @@ func (Store) StartRemoteInstall(ctx context.Context, tx pgx.Tx, tenant, actor st
 	if in.Kind == "winrm" && in.Port == 0 {
 		in.Port = 5986
 	}
+	if in.Kind == "smb" && in.Port == 0 {
+		in.Port = 445
+	}
 	if in.Component != "agent" && in.Component != "collector" || !identifier.Valid(in.Site) || e != nil || !ip.Is4() || ip.IsUnspecified() || ip.IsLoopback() ||
-		in.Kind != "ssh" && in.Kind != "winrm" || in.Kind == "winrm" && in.Port != 5986 || in.Port < 1 || in.Port > 65535 ||
+		in.Kind != "ssh" && in.Kind != "winrm" && in.Kind != "smb" || in.Kind == "winrm" && in.Port != 5986 || in.Port < 1 || in.Port > 65535 ||
 		!validInstallUser(in.Username) || !validRegisterURL(in.RegisterURL) || (in.Component == "agent") != (in.CollectorSource != "") ||
 		in.CollectorSource != "" && !identifier.Valid(in.CollectorSource) {
 		return RemoteInstallJob{}, domain.Invalid

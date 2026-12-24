@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/diskspool"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/sshlinux"
@@ -22,6 +23,11 @@ func RunSSH12(ctx context.Context, c Config, target SSHTarget, report func(strin
 // RunSSHWindows12 — то же для Windows через OpenSSH (личность выдана с платформой windows/amd64).
 func RunSSHWindows12(ctx context.Context, c Config, target SSHTarget, report func(string)) error {
 	return runVirtual12(ctx, c, NewSSHWindowsCollect12(target), report)
+}
+
+// RunSSHNetwork12 — сетевое устройство через командную строку по SSH (личность выдана с платформой network/snmp).
+func RunSSHNetwork12(ctx context.Context, c Config, target SSHTarget, device string, onL2 func(contracts.L2Report), report func(string)) error {
+	return runVirtual12(ctx, c, NewSSHNetworkCollect12(target, device, onL2), report)
 }
 
 // runVirtual12 — общий цикл «виртуальной агентской личности» с подменённой функцией удалённого сбора.

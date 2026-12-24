@@ -6,8 +6,12 @@ import (
 	"errors"
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/privatefile"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/netcli"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/sshlinux"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrminv"
 )
@@ -49,7 +53,7 @@ func SSHProblem(err error) string {
 		return "host_key_changed"
 	case errors.Is(err, sshlinux.ErrNetwork):
 		return "host_unreachable"
-	case errors.Is(err, sshlinux.ErrNoIdentity), errors.Is(err, sshlinux.ErrPowerShell):
+	case errors.Is(err, sshlinux.ErrNoIdentity), errors.Is(err, sshlinux.ErrPowerShell), errors.Is(err, netcli.ErrShell):
 		return "command_failed"
 	}
 	return ""
@@ -139,6 +143,33 @@ func NewSSHCollect12(t SSHTarget, policy sshlinux.Policy) func(context.Context) 
 			return Snapshot{}, err // отмена/срок/сбой подключения: частичный результат не публикуем как свежий
 		}
 		return sshSnapshot(sections)
+	}
+}
+
+// NewSSHNetworkCollect12 — сетевое устройство через командную строку (device — netcli.Cisco и другие).
+func NewSSHNetworkCollect12(t SSHTarget, device string, onL2 func(contracts.L2Report)) func(context.Context) (Snapshot, error) {
+	return func(ctx context.Context) (Snapshot, error) {
+		ctx, stop := context.WithTimeout(ctx, 10*time.Minute)
+		defer stop()
+		r, err := netcli.Collect(ctx, device, func(ctx context.Context) (*ssh.Client, error) {
+			secret, err := t.Secret(ctx)
+			if err != nil {
+				return nil, errors.New("ssh credential unavailable from the center")
+			}
+			return sshlinux.Connect(ctx, sshlinux.Target{Addr: t.Addr, User: t.User, HostKeySHA256: t.HostKeySHA256}, secret, sshlinux.Policy{})
+		})
+		if err != nil {
+			t.problem(err)
+			return Snapshot{}, err
+		}
+		t.problem(nil)
+		snap := networkSnapshot(r, onL2)
+		for i := range snap.Sections {
+			if snap.Sections[i].Reason == "REMOTE_SNMP_PARTIAL" {
+				snap.Sections[i].Reason = "REMOTE_SSH_PARTIAL"
+			}
+		}
+		return snap, nil
 	}
 }
 

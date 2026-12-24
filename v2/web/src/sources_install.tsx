@@ -33,6 +33,7 @@ const batches=(items:RemoteInstall[]):Batch[]=>{const m=new Map<string,RemoteIns
  return [...m.entries()].map(([id,xs])=>({id,items:xs,at:xs.reduce((a,x)=>x.requested_at<a?x.requested_at:a,xs[0].requested_at),component:xs[0].component,kind:xs[0].kind,site:xs[0].site_name,done:xs.filter(x=>x.state==='done').length,failed:xs.filter(x=>x.state==='failed').length,running:xs.filter(x=>x.state==='running').length}))
   .sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0)};
 
+const kindName={ssh:'SSH',winrm:'WinRM',smb:'SMB'},kindPort={ssh:22,winrm:5986,smb:445};
 type Seg='done'|'cur'|'bad'|'';
 const stepIdx:Record<string,number>={prepare:0,connect:0,check:0,download:1,upload:1,install:2,installed:3,verify:3,verified:4};
 // progress — пять отрезков «Хода» и текст состояния строки (макет 50)
@@ -40,7 +41,7 @@ function progress(x:RemoteInstall):{segs:Seg[];text:string;cls:''|'ok'|'bad'|'mu
  const segs=(k:number,last:Seg):Seg[]=>[0,1,2,3,4].map(i=>i<k?'done':i===k?last:'');
  if(x.state==='done')return x.first_collect_at?{segs:segs(5,''),text:'установлен · первый сбор '+hm(x.first_collect_at),cls:'ok',group:'done'}:{segs:segs(4,'cur'),text:'установлен · ждём первый сбор',cls:'ok',group:'done'};
  if(x.state==='failed'){const p=x.problem??'failed';
-  const text=p==='host_unreachable'?'нет доступа по '+(x.kind==='winrm'?'WinRM':'SSH')+' ('+x.port+')':p==='not_admin'||p==='install_failed'&&x.kind==='ssh'?'недостаточно прав':p==='auth_failed'?'учётка отклонена':installProblem(p);
+  const text=p==='host_unreachable'?'нет доступа по '+kindName[x.kind]+' ('+x.port+')':p==='not_admin'||p==='install_failed'&&x.kind==='ssh'?'недостаточно прав':p==='auth_failed'?'учётка отклонена':installProblem(p);
   return {segs:p==='stopped'||p==='center_interrupted'&&x.step==='queued'?segs(-1,''):segs(stepIdx[x.step??'']??0,'bad'),text,cls:p==='stopped'?'muted':'bad',group:'failed'}}
  if(!x.step||x.step==='queued')return {segs:segs(-1,''),text:'в очереди',cls:'muted',group:'queued'};
  const k=stepIdx[x.step]??0;
@@ -112,7 +113,7 @@ function BatchView({b,csrf,onError,onBack,onRetry,onStopped}:{b:Batch;csrf:strin
  return <>
   <div className="card" aria-label="Пакет установки"><h3 style={{borderBottom:0}}>
    <button className="a" aria-label="К установке" onClick={onBack} style={{color:'var(--muted)'}}>←</button>
-   Установка {b.component==='agent'?'агента':'коллектора'} · {b.kind==='winrm'?'WinRM':'SSH'} · {b.site||'—'}
+   Установка {b.component==='agent'?'агента':'коллектора'} · {kindName[b.kind]} · {b.site||'—'}
    <span style={{fontWeight:400,color:'var(--muted)',fontSize:12.5}}>начата {when(b.at)} · {n(b.items.length)} {plural(b.items.length,'хост','хоста','хостов')}</span>
    <span className="r">Шаги: подключение → копирование → установка службы → регистрация → первый сбор</span></h3></div>
   <div className="kpis" role="toolbar" aria-label="Состояние установок" style={{padding:0,background:'none',border:0}}>{pill('all','Все')}{pill('done','Установлено')}{pill('running','Идёт')}{pill('failed','Ошибка','var(--bad)')}{pill('queued','В очереди')}</div>
@@ -160,27 +161,27 @@ function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses
   setManual(id&&local.length===1?local[0].collector_id:'');
  }
  useEffect(()=>{setChecks(null)},[component,site,collector,url,kind,cred]);
- useEffect(()=>{setCred('');setAllowDC(false);if(kind==='winrm')setUseKey(false)},[kind]);
- const body=()=>({component,site_id:site,collector_source_id:component==='agent'?collector:undefined,addresses:list??[],method:kind,port:kind==='winrm'?5986:22,...(cred?{credential_id:cred}:{username:user.trim(),...(useKey?{private_key:key}:{password})}),...(kind==='winrm'&&allowDC?{allow_domain_controller:true}:{}),register_url:url.trim()});
+ useEffect(()=>{setCred('');setAllowDC(false);if(kind!=='ssh')setUseKey(false)},[kind]);
+ const body=()=>({component,site_id:site,collector_source_id:component==='agent'?collector:undefined,addresses:list??[],method:kind,port:kindPort[kind],...(cred?{credential_id:cred}:{username:user.trim(),...(useKey?{private_key:key}:{password})}),...(kind!=='ssh'&&allowDC?{allow_domain_controller:true}:{}),register_url:url.trim()});
  const authOk=!!cred||!!user.trim()&&(useKey?!!key.trim():!!password);
  const ok=!!list&&authOk&&!!site&&(component==='collector'||!!collector)&&/^https:\/\//.test(url.trim());
  const go=async(f:()=>Promise<void>)=>{setBusy(true);setErr(null);try{await f()}catch(e){setErr(e);onError(e)}finally{setBusy(false)}};
  const seg=<T extends string>(aria:string,v:T,opts:[T,string][],set:(v:T)=>void)=><div className="seg" role="group" aria-label={aria}>{opts.map(([k,l])=><button key={k} type="button" className={v===k?'on':''} aria-pressed={v===k} onClick={()=>set(k)}>{l}</button>)}</div>;
  const field=(label:React.ReactNode,el:React.ReactNode)=><label style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>{label}{el}</label>;
- const saved=creds.filter(c=>c.kind===kind),dcs=checks?.filter(c=>c.domain_controller)??[];
+ const saved=creds.filter(c=>c.kind===(kind==='ssh'?'ssh':'winrm')),dcs=checks?.filter(c=>c.domain_controller)??[];
  const badCheck=checks?.filter(c=>!c.ok).length??0;
  return <div className="side-r slide" role="complementary" aria-label="Установить удалённо" style={{width:440}}>
   <div className="dh"><h2>Установить удалённо</h2><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>
-  <div className="sub">агент или коллектор · по WinRM / SSH</div>
+  <div className="sub">агент или коллектор · по WinRM, SMB или SSH</div>
   <form className="card" style={{padding:'12px 14px',display:'flex',flexDirection:'column',gap:12,overflow:'visible'}} autoComplete="off" onSubmit={e=>e.preventDefault()}>
    <div style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>Установить{seg('Установить',component,[['agent','Агент'],['collector','Коллектор']],setComponent)}</div>
-   <div style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>Способ{seg('Способ',kind,[['winrm','WinRM'],['ssh','SSH']],setKind)}</div>
+   <div style={{display:'flex',flexDirection:'column',gap:5,fontSize:12,color:'var(--text-2)'}}>Способ{seg('Способ',kind,[['winrm','WinRM'],['smb','SMB'],['ssh','SSH']],setKind)}</div>
    {field('Адреса · '+(list?n(count):addresses.trim()?'ошибка':'0'),<textarea className="inp mono" rows={4} aria-label="Адреса" value={addresses} onChange={e=>{setAddresses(e.target.value);setChecks(null);setAllowDC(false)}} placeholder={'10.10.4.57\n10.10.4.60-10.10.4.69'} style={{borderColor:addresses.trim()&&!list?'var(--bad)':undefined}}/>)}
    {saved.length?field('Учётка',<select className="inp" aria-label="Учётка" value={cred} onChange={e=>setCred(e.target.value)}>
     <option value="">Ввести вручную</option>
     {saved.map(c=><option key={c.credential_id} value={c.credential_id}>{c.name} · {c.username}</option>)}
-   </select>):<div className="muted" style={{fontSize:12}}>Сохранённых учёток «для установки» по {kind==='winrm'?'WinRM':'SSH'} нет: их заводят в «Источники → Учётные данные».</div>}
-   {cred?null:<>{field('Администратор ('+(kind==='ssh'?'SSH — с sudo':'WinRM — локальный администратор')+')',<input className="inp" aria-label="Администратор" value={user} onChange={e=>setUser(e.target.value)} autoComplete="off" placeholder={kind==='ssh'?'root или пользователь с sudo':'DOMAIN\\admin'}/>)}
+   </select>):<div className="muted" style={{fontSize:12}}>Сохранённых учёток «для установки» {kind==='ssh'?'по SSH':'Windows'} нет: их заводят в «Источники → Учётные данные».</div>}
+   {cred?null:<>{field('Администратор ('+(kind==='ssh'?'SSH — с sudo':kindName[kind]+' — локальный администратор')+')',<input className="inp" aria-label="Администратор" value={user} onChange={e=>setUser(e.target.value)} autoComplete="off" placeholder={kind==='ssh'?'root или пользователь с sudo':'DOMAIN\\admin'}/>)}
    {useKey?field(<span style={{display:'flex',justifyContent:'space-between'}}>Закрытый ключ SSH · не сохраняется<button type="button" className="a" onClick={()=>setUseKey(false)}>пароль</button></span>,<textarea className="inp mono" rows={4} aria-label="Закрытый ключ SSH" value={key} onChange={e=>setKey(e.target.value)}/>)
     :field(<span style={{display:'flex',justifyContent:'space-between'}}>Пароль · не сохраняется{kind==='ssh'?<button type="button" className="a" onClick={()=>setUseKey(true)}>ключ SSH</button>:null}</span>,<input className="inp" type="password" aria-label="Пароль" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password"/>)}</>}
    {field('Площадка',<select className="inp" aria-label="Площадка" value={site} onChange={e=>chooseSite(e.target.value)}>{sites.map(s=><option key={s.site_id} value={s.site_id}>{s.site_name}</option>)}</select>)}
@@ -195,7 +196,7 @@ function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses
     {cols&&!collectors.length?<div className="note" role="status">На площадке нет активного коллектора — агент регистрируется через коллектор своей площадки.{otherSites.length?<> Коллектор есть: {otherSites.map(([id,name],i)=><span key={id}>{i?', ':''}<button type="button" className="a" onClick={()=>chooseSite(id)}>{name}</button></span>)}</>:' Сначала установите коллектор.'}</div>:null}
     {field('Адрес коллектора',<input className="inp mono" aria-label="Адрес коллектора" value={url} disabled={!chosen} placeholder="https://адрес:8443" onChange={e=>{setManual(collector);setCustom({id:collector,url:e.target.value})}}/>)}
    </>:field('Адрес центра для коллектора'+(centerURL?'':' · центр не знает свой адрес — укажите машинный (TLS) порт'),<input className="inp mono" aria-label="Адрес центра" value={url} onChange={e=>{setCenterEdit(e.target.value);setChecks(null)}} placeholder="https://10.170.108.20:39345"/>)}
-   {kind==='winrm'?<label style={{display:'flex',gap:8,alignItems:'center',fontSize:12.5}}><input type="checkbox" checked={allowDC} onChange={e=>setAllowDC(e.target.checked)}/>Разрешить установку на контроллер домена</label>:null}
+   {kind!=='ssh'?<label style={{display:'flex',gap:8,alignItems:'center',fontSize:12.5}}><input type="checkbox" checked={allowDC} onChange={e=>setAllowDC(e.target.checked)}/>Разрешить установку на контроллер домена</label>:null}
   </form>
   {err?<div className="err" role="alert">{err instanceof ApiError&&err.status===409&&err.code!=='CREDENTIAL_NOT_ALLOWED'?'На один из адресов установка уже идёт или в выпуске нет пакетов этого компонента.':errorMessage(err)}</div>:null}
   <div style={{display:'flex',gap:8}}>
@@ -204,7 +205,7 @@ function RemoteSide({init,csrf,sites,onClose,onError,onStarted}:{init:{addresses
   </div>
   {dcs.length&&!allowDC?<div className="note" role="alert">{dcs.map(c=>c.address).join(', ')} — {dcs.length>1?'контроллеры':'контроллер'} домена. Установка на {dcs.length>1?'них':'него'} не пойдёт, пока вы не разрешите её отметкой выше.</div>:null}
   {checks?<div className="card" aria-label="Проверка доступа"><h3>Проверка доступа<span className="r">{badCheck?n(badCheck)+' без доступа':'доступ есть на всех'}</span></h3><div className="lst">
-   {checks.map(c=><div key={c.address}><span className="mono">{c.address}</span><b style={{color:c.ok?'var(--ok)':'var(--bad)'}}>{c.ok?'доступ есть'+(c.domain_controller?' · контроллер домена':''):c.problem==='host_unreachable'?'нет доступа по '+(kind==='winrm'?'WinRM (5986)':'SSH (22)'):c.problem==='not_admin'?'недостаточно прав':c.problem==='center_unreachable'?'центр '+(url.trim()||centerURL)+' не отвечает с хоста: машинный TLS-порт, брандмауэр':c.problem==='timeout'?'проверка не уложилась в 45 с':installProblem(c.problem)}</b></div>)}
+   {checks.map(c=><div key={c.address}><span className="mono">{c.address}</span><b style={{color:c.ok?'var(--ok)':'var(--bad)'}}>{c.ok?'доступ есть'+(c.domain_controller?' · контроллер домена':''):c.problem==='host_unreachable'?'нет доступа по '+kindName[kind]+' ('+kindPort[kind]+')':c.problem==='not_admin'?'недостаточно прав':c.problem==='center_unreachable'?'центр '+(url.trim()||centerURL)+' не отвечает с хоста: машинный TLS-порт, брандмауэр':c.problem==='timeout'?'проверка не уложилась в 45 с':installProblem(c.problem)}</b></div>)}
   </div></div>:null}
  </div>;
 }

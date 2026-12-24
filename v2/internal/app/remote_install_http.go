@@ -124,7 +124,7 @@ func winrmLikeTarget(ctx context.Context, tx pgx.Tx, tenant string, j *agentinst
 }
 
 func (r *Registry) remoteInstaller() *agentinstall.Manager {
-	m := agentinstall.Manager{DialSSH: agentinstall.SSHDial, FetchKey: agentinstall.SSHFetchKey, DialWinRM: agentinstall.WinRMDial, FetchCert: agentinstall.WinRMFetchCert,
+	m := agentinstall.Manager{DialSSH: agentinstall.SSHDial, FetchKey: agentinstall.SSHFetchKey, DialWinRM: agentinstall.WinRMDial, FetchCert: agentinstall.WinRMFetchCert, DialSMB: agentinstall.SMBDial,
 		ProbeCenter: agentinstall.ProbeCenterFrom(func(ctx context.Context, base, fp string) error {
 			_, _, e := enrollpin.FetchPinnedCA(ctx, base, fp)
 			return e
@@ -187,7 +187,7 @@ func remoteSecret(w http.ResponseWriter, b *remoteInstallBody) (agentinstall.Sec
 		return secret, true
 	}
 	if secret.Password == "" && secret.PrivateKey == "" || len(secret.Password) > 256 || len(secret.PrivateKey) > 16<<10 || len(secret.Passphrase) > 256 ||
-		b.Method == "winrm" && secret.Password == "" {
+		b.Method != "ssh" && secret.Password == "" {
 		access.APIError(w, 422, "INVALID_INPUT")
 		return secret, false
 	}
@@ -200,7 +200,11 @@ func (r *Registry) savedCredential(ctx context.Context, tx pgx.Tx, w http.Respon
 	if b.Credential == "" {
 		return true
 	}
-	user, e := src51.RemoteInstallUser(ctx, tx, id.TenantID, b.Credential, b.Method, addrs)
+	kind := b.Method
+	if kind == "smb" { // та же учётка администратора Windows
+		kind = "winrm"
+	}
+	user, e := src51.RemoteInstallUser(ctx, tx, id.TenantID, b.Credential, kind, addrs)
 	if errors.Is(e, sources.ErrCredentialNotAllowed) {
 		access.APIError(w, 409, "CREDENTIAL_NOT_ALLOWED")
 		return false
@@ -400,7 +404,7 @@ func (r *Registry) checkRemoteInstall(w http.ResponseWriter, req *http.Request) 
 		return
 	}
 	addrs, ok := expandRemoteAddresses(append(b.Addresses, b.Address))
-	if !ok || b.Method != "ssh" && b.Method != "winrm" || b.Port < 1 || b.Port > 65535 || b.Method == "winrm" && b.Port != 5986 ||
+	if !ok || b.Method != "ssh" && b.Method != "winrm" && b.Method != "smb" || b.Port < 1 || b.Port > 65535 || b.Method == "winrm" && b.Port != 5986 ||
 		b.Username == "" && b.Credential == "" || len(b.Username) > 128 || b.Component != "agent" && b.Component != "collector" {
 		access.APIError(w, 422, "INVALID_INPUT")
 		return

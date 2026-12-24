@@ -46,8 +46,8 @@ func (Store) ApplyL2(ctx context.Context, tx pgx.Tx, tenant, collector string, r
 	out := L2Result{ReportID: r.ReportID, Ports: len(r.Ports)}
 	var kind string
 	e := tx.QueryRow(ctx, `SELECT kind FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2 AND collector_id=$3 FOR SHARE`, tenant, r.Target, collector).Scan(&kind)
-	if errors.Is(e, pgx.ErrNoRows) || e == nil && kind != "snmp" {
-		return out, domain.Unauthorized // чужая или не SNMP-цель
+	if errors.Is(e, pgx.ErrNoRows) || e == nil && kind != "snmp" && kind != "ssh" {
+		return out, domain.Unauthorized // чужая цель или не сетевое устройство (SNMP, командная строка SSH)
 	}
 	if e != nil {
 		return out, e

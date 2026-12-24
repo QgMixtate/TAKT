@@ -16,10 +16,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/agent"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/telemetry"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/netcli"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/sshlinux"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrminv"
 )
@@ -188,7 +191,7 @@ func (c *Manager) secret(ctx context.Context, target string) (issuedSecret, erro
 	return out, json.Unmarshal(raw, &out)
 }
 
-// grant — запрос личности цели; Windows через OpenSSH отмечается отдельно (центр прежней версии о платформе не знает).
+// grant — запрос личности цели; Windows и сетевые устройства по SSH отмечаются отдельно (центр прежней версии о платформе не знает).
 func grant(prep agent.Preparation, kind, platform string) map[string]string {
 	body := map[string]string{"source_id": prep.Source, "csr_sha256": prep.Hash, "signing_public_key": prep.Public}
 	if kind == "ssh" && platform != contracts.InventoryPlatformLinux12 {
@@ -243,26 +246,48 @@ func (c *Manager) pinHostKey(ctx context.Context, t machineTarget, addr string) 
 
 // sshPlatform — платформа узла за SSH. Определяется до регистрации и хранится рядом с личностью: у источника она не
 // меняется. Личность, выданная прежней версией, — Linux.
-func sshPlatform(ctx context.Context, t machineTarget, addr, hostKey, state string, fetch func(context.Context) (sshlinux.Secret, error)) (string, error) {
-	mark := filepath.Join(state, "windows-over-ssh")
-	if _, e := os.Stat(mark); e == nil {
-		return contracts.InventoryPlatform12, nil
+// Второе значение — сетевая ОС (netcli), если это устройство с командной строкой.
+func sshPlatform(ctx context.Context, t machineTarget, addr, hostKey, state string, fetch func(context.Context) (sshlinux.Secret, error)) (string, string, error) {
+	mark := filepath.Join(state, "ssh-platform")
+	known := func(name string) (string, string) {
+		switch {
+		case name == "windows":
+			return contracts.InventoryPlatform12, ""
+		case netcli.Known(name):
+			return contracts.InventoryPlatformNetwork12, name
+		}
+		return contracts.InventoryPlatformLinux12, ""
+	}
+	if raw, e := os.ReadFile(mark); e == nil {
+		platform, device := known(string(raw))
+		return platform, device, nil
 	}
 	if _, e := os.Stat(filepath.Join(state, "identity.json")); e == nil {
-		return contracts.InventoryPlatformLinux12, nil
+		return contracts.InventoryPlatformLinux12, "", nil
 	}
 	secret, e := fetch(ctx)
 	if e != nil {
-		return "", e
+		return "", "", e
 	}
-	kernel, e := sshlinux.Platform(ctx, sshlinux.Target{Addr: addr, User: t.Username, HostKeySHA256: hostKey}, secret, sshlinux.Policy{})
+	at := sshlinux.Target{Addr: addr, User: t.Username, HostKeySHA256: hostKey}
+	name, e := sshlinux.Platform(ctx, at, secret, sshlinux.Policy{})
 	if e != nil {
-		return "", e
+		return "", "", e
 	}
-	if kernel != "windows" {
-		return contracts.InventoryPlatformLinux12, nil
+	if name != "linux" && name != "windows" {
+		device, e := netcli.Detect(ctx, func(ctx context.Context) (*ssh.Client, error) {
+			return sshlinux.Connect(ctx, at, secret, sshlinux.Policy{})
+		})
+		if e != nil && !errors.Is(e, netcli.ErrUnknown) {
+			return "", "", e
+		}
+		name = device
 	}
-	return contracts.InventoryPlatform12, os.WriteFile(mark, nil, 0o600)
+	platform, device := known(name)
+	if platform == contracts.InventoryPlatformLinux12 {
+		return platform, "", nil
+	}
+	return platform, device, os.WriteFile(mark, []byte(name), 0o600)
 }
 
 func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
@@ -365,10 +390,10 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 	}
 	for ctx.Err() == nil {
 		addr := net.JoinHostPort(t.Address, strconv.Itoa(t.Port))
-		hostKey, e := "", error(nil)
+		hostKey, device, e := "", "", error(nil)
 		if t.Kind == "ssh" {
 			if hostKey, e = c.pinHostKey(ctx, t, addr); e == nil {
-				cfg.InventoryPlatform, e = sshPlatform(ctx, t, addr, hostKey, state, fetch)
+				cfg.InventoryPlatform, device, e = sshPlatform(ctx, t, addr, hostKey, state, fetch)
 			}
 			if code := agent.SSHProblem(e); code != "" {
 				targetProblem.Store("ssh:" + code)
@@ -387,6 +412,10 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 					go c.hypervLoop(hv, t, "ssh:"+addr, func(ctx context.Context) (*winrminv.HyperVHost, error) { return agent.HyperVOverSSH(ctx, target) })
 					e = agent.RunSSHWindows12(ctx, cfg, target, report)
 					stopHV()
+					break
+				}
+				if device != "" {
+					e = agent.RunSSHNetwork12(ctx, cfg, target, device, c.l2Sender(ctx, t.ID), report)
 					break
 				}
 				kvm, stopKVM := context.WithCancel(ctx)
@@ -462,18 +491,7 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 					}
 					return []byte(s.Secret.AuthKey), []byte(s.Secret.PrivKey), err
 				}
-				var onL2 func(contracts.L2Report)
-				if c.L2 != nil {
-					onL2 = func(r contracts.L2Report) {
-						r.Target = t.ID
-						send, cancel := context.WithTimeout(ctx, 30*time.Second)
-						defer cancel()
-						if err := c.L2(send, r); err != nil {
-							telemetry.Log(os.Stderr, "collector", "l2_report_failed")
-						}
-					}
-				}
-				e = agent.RunSNMP12(ctx, cfg, agent.SNMPTarget{Addr: addr, User: t.Username, AuthProto: first.Secret.AuthProtocol, PrivProto: first.Secret.PrivProtocol, Community: first.Secret.Community != "", Keys: keys, OnL2: onL2}, report)
+				e = agent.RunSNMP12(ctx, cfg, agent.SNMPTarget{Addr: addr, User: t.Username, AuthProto: first.Secret.AuthProtocol, PrivProto: first.Secret.PrivProtocol, Community: first.Secret.Community != "", Keys: keys, OnL2: c.l2Sender(ctx, t.ID)}, report)
 			}
 		}
 		if ctx.Err() != nil {
@@ -494,6 +512,21 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Minute):
+		}
+	}
+}
+
+// l2Sender — отправка отчёта L2 устройства (порты, соседи, MAC) после каждого сбора; nil — отчёты не нужны.
+func (c *Manager) l2Sender(ctx context.Context, target string) func(contracts.L2Report) {
+	if c.L2 == nil {
+		return nil
+	}
+	return func(r contracts.L2Report) {
+		r.Target = target
+		send, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := c.L2(send, r); err != nil {
+			telemetry.Log(os.Stderr, "collector", "l2_report_failed")
 		}
 	}
 }

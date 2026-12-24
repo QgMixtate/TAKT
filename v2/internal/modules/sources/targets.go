@@ -398,7 +398,7 @@ type TargetGrantRequest struct {
 	Source  string `json:"source_id"`
 	CSRHash string `json:"csr_sha256"`
 	Public  string `json:"signing_public_key"`
-	// Platform — только windows/amd64 у цели SSH: collector увидел OpenSSH на Windows; пусто — платформа по способу
+	// Platform — у цели SSH, если за SSH не Linux: windows/amd64 или network/snmp (сетевое устройство); пусто — по способу
 	Platform string `json:"inventory_platform,omitempty"`
 }
 
@@ -444,7 +444,7 @@ func (s *MachineService) TargetGrant(ctx context.Context, fp, target string, req
 	}
 	platform := map[string]string{"ssh": contracts.InventoryPlatformLinux12, "winrm": contracts.InventoryPlatform12, "snmp": contracts.InventoryPlatformNetwork12}[kind]
 	if req.Platform != "" {
-		if kind != "ssh" || req.Platform != contracts.InventoryPlatform12 {
+		if kind != "ssh" || req.Platform != contracts.InventoryPlatform12 && req.Platform != contracts.InventoryPlatformNetwork12 {
 			return contracts.EnrollmentGrant{}, domain.Invalid
 		}
 		platform = req.Platform

@@ -57,6 +57,9 @@ func (m *Manager) checkCenter(ctx context.Context, sp spec, centerURL, fingerpri
 			return fail{"check", p}
 		}
 	}
+	if run == nil { // SMB: на узле нечем спросить центр, проверен только ответ центра самому себе
+		return nil
+	}
 	caURL := centerURL + "/api/v1/registration/ca"
 	var cmd string
 	if windows {

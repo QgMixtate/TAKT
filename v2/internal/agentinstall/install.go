@@ -111,7 +111,8 @@ type Manager struct {
 	FetchKey  func(ctx context.Context, addr string) (string, error)
 	DialWinRM func(ctx context.Context, t WinRMTarget, s Secret) (PowerShell, error)
 	FetchCert func(host string, port int) (string, error)
-	Wait      time.Duration // ожидание запуска службы (по умолчанию 2 мин)
+	DialSMB   func(ctx context.Context, host string, port int, user string, s Secret) (WindowsFiles, error) // №212, только установка центром
+	Wait      time.Duration                                                                                 // ожидание запуска службы (по умолчанию 2 мин)
 	// Progress — начало шага (connect, upload, install, verify) для хода установки в Web (макет 50); может быть nil
 	Progress func(step string)
 	Poll     time.Duration
@@ -217,6 +218,8 @@ func (m *Manager) install(ctx context.Context, j Job, c claim, sp spec, register
 		e = m.linux(ctx, j, c, sp, registerURL, &r)
 	case "winrm":
 		e = m.windows(ctx, j, c, sp, registerURL, &r)
+	case "smb":
+		e = m.smb(ctx, j, c, sp, registerURL, &r)
 	default:
 		r.Problem = "invalid_job"
 		return r
@@ -389,10 +392,15 @@ func asRoot(user string, s Secret, cmd string) (string, []byte) {
 }
 
 func (m *Manager) waitFor(ctx context.Context, ok func() bool) error {
-	wait, poll := m.Wait, m.Poll
+	wait := m.Wait
 	if wait <= 0 {
 		wait = 2 * time.Minute
 	}
+	return m.waitUntil(ctx, wait, ok)
+}
+
+func (m *Manager) waitUntil(ctx context.Context, wait time.Duration, ok func() bool) error {
+	poll := m.Poll
 	if poll <= 0 {
 		poll = 5 * time.Second
 	}

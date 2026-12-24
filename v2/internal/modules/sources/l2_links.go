@@ -142,7 +142,7 @@ func (Store) L2Context(ctx context.Context, tx pgx.Tx, tenant string, assets []s
 	}
 	rows, e = tx.Query(ctx, `SELECT t.target_id::text,host(t.address),COALESCE(s.site_id::text,''),EXISTS(SELECT 1 FROM sources.l2_devices d WHERE d.tenant_id=t.tenant_id AND d.target_id=t.target_id),COALESCE(t.last_error,'')
 FROM sources.remote_targets t LEFT JOIN sources.sources s ON s.tenant_id=t.tenant_id AND s.source_id=t.collector_id
-WHERE t.tenant_id=$1 AND t.kind='snmp' AND t.state<>'disabled' ORDER BY t.address`, tenant)
+WHERE t.tenant_id=$1 AND (t.kind='snmp' OR t.kind='ssh' AND EXISTS(SELECT 1 FROM sources.agents a WHERE a.tenant_id=t.tenant_id AND a.source_id=t.agent_source_id AND a.inventory_platform='network/snmp')) AND t.state<>'disabled' ORDER BY t.address`, tenant)
 	if e != nil {
 		return out, e
 	}
