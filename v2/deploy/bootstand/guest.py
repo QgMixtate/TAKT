@@ -341,10 +341,10 @@ def second_boot(seed):
         command(['systemctl', 'is-enabled', name + '.service']) if name != 'surveyscan-migrate' else None
     CHECKS.append('actual PG17/Bao/migrate/server/collector/agent/TLS static edge start automatically after reboot')
     phase('second_uid_sandbox')
-    for name in ('server', 'collector', 'agent', 'bao'):
-        pid = int(command(['systemctl', 'show', '-p', 'MainPID', '--value', 'surveyscan-' + name + '.service']))
+    for name in ('surveyscan-server', 'surveyscan-collector', 'takt-agent', 'surveyscan-bao'):  # C56.01: агент — пакет takt-agent
+        pid = int(command(['systemctl', 'show', '-p', 'MainPID', '--value', name + '.service']))
         status = Path('/proc/' + str(pid) + '/status').read_text()
-        assert int(re.search(r'^Uid:\s+(\d+)', status, re.M).group(1)) == pwd.getpwnam('surveyscan-' + name).pw_uid != 0
+        assert int(re.search(r'^Uid:\s+(\d+)', status, re.M).group(1)) == pwd.getpwnam(name).pw_uid != 0
         assert re.search(r'^NoNewPrivs:\s+1', status, re.M)
     CHECKS.append('all four application/Bao services run as distinct static nonroot users with NoNewPrivileges and real LoadCredential')
     phase('second_sealed_startup')
