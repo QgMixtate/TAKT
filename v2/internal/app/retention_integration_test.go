@@ -109,9 +109,17 @@ func TestObservationRetention(t *testing.T) {
 	exec("ALTER TABLE inventory.observations DISABLE TRIGGER observation_immutable")
 	exec("UPDATE inventory.observations SET received_at=now()-interval '40 days' WHERE source_sequence::numeric<=4")
 	exec("ALTER TABLE inventory.observations ENABLE TRIGGER observation_immutable")
+	// №285: наблюдения пришли доставками; у первого доставка без итога — оно остаётся, у остальных ссылка не мешает
+	exec(`INSERT INTO imports.deliveries(tenant_id,delivery_id,digest,state) SELECT tenant_id,observation_id,encode(sha256('x'),'hex'),'completed' FROM inventory.observations`)
+	exec(`INSERT INTO imports.delivery_payloads(tenant_id,delivery_id,principal_source,principal_generation,payload,digest,receipt) SELECT tenant_id,observation_id,source_id,generation_id,'x',encode(sha256('x'),'hex'),CASE WHEN source_sequence::numeric>1 THEN '{}'::jsonb END FROM inventory.observations`)
+	exec(`INSERT INTO imports.import_checkpoints(tenant_id,delivery_id,record_key,state,observation_id,reason_code,result) SELECT tenant_id,observation_id,observation_id::text,'applied',observation_id,'T','{}' FROM inventory.observations`)
 	before := facts()
+	if rep, err := f.registry.RunRetention(f.ctx, app.DefaultRetention); err != nil || rep.Observations != 2 || left() != "1,4,5,6" {
+		t.Fatalf("prune with checkpoints %+v %v, left %s", rep, err, left())
+	}
+	exec("UPDATE imports.delivery_payloads SET receipt='{}'")
 	rep, err := f.registry.RunRetention(f.ctx, app.DefaultRetention)
-	if err != nil || rep.Observations != 3 || left() != "4,5,6" {
+	if err != nil || rep.Observations != 1 || left() != "4,5,6" {
 		t.Fatalf("prune %+v %v, left %s", rep, err, left())
 	}
 	var orphans int

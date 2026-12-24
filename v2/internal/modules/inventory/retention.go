@@ -9,7 +9,7 @@ import (
 
 // ExpiredObservations — №87: пачка сырых наблюдений, принятых до cutoff (арендаторы и наблюдения попарно). Не входят:
 // наблюдения, на которых держатся текущие факты и состояния разделов (карточка не меняется), и последнее до cutoff у
-// каждой записи источника — опорное для «Сравнения» и пересборки карточки.
+// каждой записи источника — опорное для «Сравнения» и пересборки карточки; наблюдения доставок, по которым ещё нет итога.
 func (Store) ExpiredObservations(ctx context.Context, tx pgx.Tx, cutoff time.Time, batch int) (tenants, ids []string, err error) {
 	rows, e := tx.Query(ctx, `SELECT o.tenant_id::text,o.observation_id::text FROM inventory.observations o WHERE o.received_at<$1
 AND EXISTS(SELECT 1 FROM inventory.observations n WHERE n.tenant_id=o.tenant_id AND n.source_id=o.source_id AND n.generation_id=o.generation_id
@@ -20,7 +20,7 @@ AND NOT EXISTS(SELECT 1 FROM inventory.section_state s WHERE s.tenant_id=o.tenan
 AND NOT EXISTS(SELECT 1 FROM inventory.section_state s WHERE s.tenant_id=o.tenant_id AND s.last_success_id=o.observation_id)
 AND NOT EXISTS(SELECT 1 FROM inventory.record_section_state12 s WHERE s.tenant_id=o.tenant_id AND s.last_attempt_id=o.observation_id)
 AND NOT EXISTS(SELECT 1 FROM inventory.record_section_source_state12 s WHERE s.tenant_id=o.tenant_id AND s.last_attempt_id=o.observation_id)
-AND NOT EXISTS(SELECT 1 FROM imports.import_checkpoints c WHERE c.tenant_id=o.tenant_id AND c.observation_id=o.observation_id)
+AND NOT EXISTS(SELECT 1 FROM imports.import_checkpoints c JOIN imports.delivery_payloads p USING(tenant_id,delivery_id) WHERE c.tenant_id=o.tenant_id AND c.observation_id=o.observation_id AND p.receipt IS NULL)
 ORDER BY o.received_at LIMIT $2`, cutoff, batch)
 	if e != nil {
 		return nil, nil, e

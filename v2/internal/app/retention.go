@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/imports"
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/responsibility"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/messaging"
 )
@@ -94,6 +95,9 @@ func (r *Registry) pruneObservations(ctx context.Context, age time.Duration, bat
 		return 0, e
 	}
 	if e = r.Assets.DropLinks(ctx, tx, tenants, ids); e != nil {
+		return 0, e
+	}
+	if e = imports.ReleaseObservations(ctx, tx, tenants, ids); e != nil {
 		return 0, e
 	}
 	if e = r.Inventory.DropObservations(ctx, tx, tenants, ids); e != nil {

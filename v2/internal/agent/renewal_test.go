@@ -34,7 +34,7 @@ func TestOptionalRotationStateFailsClosedAndSchedulesPending(t *testing.T) {
 		t.Fatal("corrupt bundle fell back")
 	}
 	now := time.Now()
-	bundle = tlsIdentity{Result: contracts.EnrollmentResult{Expires: now.Add(2 * time.Hour)}}
+	bundle = tlsIdentity{Result: contracts.EnrollmentResult{Expires: now.Add(13 * time.Hour)}}
 	if e := saveJSON(path, bundle); e != nil {
 		t.Fatal(e)
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"sync"
+	"time"
 )
 
 type EventSink interface {
@@ -230,6 +231,9 @@ func (r *Registry) IngestAuthorized(ctx context.Context, tenant, source string, 
 		return result, e
 	}
 	if result.AssetID != nil {
+		// №289: приём уже зафиксирован — уход клиента по тайм-ауту не должен отменять правила и строку реестра
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
 		r.applyRSMRulesAfterIngest(ctx, tenant, *result.AssetID) // C54.02: правила автопривязки к хосту
 		r.refreshHostAfterIngest(ctx, tenant, *result.AssetID)   // C53.04: строка плотного реестра хостов
 	}

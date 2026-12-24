@@ -49,16 +49,18 @@ func RenewOnce(ctx context.Context, c Config) error {
 	defer func() { client.http.CloseIdleConnections() }()
 	return client.Renew(ctx)
 }
+
+// renewalDue — за 12 ч до конца, как у коллектора и Rust-агента (№257, №290).
 func (c *Client) renewalDue(now time.Time) bool {
 	if _, e := os.Stat(filepath.Join(c.cfg.State, "renewal.pending.json")); e == nil {
 		return true
 	}
 	var current tlsIdentity
 	if e := loadJSON(filepath.Join(c.cfg.State, "tls-identity.json"), &current); e == nil {
-		return !now.Before(current.Result.Expires.Add(-time.Hour))
+		return !now.Before(current.Result.Expires.Add(-12 * time.Hour))
 	}
 	var initial contracts.EnrollmentResult
-	return loadJSON(filepath.Join(c.cfg.State, "identity.json"), &initial) == nil && !now.Before(initial.Expires.Add(-time.Hour))
+	return loadJSON(filepath.Join(c.cfg.State, "identity.json"), &initial) == nil && !now.Before(initial.Expires.Add(-12*time.Hour))
 }
 
 func loadOptionalJSON(path string, out any) (bool, error) { return machinecred.ReadOptional(path, out) }

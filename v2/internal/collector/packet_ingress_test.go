@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/pki"
+	"github.com/QgMixtate/surveyscan/v2/internal/platform/retry"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/wire"
 )
 
@@ -175,5 +177,23 @@ func TestCollectorLargeSignedC03BatchSurvivesSpoolEncoding(t *testing.T) {
 	}
 	if _, err = readPacket(c.path(batch.DeliveryID, ".receipt")); err != nil {
 		t.Fatal("center result lost for the source", err)
+	}
+}
+
+// №288: пакет, ждущий повтора, не читается с диска; срок подошёл — читается.
+func TestPumpSkipsWaitingPackets(t *testing.T) {
+	c := &Collector{Config: Config{Spool: t.TempDir()}, retries: map[string]*retry.Backoff{}}
+	id := identifier.New()
+	if err := os.WriteFile(c.path(id, ".pending"), []byte("unreadable"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.retries[id] = &retry.Backoff{}
+	c.retries[id].Failed(time.Now().Add(time.Hour))
+	if err := c.Pump(context.Background()); err != nil {
+		t.Fatal("waiting packet was read", err)
+	}
+	c.retries[id].Reset()
+	if err := c.Pump(context.Background()); err == nil {
+		t.Fatal("due packet was not read")
 	}
 }

@@ -703,6 +703,10 @@ func (c *Collector) Pump(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		// №288: ждущий повтора пакет не читаем — иначе каждую секунду заново разбирается вся очередь
+		if state := c.retries[strings.TrimSuffix(entry.Name(), ".pending")]; state != nil && !state.Ready(time.Now()) {
+			continue
+		}
 		path := filepath.Join(c.Config.Spool, entry.Name())
 		c.mu.Lock()
 		p, e := readPacket(path)
@@ -731,13 +735,11 @@ func (c *Collector) Pump(ctx context.Context) error {
 			continue
 		}
 		c.mu.Unlock()
-		state := c.retries[p.ID]
+		key := strings.ToLower(p.ID) // как имя файла
+		state := c.retries[key]
 		if state == nil {
 			state = &retry.Backoff{}
-			c.retries[p.ID] = state
-		}
-		if !state.Ready(time.Now()) {
-			continue
+			c.retries[key] = state
 		}
 		_, raw, e := c.post(ctx, "/api/v1/machine/observations", p.Batch, "")
 		if e != nil {
@@ -749,7 +751,7 @@ func (c *Collector) Pump(ctx context.Context) error {
 			state.Failed(time.Now())
 			continue
 		}
-		delete(c.retries, p.ID)
+		delete(c.retries, key)
 		cached := p
 		cached.Batch = nil
 		cached.Receipt = raw
