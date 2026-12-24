@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- C52.04: MSI collector (Go) для Windows x64. Собирает scripts/packages.py через wixl (msitools).
-     Тихая установка: msiexec /i surveyscan-collector.msi /qn CENTER_URL=https://… CENTER_FINGERPRINT=… REG_CODE=… [LISTEN=0.0.0.0:8443]
+     C56.01: файл — takt-*; UpgradeCode, служба, exe и %ProgramData%\SurveyScan — прежние (обновление на месте без переноса регистрации).
+     Тихая установка: msiexec /i takt-collector_ВЕРСИЯ_windows_x64.msi /qn CENTER_URL=https://… CENTER_FINGERPRINT=… REG_CODE=… [LISTEN=0.0.0.0:8443]
      Без REG_CODE служба ставится, но не запускается (позже: surveyscan-collector register …, затем start-service).
      Входящие подключения агентов разрешаются правилом брандмауэра Windows для программы collector.
      Удаление оставляет регистрацию, ключи и очередь (%ProgramData%\SurveyScan\collector); REMOVE_DATA=1 — удаляет и их. -->

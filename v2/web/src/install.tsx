@@ -20,12 +20,12 @@ export function InstallPanel({csrf,sources,onExpired,embedded}:{csrf:string;sour
  async function revoke(id:string){if(!window.confirm('Отозвать код? Новые установки по нему будут отклонены; уже установленные продолжат работать.'))return;setBusy(true);try{await api.revokeRegistrationCode(csrf,id);setN(x=>x+1)}catch(e){fail(e)}finally{setBusy(false)}}
  const code=created?.code??'КОД',f=created?.center_fingerprint??fp;
  const commands=created?(created.source_kind==='collector'?[
-  ['Linux (пакет deb/rpm установлен; код — вводом, не в истории команд)',`echo ${code} | sudo surveyscan-collector-setup --center ${centerURL} --fingerprint ${f}`],
-  ['Linux, массово (Ansible и т. п.): /etc/surveyscan-collector/register.env до или после установки пакета',`CENTER_URL=${centerURL}\nCENTER_FINGERPRINT=${f}\nREG_CODE=${code}`],
-  ['Windows (MSI, тихая установка)',`msiexec /i surveyscan-collector_*_windows_x64.msi /qn CENTER_URL=${centerURL} REG_CODE=${code} CENTER_FINGERPRINT=${f}`]]:[
-  ['Linux (пакет deb/rpm установлен; код — вводом, не в истории команд)',`echo ${code} | sudo surveyscan-agent-setup --collector ${collectorURL} --fingerprint ${f}`],
-  ['Linux, массово (Ansible и т. п.): /etc/surveyscan-agent/register.env до или после установки пакета',`COLLECTOR_URL=${collectorURL}\nCENTER_FINGERPRINT=${f}\nREG_CODE=${code}`],
-  ['Windows (MSI, тихая установка или GPO)',`msiexec /i surveyscan-agent_*_windows_x64.msi /qn COLLECTOR_URL=${collectorURL} REG_CODE=${code} CENTER_FINGERPRINT=${f}`]]):[];
+  ['Linux (пакет deb/rpm установлен; код — вводом, не в истории команд)',`echo ${code} | sudo takt-collector-setup --center ${centerURL} --fingerprint ${f}`],
+  ['Linux, массово (Ansible и т. п.): /etc/takt-collector/register.env до или после установки пакета',`CENTER_URL=${centerURL}\nCENTER_FINGERPRINT=${f}\nREG_CODE=${code}`],
+  ['Windows (MSI, тихая установка)',`msiexec /i takt-collector_*_windows_x64.msi /qn CENTER_URL=${centerURL} REG_CODE=${code} CENTER_FINGERPRINT=${f}`]]:[
+  ['Linux (пакет deb/rpm установлен; код — вводом, не в истории команд)',`echo ${code} | sudo takt-agent-setup --collector ${collectorURL} --fingerprint ${f}`],
+  ['Linux, массово (Ansible и т. п.): /etc/takt-agent/register.env до или после установки пакета',`COLLECTOR_URL=${collectorURL}\nCENTER_FINGERPRINT=${f}\nREG_CODE=${code}`],
+  ['Windows (MSI, тихая установка или GPO)',`msiexec /i takt-agent_*_windows_x64.msi /qn COLLECTOR_URL=${collectorURL} REG_CODE=${code} CENTER_FINGERPRINT=${f}`]]):[];
  return <section className={embedded?'install-panel embedded':'table-panel install-panel'}><div className="table-toolbar"><h2>Установка {embedded?'по коду':<span>коды регистрации</span>}</h2>{embedded?null:<button className="button small" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'Свернуть':'Открыть'}</button>}</div>{embedded?<p className="muted">Код показывается один раз; в центре хранится только его хеш.</p>:null}
   {open?<div className="portable-body">
    {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}

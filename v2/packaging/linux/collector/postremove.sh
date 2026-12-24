@@ -1,8 +1,8 @@
 #!/bin/sh
-# C52.04: после удаления surveyscan-collector. deb purge — удаляются регистрация, ключи, очередь и пользователь службы;
-# deb remove и rpm -e — данные остаются (/etc/surveyscan-collector, /var/lib/surveyscan-collector), повторная установка их подхватит.
+# C52.04: после удаления takt-collector. deb purge — удаляются регистрация, ключи, очередь и пользователь службы;
+# deb remove и rpm -e — данные остаются (/etc/takt-collector, /var/lib/takt-collector), повторная установка их подхватит.
 set -e
-NAME=surveyscan-collector
+NAME=takt-collector
 if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
 if [ "${1:-}" = purge ]; then
   rm -rf /etc/$NAME /var/lib/$NAME

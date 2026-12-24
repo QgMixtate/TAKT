@@ -1,10 +1,10 @@
 #!/bin/sh
-# C52.04: регистрация surveyscan-collector по коду из Web и запуск службы (пакет deb/rpm).
-#   surveyscan-collector-setup --center https://адрес:порт --fingerprint ОТПЕЧАТОК [--code КОД] [--listen 0.0.0.0:8443]
-#   surveyscan-collector-setup --env /etc/surveyscan-collector/register.env   (массовая установка; файл удаляется после успеха)
+# C52.04: регистрация takt-collector по коду из Web и запуск службы (пакет deb/rpm).
+#   takt-collector-setup --center https://адрес:порт --fingerprint ОТПЕЧАТОК [--code КОД] [--listen 0.0.0.0:8443]
+#   takt-collector-setup --env /etc/takt-collector/register.env   (массовая установка; файл удаляется после успеха)
 # Код можно передать переменной SURVEYSCAN_REGISTRATION_CODE или ввести по запросу — так он не виден в списке процессов.
 set -eu
-NAME=surveyscan-collector
+NAME=takt-collector
 ETC=/etc/$NAME
 STATE=/var/lib/$NAME
 CONFIG=$ETC/collector.json
@@ -72,7 +72,7 @@ printf '%s' "$CODE" | tr 'a-z' 'A-Z' | tr -d '-' | grep -q '^SSR[0-9A-Z]\{20\}$'
 
 umask 077
 install -d -m 0700 "$ETC" "$STATE"
-SURVEYSCAN_REGISTRATION_CODE=$CODE /usr/bin/surveyscan-collector register --center "$URL" --fingerprint "$FINGERPRINT" --dir "$ETC" --state "$STATE" --listen "$LISTEN"
+SURVEYSCAN_REGISTRATION_CODE=$CODE /usr/bin/takt-collector register --center "$URL" --fingerprint "$FINGERPRINT" --dir "$ETC" --state "$STATE" --listen "$LISTEN"
 [ -z "$ENVFILE" ] || rm -f "$ENVFILE"
 chown -R $NAME:$NAME "$ETC" "$STATE"
 if [ -d /run/systemd/system ]; then

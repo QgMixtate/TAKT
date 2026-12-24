@@ -1,9 +1,10 @@
 #!/bin/sh
 # C52.04: проверка пакетов deb/rpm внутри контейнера дистрибутива (без systemd): установка, пользователь и каталоги,
 # бинарник запускается, обновление сохраняет регистрацию, удаление и (deb) purge. Запускает scripts/package_smoke.py.
-#   package_install_check.sh deb|rpm КАТАЛОГ_v1 КАТАЛОГ_v2
+# C56.01: КАТАЛОГ_прежний — пакеты surveyscan-* прежнего выпуска; takt-* заменяет их, перенося регистрацию.
+#   package_install_check.sh deb|rpm КАТАЛОГ_v1 КАТАЛОГ_v2 КАТАЛОГ_прежний
 set -eu
-FORMAT=$1 V1=$2 V2=$3
+FORMAT=$1 V1=$2 V2=$3 V0=$4
 fail() { echo "FAIL: $*" >&2; exit 1; }
 mode() { stat -c %a "$1"; }
 owner() { stat -c %U "$1"; }
@@ -12,13 +13,28 @@ install_pkg() { if [ "$FORMAT" = deb ]; then dpkg -i "$@" >/dev/null; else rpm -
 upgrade_pkg() { if [ "$FORMAT" = deb ]; then dpkg -i "$@" >/dev/null; else rpm -U "$@"; fi; }
 remove_pkg() { if [ "$FORMAT" = deb ]; then dpkg -r "$1" >/dev/null; else rpm -e "$1"; fi; }
 pkg_version() { if [ "$FORMAT" = deb ]; then dpkg-query -W -f '${Version}' "$1"; else rpm -q --qf '%{VERSION}' "$1"; fi; }
-pkgs() { ls "$1"/surveyscan-"$2"*."$FORMAT"; }
+pkgs() { ls "$1"/"${3:-takt}"-"$2"*."$FORMAT"; }
+installed() { if [ "$FORMAT" = deb ]; then dpkg-query -W -f '${Status}' "$1" 2>/dev/null | grep -q ' installed'; else rpm -q "$1" >/dev/null 2>&1; fi; }
 
 for kind in agent collector; do
-  n=surveyscan-$kind
+  n=takt-$kind o=surveyscan-$kind
   [ $kind = agent ] && cfg=config.json || cfg=collector.json
+  # C56.01: прежний пакет с регистрацией → takt-* заменяет его; регистрация, очередь и пути в настройке — на новом месте
+  install_pkg "$(pkgs "$V0" $kind surveyscan)"
+  printf '{"registered":true,"spool_directory":"/var/lib/%s/spool","ca_certificate_file":"/etc/%s/ca.pem"}\n' $o $o > /etc/$o/$cfg
+  echo state > /var/lib/$o/marker
+  upgrade_pkg "$(pkgs "$V1" $kind)"
+  if installed $o; then fail "$o: прежний пакет не заменён"; fi
+  installed $n || fail "$n: не установлен вместо $o"
+  [ ! -e /etc/$o ] && [ ! -e /var/lib/$o ] || fail "$n: прежние каталоги остались"
+  grep -q registered /etc/$n/$cfg && [ -f /var/lib/$n/marker ] || fail "$n: регистрация не перенесена"
+  grep -q "\"/var/lib/$n/spool\"" /etc/$n/$cfg && grep -q "\"/etc/$n/ca.pem\"" /etc/$n/$cfg && ! grep -q surveyscan /etc/$n/$cfg ||
+    fail "$n: пути в настройке не перенесены: $(cat /etc/$n/$cfg)"
+  [ "$(owner /var/lib/$n/marker)" = $n ] && [ "$(owner /etc/$n/$cfg)" = $n ] || fail "$n: владелец перенесённых файлов"
+  if id $o >/dev/null 2>&1; then fail "$n: прежний пользователь $o остался"; fi
+  if [ "$FORMAT" = deb ]; then dpkg -P $n >/dev/null; else rpm -e $n; rm -rf /etc/$n /var/lib/$n; fi
   install_pkg "$(pkgs "$V1" $kind)"
-  getent passwd $n >/dev/null || fail "$n: нет пользователя службы"
+  id $n >/dev/null 2>&1 || fail "$n: нет пользователя службы"
   [ "$(mode /etc/$n)" = 700 ] && [ "$(mode /var/lib/$n)" = 700 ] || fail "$n: права каталогов"
   [ -f /usr/lib/systemd/system/$n.service ] && [ -f /usr/lib/systemd/system/$n-register.service ] || fail "$n: нет unit-файлов"
   [ -x /usr/sbin/$n-setup ] && [ -f /usr/share/$n/register.env.example ] || fail "$n: нет setup/примера"
@@ -49,7 +65,7 @@ for kind in agent collector; do
   if [ "$FORMAT" = deb ]; then
     dpkg -P $n >/dev/null
     [ ! -e /etc/$n ] && [ ! -e /var/lib/$n ] || fail "$n: purge оставил данные"
-    if getent passwd $n >/dev/null; then fail "$n: purge оставил пользователя"; fi
+    if id $n >/dev/null 2>&1; then fail "$n: purge оставил пользователя"; fi
   else
     # rpm: повторная установка подхватывает прежнюю регистрацию
     install_pkg "$(pkgs "$V2" $kind)"

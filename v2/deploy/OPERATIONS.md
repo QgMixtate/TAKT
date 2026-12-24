@@ -70,7 +70,7 @@
 
 ## 4. Источник перестал присылать данные
 1. Web «Источники»: «последний контакт» есть, «успешный сбор» старый → сбор падает на хосте (журнал агента:
-   `journalctl -u surveyscan-agent` / Журнал событий Windows, служба SurveyScan Agent).
+   `journalctl -u takt-agent` / Журнал событий Windows, служба SurveyScan Agent).
 2. Контакта нет → сеть/сертификат: с хоста `surveyscan-agent renew --config …` (обновление сертификата) [CI]; при
    отказе «unknown source» — источник отозван/удалён в центре: повторная регистрация новым grant.
 3. Агент копит данные в очереди на диске и досылает после восстановления связи [проверено: C10/C15 — reconnect,
@@ -299,14 +299,18 @@ Match User scanprobe Address 10.170.108.2
    `make packages VERSION=<v>` → Web → `release.py build --version <v> --installers .dist/packages`. Без `VERSION`
    у `make rust` агент получает версию по умолчанию (0.0.0-c13): `make packages` теперь отказывает («версия не <v> —
    пересоберите…»), проверяя каждый бинарник (Linux — запуском `version`, .exe — по строке версии).
-2. **Linux (deb/rpm):** `sudo apt install ./surveyscan-agent_*.deb` (или `dnf install ./…rpm`), затем
-   `echo <код> | sudo surveyscan-agent-setup --collector https://<collector>:8443 --fingerprint <отпечаток>` — регистрация
-   и запуск службы. Массово (Ansible): `/etc/surveyscan-agent/register.env` (`COLLECTOR_URL`, `CENTER_FINGERPRINT`,
-   `REG_CODE`; пример — `/usr/share/surveyscan-agent/register.env.example`) до или после установки пакета — служба
-   `surveyscan-agent-register` регистрирует один раз и удаляет файл с кодом. Collector — так же
-   (`surveyscan-collector-setup --center https://<центр>`, `CENTER_URL`, `LISTEN`). Служба не запускается до регистрации;
-   обновление пакета сохраняет регистрацию; `apt purge` удаляет регистрацию, ключи и очередь.
-3. **Windows (MSI, тихо или GPO):** `msiexec /i surveyscan-agent_<версия>_windows_x64.msi /qn COLLECTOR_URL=https://<collector>:8443
+2. **Linux (deb/rpm):** `sudo apt install ./takt-agent_*.deb` (или `dnf install ./…rpm`), затем
+   `echo <код> | sudo takt-agent-setup --collector https://<collector>:8443 --fingerprint <отпечаток>` — регистрация
+   и запуск службы. Массово (Ansible): `/etc/takt-agent/register.env` (`COLLECTOR_URL`, `CENTER_FINGERPRINT`,
+   `REG_CODE`; пример — `/usr/share/takt-agent/register.env.example`) до или после установки пакета — служба
+   `takt-agent-register` регистрирует один раз и удаляет файл с кодом. Collector — так же
+   (`takt-collector-setup --center https://<центр>`, `CENTER_URL`, `LISTEN`). Служба не запускается до регистрации;
+   обновление пакета сохраняет регистрацию; `apt purge` удаляет регистрацию, ключи и очередь. C56.01: `takt-agent` и
+   `takt-collector` заменяют прежние `surveyscan-agent`/`surveyscan-collector` (`apt install`/`dnf install` нового пакета):
+   регистрация, ключи и очередь переносятся из `/etc|/var/lib/surveyscan-*` в `/etc|/var/lib/takt-*` без повторной
+   регистрации, прежние пакет, служба и пользователь удаляются. Windows: MSI `takt-*` с прежним UpgradeCode обновляет
+   установку на месте (служба, каталоги — прежние).
+3. **Windows (MSI, тихо или GPO):** `msiexec /i takt-agent_<версия>_windows_x64.msi /qn COLLECTOR_URL=https://<collector>:8443
    CENTER_FINGERPRINT=<отпечаток> REG_CODE=<код>`; collector — `CENTER_URL=…` (и `LISTEN=0.0.0.0:8443`). Ошибка
    регистрации (неверный отпечаток, код, нет связи) — установка откатывается; код в журнал msiexec не пишется.
    Без `REG_CODE` служба ставится, но не запускается: позже `surveyscan-agent register …` и `surveyscan-agent start-service
@@ -558,8 +562,8 @@ surveyscanctl device ignore  --context-file CTX --network SEGMENT --ips 10.0.0.1
 - Linux (SSH; ключ хоста — закреплённый у цели сбора/прошлой установки или при первом подключении с отчётом):
   `uname -m` (x86_64), deb или rpm, пакет и `register.env` (COLLECTOR_URL — адрес collector, видимый узлу, CENTER_FINGERPRINT,
   REG_CODE) — во временные файлы 0600, затем от root (`root`; пароль — `sudo -S`; ключ — `sudo -n`): `register.env` в
-  `/etc/surveyscan-agent/` и установка пакета (`dpkg -i` / `rpm -U`) — служба регистрации ставит агент через этот
-  collector; проверка `systemctl is-active surveyscan-agent` (до 2 мин).
+  `/etc/takt-agent/` и установка пакета (`dpkg -i` / `rpm -U`) — служба регистрации ставит агент через этот
+  collector; проверка `systemctl is-active takt-agent` (до 2 мин).
 - Windows (WinRM HTTPS 5986, NTLM; сертификат — закреплённый или при первом подключении): 64-бит, MSI частями,
   сверка SHA-256, `msiexec /i … /qn COLLECTOR_URL=… CENTER_FINGERPRINT=… REG_CODE=…`, служба `SurveyscanAgent` — Running.
 - Итог — шаг (`connect`, `check`, `download`, `upload`, `install`, `verify`) и код проблемы (`auth_failed`,

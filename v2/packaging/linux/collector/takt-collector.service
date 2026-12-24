@@ -1,23 +1,23 @@
 # C52.04: служба collector из пакета deb/rpm. Запускается только после регистрации (есть collector.json):
-# surveyscan-collector-setup или /etc/surveyscan-collector/register.env → surveyscan-collector-register.service.
+# takt-collector-setup или /etc/takt-collector/register.env → takt-collector-register.service.
 [Unit]
 Description=SurveyScan collector (C52)
-ConditionPathExists=/etc/surveyscan-collector/collector.json
+ConditionPathExists=/etc/takt-collector/collector.json
 Wants=network-online.target
-After=network-online.target surveyscan-collector-register.service
+After=network-online.target takt-collector-register.service
 StartLimitIntervalSec=120
 StartLimitBurst=8
 
 [Service]
 Type=simple
-User=surveyscan-collector
-Group=surveyscan-collector
-StateDirectory=surveyscan-collector
+User=takt-collector
+Group=takt-collector
+StateDirectory=takt-collector
 StateDirectoryMode=0700
-ExecStartPre=+/bin/chown -R surveyscan-collector:surveyscan-collector /etc/surveyscan-collector /var/lib/surveyscan-collector
-ExecStart=/usr/bin/surveyscan-collector run --config /etc/surveyscan-collector/collector.json
+ExecStartPre=+/bin/chown -R takt-collector:takt-collector /etc/takt-collector /var/lib/takt-collector
+ExecStart=/usr/bin/takt-collector run --config /etc/takt-collector/collector.json
 # продление сертификата перезаписывает collector.pem/collector.key
-ReadWritePaths=/etc/surveyscan-collector
+ReadWritePaths=/etc/takt-collector
 Restart=on-failure
 RestartSec=10s
 TimeoutStopSec=30s

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C52.04 (C52-05): пакеты deb агента и collector под настоящим systemd на настоящих центре и collector (обвязка C07):
+"""C52.04 (C52-05), C56.01: пакеты deb агента и collector (takt-*; агент — замена прежнего surveyscan-agent) под настоящим systemd на настоящих центре и collector (обвязка C07):
 register.env → служба регистрации → служба агента (heartbeat в центре) → обновление пакета сохраняет регистрацию и
 служба продолжает работать → collector из пакета регистрируется по коду в центре и запущен → purge убирает всё.
 
@@ -58,7 +58,7 @@ class Target:
         if self.container:
             subprocess.run(['docker', 'rm', '-f', self.container], capture_output=True)
         else:
-            self.sh('dpkg -P surveyscan-agent surveyscan-collector >/dev/null 2>&1 || true', check=False)
+            self.sh('dpkg -P takt-agent takt-collector surveyscan-agent surveyscan-collector >/dev/null 2>&1 || true', check=False)
 
 
 def scenario(**s):
@@ -74,60 +74,76 @@ def scenario(**s):
         return c['code']
 
     files = Path(tempfile.mkdtemp(prefix='c52-pkg-'))
+    # C56.01: агент регистрируется прежним пакетом surveyscan-agent, затем takt-agent заменяет его без повторной регистрации
+    packages.build(VERSION, ROOT / '.dist', files / 'v0', with_windows=False, packaging=packages.legacy_packaging(files / 'legacy'))
     packages.build(VERSION, ROOT / '.dist', files / 'v1', with_windows=False)
     packages.SKIP_VERSION_CHECK = True  # №190: пакет-«обновление» .1 из тех же бинарников
     packages.build(VERSION + '.1', ROOT / '.dist', files / 'v2', with_windows=False)
     packages.SKIP_VERSION_CHECK = False
-    deb = lambda v, kind: next((files / v).glob(f'surveyscan-{kind}_*.deb')).relative_to(files)
+    deb = lambda v, kind: next((files / v).glob(f'{"surveyscan" if v == "v0" else "takt"}-{kind}_*.deb')).relative_to(files)
     t = Target(files)
     try:
         # агент: register.env до установки пакета → регистрация и запуск службы без ручных шагов
         t.sh('install -d -m 0700 /etc/surveyscan-agent')
         t.write_secret('/etc/surveyscan-agent/register.env', f"COLLECTOR_URL=https://127.0.0.1:{s['collector_port']}\nCENTER_FINGERPRINT={fp}\n"
                        f"REG_CODE={code('agent', collector_source_id=s['collector_source'], inventory_platform='linux/amd64')}\n")
-        t.sh(f'dpkg -i {t.path(deb("v1", "agent"))}')
+        t.sh(f'dpkg -i {t.path(deb("v0", "agent"))}')
         t.wait(lambda: t.active('surveyscan-agent'), 120, lambda: 'agent service after register.env:\n' + t.journal('surveyscan-agent-register') + t.journal('surveyscan-agent'))
         source = json.loads(t.sh('cat /var/lib/surveyscan-agent/preparation.json').stdout)['source_id']
         assert t.sh('test -e /etc/surveyscan-agent/register.env', check=False).returncode == 1, 'register.env with the code left on disk'
-        assert t.sh('stat -c %U /var/lib/surveyscan-agent/identity.json').stdout.strip() == 'surveyscan-agent'
-        pid = t.sh('systemctl show -p MainPID --value surveyscan-agent').stdout.strip()
-        assert t.sh(f'ps -o user= -p {pid}').stdout.strip() == 'surveyscan-agent'
-        # unit-файлы пакета разбирает настоящий systemd без ошибок
-        t.sh('systemd-analyze verify /usr/lib/systemd/system/surveyscan-agent.service /usr/lib/systemd/system/surveyscan-agent-register.service')
         fresh = lambda: sql(f"SELECT count(*) FROM sources.heartbeat_state WHERE source_id='{source}' AND last_contact_at>now()-interval '20 seconds'") == '1'
-        t.wait(fresh, 120, lambda: 'agent heartbeat from the packaged service:\n' + t.journal('surveyscan-agent') + t.journal('surveyscan-agent'))
+        t.wait(fresh, 120, lambda: 'heartbeat of the previous package:\n' + t.journal('surveyscan-agent'))
+        agents = sql("SELECT count(*) FROM sources.sources WHERE source_kind='agent'")
+        # C56.01: takt-agent заменяет surveyscan-agent — та же регистрация, служба под новым пользователем
+        t.sh(f'dpkg -i {t.path(deb("v1", "agent"))}')
+        assert t.sh("dpkg-query -W -f '${Status}' surveyscan-agent", check=False).stdout.find(' installed') < 0, 'previous package left installed'
+        assert not t.active('surveyscan-agent') and t.sh('id surveyscan-agent', check=False).returncode != 0
+        assert t.sh('test -e /etc/surveyscan-agent -o -e /var/lib/surveyscan-agent', check=False).returncode == 1
+        t.wait(lambda: t.active('takt-agent'), 60, lambda: 'takt-agent after replacing:\n' + t.journal('takt-agent'))
+        assert json.loads(t.sh('cat /var/lib/takt-agent/preparation.json').stdout)['source_id'] == source
+        assert 'surveyscan' not in t.sh('cat /etc/takt-agent/config.json').stdout
+        assert t.sh('stat -c %U /var/lib/takt-agent/identity.json').stdout.strip() == 'takt-agent'
+        pid = t.sh('systemctl show -p MainPID --value takt-agent').stdout.strip()
+        assert t.sh(f'ps -o user= -p {pid}').stdout.strip() == 'takt-agent'
+        time.sleep(21)
+        t.wait(fresh, 120, lambda: 'heartbeat after replacing:\n' + t.journal('takt-agent'))
+        assert sql("SELECT count(*) FROM sources.sources WHERE source_kind='agent'") == agents, 'replacing created a second agent source'
+        checks.append('C56.01: takt-agent replaces registered surveyscan-agent — registration, identity and queue moved, config paths rewritten, '
+                      'previous package, service and user removed, same source keeps sending heartbeats')
+        # unit-файлы пакета разбирает настоящий systemd без ошибок
+        t.sh('systemd-analyze verify /usr/lib/systemd/system/takt-agent.service /usr/lib/systemd/system/takt-agent-register.service')
+        t.wait(fresh, 120, lambda: 'agent heartbeat from the packaged service:\n' + t.journal('takt-agent') + t.journal('takt-agent'))
         assert sql(f"SELECT state FROM sources.sources WHERE source_id='{source}'") == 'active'
         checks.append('deb agent + register.env: registration service registers once by code through the collector, deletes the code file, '
-                      'agent service starts as surveyscan-agent and the centre sees its heartbeat')
-        before = t.sh('systemctl show -p MainPID --value surveyscan-agent').stdout.strip()
-        agents = sql("SELECT count(*) FROM sources.sources WHERE source_kind='agent'")
+                      'agent service starts as its service user and the centre sees its heartbeat')
+        before = t.sh('systemctl show -p MainPID --value takt-agent').stdout.strip()
         t.sh(f'dpkg -i {t.path(deb("v2", "agent"))}')
-        assert t.sh("dpkg-query -W -f '${Version}' surveyscan-agent").stdout.endswith('.1-1')
-        t.wait(lambda: t.active('surveyscan-agent') and t.sh('systemctl show -p MainPID --value surveyscan-agent').stdout.strip() not in ('', '0', before), 60,
+        assert t.sh("dpkg-query -W -f '${Version}' takt-agent").stdout.endswith('.1-1')
+        t.wait(lambda: t.active('takt-agent') and t.sh('systemctl show -p MainPID --value takt-agent').stdout.strip() not in ('', '0', before), 60,
                'agent restarted after upgrade')
-        assert json.loads(t.sh('cat /var/lib/surveyscan-agent/preparation.json').stdout)['source_id'] == source
+        assert json.loads(t.sh('cat /var/lib/takt-agent/preparation.json').stdout)['source_id'] == source
         time.sleep(21)
-        t.wait(fresh, 120, lambda: 'heartbeat after upgrade:\n' + t.journal('surveyscan-agent') + t.journal('surveyscan-agent'))
+        t.wait(fresh, 120, lambda: 'heartbeat after upgrade:\n' + t.journal('takt-agent') + t.journal('takt-agent'))
         assert sql("SELECT count(*) FROM sources.sources WHERE source_kind='agent'") == agents, 'upgrade created a second agent source'
         checks.append('deb agent upgrade: service restarted on the new version, same source and identity, heartbeat continues, no second source')
         # collector: интерактивная установка через setup (код — в stdin, не в аргументах)
         port = int(s['collector_port']) + 17
         t.sh(f'dpkg -i {t.path(deb("v1", "collector"))}')
-        assert not t.active('surveyscan-collector'), 'collector service started before registration'
-        out = t.sh(f"surveyscan-collector-setup --center https://127.0.0.1:{s['tls_port']} --fingerprint {fp} --listen 127.0.0.1:{port}",
+        assert not t.active('takt-collector'), 'collector service started before registration'
+        out = t.sh(f"takt-collector-setup --center https://127.0.0.1:{s['tls_port']} --fingerprint {fp} --listen 127.0.0.1:{port}",
                    input=code('collector') + '\n').stdout
         assert 'запущена' in out, out
-        t.wait(lambda: t.active('surveyscan-collector'), 60, lambda: 'collector service:\n' + t.journal('surveyscan-collector') + t.journal('surveyscan-agent'))
-        collector = json.loads(t.sh('cat /etc/surveyscan-collector/collector.json').stdout)['source_id']
+        t.wait(lambda: t.active('takt-collector'), 60, lambda: 'collector service:\n' + t.journal('takt-collector') + t.journal('takt-agent'))
+        collector = json.loads(t.sh('cat /etc/takt-collector/collector.json').stdout)['source_id']
         assert sql(f"SELECT state FROM sources.sources WHERE source_id='{collector}'") == 'active'
         t.wait(lambda: t.sh(f"bash -c 'exec 3<>/dev/tcp/127.0.0.1/{port}'", check=False).returncode == 0, 60,
-               lambda: 'collector listens:\n' + t.journal('surveyscan-collector') + t.journal('surveyscan-agent'))
-        assert t.sh('stat -c %U:%a /etc/surveyscan-collector/collector.key').stdout.strip() == 'surveyscan-collector:600'
-        checks.append('deb collector: service does not start before registration; surveyscan-collector-setup (code on stdin) registers in the centre, '
+               lambda: 'collector listens:\n' + t.journal('takt-collector') + t.journal('takt-agent'))
+        assert t.sh('stat -c %U:%a /etc/takt-collector/collector.key').stdout.strip() == 'takt-collector:600'
+        checks.append('deb collector: service does not start before registration; takt-collector-setup (code on stdin) registers in the centre, '
                       'keys 0600 owned by the service user, service listens for agents')
-        t.sh('dpkg -P surveyscan-agent surveyscan-collector >/dev/null')
-        assert t.sh('test -e /etc/surveyscan-agent -o -e /var/lib/surveyscan-agent -o -e /etc/surveyscan-collector', check=False).returncode == 1
-        assert not t.active('surveyscan-agent') and not t.active('surveyscan-collector')
+        t.sh('dpkg -P takt-agent takt-collector >/dev/null')
+        assert t.sh('test -e /etc/takt-agent -o -e /var/lib/takt-agent -o -e /etc/takt-collector', check=False).returncode == 1
+        assert not t.active('takt-agent') and not t.active('takt-collector')
         checks.append('dpkg purge: services stopped and disabled, registration, keys and queue removed')
     finally:
         t.close()

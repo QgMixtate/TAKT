@@ -1,5 +1,5 @@
-# C52.04: пакет surveyscan-agent (deb, rpm). Сборка: scripts/packages.py подставляет ${VERSION}, ${ARCH}, ${BINARY}, ${PACKAGING}.
-name: surveyscan-agent
+# C52.04, C56.01 (переименование, замена surveyscan-*): пакет takt-agent (deb, rpm). Сборка: scripts/packages.py подставляет ${VERSION}, ${ARCH}, ${BINARY}, ${PACKAGING}.
+name: takt-agent
 version: ${VERSION}
 version_schema: none
 release: "1"
@@ -14,26 +14,29 @@ section: admin
 priority: optional
 contents:
   - src: ${BINARY}
-    dst: /usr/bin/surveyscan-agent
+    dst: /usr/bin/takt-agent
     file_info: {mode: 0755}
-  - src: ${PACKAGING}/agent/surveyscan-agent-setup
-    dst: /usr/sbin/surveyscan-agent-setup
+  - src: ${PACKAGING}/agent/takt-agent-setup
+    dst: /usr/sbin/takt-agent-setup
     file_info: {mode: 0755}
-  - src: ${PACKAGING}/agent/surveyscan-agent.service
-    dst: /usr/lib/systemd/system/surveyscan-agent.service
+  - src: ${PACKAGING}/agent/takt-agent.service
+    dst: /usr/lib/systemd/system/takt-agent.service
     file_info: {mode: 0644}
-  - src: ${PACKAGING}/agent/surveyscan-agent-register.service
-    dst: /usr/lib/systemd/system/surveyscan-agent-register.service
+  - src: ${PACKAGING}/agent/takt-agent-register.service
+    dst: /usr/lib/systemd/system/takt-agent-register.service
     file_info: {mode: 0644}
   - src: ${PACKAGING}/agent/register.env.example
-    dst: /usr/share/surveyscan-agent/register.env.example
+    dst: /usr/share/takt-agent/register.env.example
     file_info: {mode: 0644}
-  - dst: /etc/surveyscan-agent
+  - dst: /etc/takt-agent
     type: dir
     file_info: {mode: 0700}
-  - dst: /var/lib/surveyscan-agent
+  - dst: /var/lib/takt-agent
     type: dir
     file_info: {mode: 0700}
+# C56.01: прежнее имя — deb Replaces (с Conflicts ниже), rpm Obsoletes: пакет заменяется, postinstall переносит регистрацию
+replaces:
+  - surveyscan-agent
 scripts:
   postinstall: ${PACKAGING}/agent/postinstall.sh
   preremove: ${PACKAGING}/agent/preremove.sh
@@ -43,7 +46,7 @@ deb:
     Bugs: "https://github.com/QgMixtate/TAKT/issues"
 rpm:
   group: System Environment/Daemons
-  summary: "surveyscan-agent"
+  summary: "takt-agent"
   compression: xz
 overrides:
   rpm:
@@ -52,3 +55,5 @@ overrides:
   deb:
     depends:
       - passwd
+    conflicts:
+      - surveyscan-agent

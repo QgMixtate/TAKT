@@ -45,13 +45,13 @@ def fake_release():
  """C52.04: каталог выпуска для центра в смоке — файлы установки и manifest (без подписи: ключ центру не задаётся)."""
  import hashlib,tempfile
  root=Path(tempfile.mkdtemp(prefix='c52-release-'));(root/'installers').mkdir()
- files={'surveyscan-collector_0.0.0-c13_windows_x64.msi':os.urandom(40000),'surveyscan-collector_0.0.0~c13-1_amd64.deb':os.urandom(20000)}
- index={'format':'surveyscan-installers-v1','files':[{'name':'surveyscan-collector_0.0.0-c13_windows_x64.msi','component':'collector','os':'windows','arch':'x64','format':'msi'},
-  {'name':'surveyscan-collector_0.0.0~c13-1_amd64.deb','component':'collector','os':'linux','arch':'amd64','format':'deb'}]}
+ files={'takt-collector_0.0.0-c13_windows_x64.msi':os.urandom(40000),'takt-collector_0.0.0~c13-1_amd64.deb':os.urandom(20000)}
+ index={'format':'surveyscan-installers-v1','files':[{'name':'takt-collector_0.0.0-c13_windows_x64.msi','component':'collector','os':'windows','arch':'x64','format':'msi'},
+  {'name':'takt-collector_0.0.0~c13-1_amd64.deb','component':'collector','os':'linux','arch':'amd64','format':'deb'}]}
  files['index.json']=json.dumps(index).encode();entries={}
  for n,b in files.items():(root/'installers'/n).write_bytes(b);entries['installers/'+n]={'sha256':hashlib.sha256(b).hexdigest(),'bytes':len(b),'mode':420}
  (root/'release-manifest.json').write_text(json.dumps({'format':'surveyscan-release-v1','version':'0.0.0-c13','files':entries}))
- name='surveyscan-collector_0.0.0-c13_windows_x64.msi';return root,{'name':name,'sha256':entries['installers/'+name]['sha256'],'version':'0.0.0-c13'}
+ name='takt-collector_0.0.0-c13_windows_x64.msi';return root,{'name':name,'sha256':entries['installers/'+name]['sha256'],'version':'0.0.0-c13'}
 if __name__=='__main__':
  RELEASE,INSTALLER=fake_release();os.environ['SURVEYSCAN_V2_RELEASE_DIR']=str(RELEASE)
  machine_harness(web_scenario=browser_scenario,browser_origin=f'http://127.0.0.1:{freeport()}',inventory12=True) # 1.2: импорт portable-пакета из Web (C23)

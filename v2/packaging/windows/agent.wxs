@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- C52.04: MSI агента (Rust) для Windows x64. Собирает scripts/packages.py через wixl (msitools).
-     Тихая установка и GPO: msiexec /i surveyscan-agent.msi /qn COLLECTOR_URL=https://… CENTER_FINGERPRINT=… REG_CODE=…
+     C56.01: файл — takt-*; UpgradeCode, служба, exe и %ProgramData%\SurveyScan — прежние (обновление на месте без переноса регистрации).
+     Тихая установка и GPO: msiexec /i takt-agent_ВЕРСИЯ_windows_x64.msi /qn COLLECTOR_URL=https://… CENTER_FINGERPRINT=… REG_CODE=…
      Без REG_CODE служба ставится, но не запускается (регистрация позже: surveyscan-agent register …, затем start-service).
      Удаление оставляет регистрацию и очередь (%ProgramData%\SurveyScan\agent); REMOVE_DATA=1 — удаляет и их. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">

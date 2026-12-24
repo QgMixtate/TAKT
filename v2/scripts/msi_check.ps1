@@ -31,9 +31,10 @@ $components = @(
 )
 foreach ($c in $components) {
   $name = "surveyscan-$($c.Kind)"
+  $file = "takt-$($c.Kind)"  # C56.01: имя MSI — takt-*, exe и служба — прежние
   # имена переменных в PowerShell без учёта регистра: $msi1/$msi2, не $v1 (затирал бы параметр -V1)
-  $msi1 = @(Get-ChildItem -LiteralPath $V1 | Where-Object { $_.Name -like "${name}_*_windows_x64.msi" }).FullName
-  $msi2 = @(Get-ChildItem -LiteralPath $V2 | Where-Object { $_.Name -like "${name}_*_windows_x64.msi" }).FullName
+  $msi1 = @(Get-ChildItem -LiteralPath $V1 | Where-Object { $_.Name -like "${file}_*_windows_x64.msi" }).FullName
+  $msi2 = @(Get-ChildItem -LiteralPath $V2 | Where-Object { $_.Name -like "${file}_*_windows_x64.msi" }).FullName
   if (@($msi1).Count -ne 1 -or @($msi2).Count -ne 1) { Fail "$name — MSI не найден однозначно: $msi1 / $msi2" }
   $exe = Join-Path $env:ProgramFiles "SurveyScan\$($c.Dir)\$name.exe"
   $data = Join-Path $env:ProgramData "SurveyScan\$($c.Kind)"

@@ -263,13 +263,13 @@ def sbom(payload, versions, go):
             'packages': packages, 'relationships': relationships}
 
 
-# C52.04: файлы установки (scripts/packages.py) — только известные имена текущей версии; Go-агент в Web не раздаётся
+# C52.04, C56.01 (takt-*): файлы установки (scripts/packages.py) — только известные имена текущей версии; Go-агент в Web не раздаётся
 INSTALLER_PATTERNS = [
-    (r'surveyscan-(agent|collector)_(?P<v>[^_]+)_linux_amd64\.tar\.gz', 'linux', 'amd64', 'tar.gz'),
-    (r'surveyscan-(agent|collector)_(?P<v>[^_]+)-1_amd64\.deb', 'linux', 'amd64', 'deb'),
-    (r'surveyscan-(agent|collector)-(?P<v>[^_]+)-1\.x86_64\.rpm', 'linux', 'amd64', 'rpm'),
-    (r'surveyscan-(agent|collector)_(?P<v>[^_]+)_windows_x64\.msi', 'windows', 'x64', 'msi'),
-    (r'surveyscan-(agent|collector)_(?P<v>[^_]+)_windows_x64\.zip', 'windows', 'x64', 'zip'),
+    (r'takt-(agent|collector)_(?P<v>[^_]+)_linux_amd64\.tar\.gz', 'linux', 'amd64', 'tar.gz'),
+    (r'takt-(agent|collector)_(?P<v>[^_]+)-1_amd64\.deb', 'linux', 'amd64', 'deb'),
+    (r'takt-(agent|collector)-(?P<v>[^_]+)-1\.x86_64\.rpm', 'linux', 'amd64', 'rpm'),
+    (r'takt-(agent|collector)_(?P<v>[^_]+)_windows_x64\.msi', 'windows', 'x64', 'msi'),
+    (r'takt-(agent|collector)_(?P<v>[^_]+)_windows_x64\.zip', 'windows', 'x64', 'zip'),
     (r'surveyscan-(portable)_(?P<v>[^_]+)_linux_amd64', 'linux', 'amd64', 'bin'),
     (r'surveyscan-(portable)_(?P<v>[^_]+)_windows_x64\.exe', 'windows', 'x64', 'exe'),
 ]

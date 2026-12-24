@@ -81,7 +81,7 @@ func TestLinuxInstallDeb(t *testing.T) {
 			return "x86_64\n", nil
 		case strings.HasPrefix(cmd, "if command -v dpkg"):
 			return "deb\n", nil
-		case cmd == "systemctl is-active surveyscan-agent":
+		case cmd == "systemctl is-active takt-agent":
 			return "active\n", nil
 		}
 		return "", nil
@@ -112,7 +112,7 @@ func TestLinuxInstallDeb(t *testing.T) {
 	if !strings.Contains(env, "COLLECTOR_URL=https://10.0.0.2:8443\n") || !strings.Contains(env, "REG_CODE="+code+"\n") || !strings.Contains(env, "CENTER_FINGERPRINT=") {
 		t.Fatalf("register.env %q", env)
 	}
-	if !strings.Contains(install, "/etc/surveyscan-agent/register.env") || !strings.Contains(install, "dpkg -i") {
+	if !strings.Contains(install, "/etc/takt-agent/register.env") || !strings.Contains(install, "dpkg -i") {
 		t.Fatalf("install command %q", install)
 	}
 }
@@ -150,7 +150,7 @@ func TestLinuxInstallFailures(t *testing.T) {
 				if c.installErr {
 					return "", errors.New("exit 1")
 				}
-			case cmd == "systemctl is-active surveyscan-agent":
+			case cmd == "systemctl is-active takt-agent":
 				if c.active {
 					return "active", nil
 				}
@@ -270,7 +270,7 @@ func TestDirectCollectorInstall(t *testing.T) {
 			return "x86_64\n", nil
 		case strings.HasPrefix(cmd, "if command -v dpkg"):
 			return "deb\n", nil
-		case cmd == "systemctl is-active surveyscan-collector":
+		case cmd == "systemctl is-active takt-collector":
 			return "active\n", nil
 		case strings.Contains(cmd, "/api/v1/registration/ca"):
 			return "TCPOK\n", nil // на узле нет curl/wget — только соединение
@@ -301,18 +301,18 @@ func TestDirectCollectorInstall(t *testing.T) {
 	if r := m.RunDirect(context.Background(), d); !r.OK || r.Step != "verified" {
 		t.Fatalf("linux %+v", r)
 	}
-	env := string(sh.stdins["umask 077 && cat > '/tmp/surveyscan-collector-"+d.Job.ID+".env'"])
+	env := string(sh.stdins["umask 077 && cat > '/tmp/takt-collector-"+d.Job.ID+".env'"])
 	if !strings.Contains(env, "CENTER_URL=https://center.example\n") || !strings.Contains(env, "REG_CODE="+code) {
 		t.Fatalf("env %q %v", env, sh.cmds)
 	}
-	if all := strings.Join(sh.cmds, "\n"); !strings.Contains(all, "/etc/surveyscan-collector/register.env") || strings.Contains(all, "surveyscan-agent") {
+	if all := strings.Join(sh.cmds, "\n"); !strings.Contains(all, "/etc/takt-collector/register.env") || strings.Contains(all, "takt-agent") {
 		t.Fatal(all)
 	}
 	d.Job.Kind, d.Job.Port = "winrm", 5986
 	if r := m.RunDirect(context.Background(), d); !r.OK {
 		t.Fatalf("windows %+v", r)
 	}
-	if all := strings.Join(ps.scripts, "\n"); !strings.Contains(all, "'CENTER_URL=https://center.example'") || !strings.Contains(all, "surveyscan-collector-") {
+	if all := strings.Join(ps.scripts, "\n"); !strings.Contains(all, "'CENTER_URL=https://center.example'") || !strings.Contains(all, "takt-collector-") {
 		t.Fatal(all)
 	}
 	d.Component = "portable"
@@ -364,7 +364,7 @@ func TestCollectorCenterCheck(t *testing.T) {
 				return "x86_64\n", nil
 			case strings.HasPrefix(cmd, "if command -v dpkg"):
 				return "deb\n", nil
-			case cmd == "systemctl is-active surveyscan-collector":
+			case cmd == "systemctl is-active takt-collector":
 				return "active\n", nil
 			case strings.Contains(cmd, "/api/v1/registration/ca"):
 				return tc.linux, nil

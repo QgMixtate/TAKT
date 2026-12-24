@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C52.04: пакеты агента (Rust) и collector (Go) — deb, rpm, tar.gz (Linux), MSI и zip (Windows x64) — из уже собранных
+"""C52.04, C56.01: пакеты агента (Rust) и collector (Go) — takt-agent, takt-collector, — deb, rpm, tar.gz (Linux), MSI и zip (Windows x64) — из уже собранных
 бинарников.
 
   python3 scripts/packages.py --version 0.0.0-c13 [--dist .dist] [--output .dist/packages]
@@ -80,7 +80,7 @@ def windows(kind, dist, version, out):
     if not exe.is_file():
         raise SystemExit(f'нет {exe} (make build / make rust)')
     require_version(exe, version)
-    name = f'surveyscan-{kind}'
+    name = f'takt-{kind}'  # C56.01: имя файла; служба и каталоги Windows — прежние (SurveyscanAgent, %ProgramData%\SurveyScan)
     msi = out / f'{name}_{version}_windows_x64.msi'
     p = subprocess.run([os.environ.get('WIXL', 'wixl'), '-a', 'x64', '-D', f'MsiVersion={msi_version(version)}', '-D', f'Version={version}',
                         '-D', f'{var}={exe}', '-o', str(msi), str(ROOT / f'packaging/windows/{kind}.wxs')], capture_output=True, text=True, timeout=600)
@@ -229,13 +229,26 @@ def epoch():
     return int(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else 0
 
 
-def tarball(kind, binary, version, out, mtime):
+# C56.01: последняя версия упаковки с прежними именами surveyscan-* — только для проверок замены пакетов в CI
+LEGACY_PACKAGING_REV = '4e241b3'
+
+
+def legacy_packaging(dest):
+    """packaging/linux прежнего выпуска (surveyscan-agent, surveyscan-collector) из git в dest."""
+    dest.mkdir(parents=True, exist_ok=True)
+    tar = subprocess.run(['git', 'archive', LEGACY_PACKAGING_REV, 'packaging/linux/agent', 'packaging/linux/collector'],
+                         cwd=ROOT, capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        t.extractall(dest, filter='data')
+    return dest / 'packaging/linux'
+
+
+def tarball(kind, binary, version, out, mtime, packaging=PACKAGING, name=None):
     """tar.gz для установки без менеджера пакетов: бинарник, setup, unit-файлы, пример register.env."""
-    name = f'surveyscan-{kind}'
-    files = [(binary, f'bin/{name}', 0o755), (PACKAGING / kind / f'{name}-setup', f'sbin/{name}-setup', 0o755),
-             (PACKAGING / kind / f'{name}.service', f'systemd/{name}.service', 0o644),
-             (PACKAGING / kind / f'{name}-register.service', f'systemd/{name}-register.service', 0o644),
-             (PACKAGING / kind / 'register.env.example', 'register.env.example', 0o644)]
+    files = [(binary, f'bin/{name}', 0o755), (packaging / kind / f'{name}-setup', f'sbin/{name}-setup', 0o755),
+             (packaging / kind / f'{name}.service', f'systemd/{name}.service', 0o644),
+             (packaging / kind / f'{name}-register.service', f'systemd/{name}-register.service', 0o644),
+             (packaging / kind / 'register.env.example', 'register.env.example', 0o644)]
     target = out / f'{name}_{version}_linux_amd64.tar.gz'
     prefix = f'{name}-{version}'
     with tarfile.open(target, 'w:gz', format=tarfile.PAX_FORMAT) as t:
@@ -247,7 +260,7 @@ def tarball(kind, binary, version, out, mtime):
     return target
 
 
-def build(version, dist, out, with_windows=True, only_windows=False):
+def build(version, dist, out, with_windows=True, only_windows=False, packaging=PACKAGING):
     pv = package_version(version)
     out.mkdir(parents=True, exist_ok=True)
     for old in out.iterdir():
@@ -265,8 +278,8 @@ def build(version, dist, out, with_windows=True, only_windows=False):
         require_version(binary, version)
         env = dict(os.environ, SOURCE_DATE_EPOCH=str(mtime))
         # подстановка ${…} — здесь: nfpm раскрывает переменные не во всех полях (contents.src — нет)
-        config = (PACKAGING / kind / 'nfpm.yaml').read_text()
-        for key, value in {'VERSION': pv, 'ARCH': 'amd64', 'BINARY': str(binary), 'PACKAGING': str(PACKAGING)}.items():
+        config = (packaging / kind / 'nfpm.yaml').read_text()
+        for key, value in {'VERSION': pv, 'ARCH': 'amd64', 'BINARY': str(binary), 'PACKAGING': str(packaging)}.items():
             config = config.replace('${' + key + '}', value)
         rendered = out / f'.nfpm-{kind}.yaml'
         rendered.write_text(config)
@@ -277,7 +290,7 @@ def build(version, dist, out, with_windows=True, only_windows=False):
                 sys.stderr.write(p.stdout + p.stderr)
                 raise SystemExit(f'nfpm {kind} {packager}: код {p.returncode}')
         rendered.unlink()
-        produced.append(tarball(kind, binary, version, out, mtime))
+        produced.append(tarball(kind, binary, version, out, mtime, packaging, re.search(r'^name: (\S+)$', config, re.M).group(1)))
         if with_windows:
             windows(kind, dist, version, out)
     # Rust-portable — один файл без установки (C52.03): кладётся рядом с пакетами для раздачи из Web

@@ -1,0 +1,17 @@
+# C52.04: массовая установка (Ansible и т. п.) — регистрация по /etc/takt-collector/register.env один раз;
+# после успеха файл с кодом удаляется, служба collector запускается.
+[Unit]
+Description=SurveyScan collector registration by code (C52)
+ConditionPathExists=/etc/takt-collector/register.env
+ConditionPathExists=!/etc/takt-collector/collector.json
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/takt-collector-setup --env /etc/takt-collector/register.env
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

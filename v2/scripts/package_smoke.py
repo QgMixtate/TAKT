@@ -19,10 +19,10 @@ IMAGES = {'debian:11': 'deb', 'debian:12': 'deb', 'ubuntu:20.04': 'deb', 'ubuntu
           'rockylinux:8': 'rpm', 'rockylinux:9': 'rpm', 'almalinux:9': 'rpm', 'alt:p10': 'rpm'}
 
 
-def run_image(image, fmt, v1, v2):
+def run_image(image, fmt, v1, v2, v0):
     script = ROOT / 'scripts/package_install_check.sh'
-    cmd = ['docker', 'run', '--rm', '--network', 'none', '-v', f'{v1}:/v1:ro', '-v', f'{v2}:/v2:ro', '-v', f'{script}:/check.sh:ro',
-           image, 'sh', '/check.sh', fmt, '/v1', '/v2']
+    cmd = ['docker', 'run', '--rm', '--network', 'none', '-v', f'{v1}:/v1:ro', '-v', f'{v2}:/v2:ro', '-v', f'{v0}:/v0:ro', '-v', f'{script}:/check.sh:ro',
+           image, 'sh', '/check.sh', fmt, '/v1', '/v2', '/v0']
     for attempt in range(3):  # docker hub иногда отвечает отказом на HEAD — повтор
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if p.returncode == 0 or 'failed to resolve reference' not in p.stderr:
@@ -46,15 +46,17 @@ def main():
         images[name] = fmt or 'rpm'
     checks, failed = [], []
     with tempfile.TemporaryDirectory() as tmp:
-        v1, v2 = Path(tmp, 'v1'), Path(tmp, 'v2')
+        v1, v2, v0 = Path(tmp, 'v1'), Path(tmp, 'v2'), Path(tmp, 'v0')
+        # C56.01: прежние пакеты surveyscan-* — из упаковки прежнего выпуска (git), те же бинарники
+        packages.build(o.version, ROOT / '.dist', v0, with_windows=False, packaging=packages.legacy_packaging(Path(tmp, 'legacy')))
         packages.build(o.version, ROOT / '.dist', v1, with_windows=False)
         packages.SKIP_VERSION_CHECK = True  # №190: пакет-«обновление» .1 собирается из тех же бинарников — версия не совпадёт намеренно
         packages.build(o.version + '.1', ROOT / '.dist', v2, with_windows=False)
         packages.SKIP_VERSION_CHECK = False
         for image, fmt in images.items():
-            p = run_image(image, fmt, v1, v2)
+            p = run_image(image, fmt, v1, v2, v0)
             if p.returncode == 0 and p.stdout.strip().endswith('PASS'):
-                checks.append(f'{image} ({fmt}): install, service user and 0700 directories, binary runs, setup refuses non-root and '
+                checks.append(f'{image} ({fmt}): takt-* replaces surveyscan-* keeping registration, queue and config paths; install, service user and 0700 directories, binary runs, setup refuses non-root and '
                               'unknown register.env keys without executing it, upgrade keeps registration, remove keeps data'
                               + (', purge removes data and user' if fmt == 'deb' else ', reinstall picks up registration'))
             else:

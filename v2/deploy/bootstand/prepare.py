@@ -48,7 +48,7 @@ for source, name, mode in [('bao.pem', 'server.pem', 0o644), ('bao.key', 'server
 shutil.copyfile('/bootstrap/infra-ca.pem', root / 'usr/local/share/ca-certificates/surveyscan-boot.crt')
 subprocess.run(['chroot', str(root), 'update-ca-certificates'], check=True, stdout=subprocess.DEVNULL)
 driver = root / 'etc/systemd/system/surveyscan-boot-proof.service'
-driver.write_text('[Unit]\nDescription=Isolated VM test operator (not product auto-unseal)\nWants=postgresql.service surveyscan-bao.service\nAfter=postgresql.service surveyscan-bao.service surveyscan-server.service surveyscan-collector.service surveyscan-agent.service\n[Service]\nType=simple\nExecStart=/usr/bin/python3 /usr/local/lib/surveyscan-boot/guest.py\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\nTimeoutStartSec=600\n[Install]\nWantedBy=multi-user.target\n')
+driver.write_text('[Unit]\nDescription=Isolated VM test operator (not product auto-unseal)\nWants=postgresql.service surveyscan-bao.service\nAfter=postgresql.service surveyscan-bao.service surveyscan-server.service surveyscan-collector.service takt-agent.service\n[Service]\nType=simple\nExecStart=/usr/bin/python3 /usr/local/lib/surveyscan-boot/guest.py\nStandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\nTimeoutStartSec=600\n[Install]\nWantedBy=multi-user.target\n')
 for name in ('postgresql.service', 'surveyscan-bao.service', 'surveyscan-boot-proof.service'):
     subprocess.run(['systemctl', '--root=' + str(root), 'enable', name], check=True, stdout=subprocess.DEVNULL)
 # Nginx starts only after its explicit TLS/static/API configuration is provisioned by the test operator.

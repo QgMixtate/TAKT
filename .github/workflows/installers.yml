@@ -39,7 +39,7 @@ jobs:
         run: |
           python3 scripts/packages.py --any-binary-version --version 0.0.0-c13 --only-windows --output .dist/msi/v1
           python3 scripts/packages.py --any-binary-version --version 0.0.0-c13.1 --only-windows --output .dist/msi/v2
-          msiinfo export .dist/msi/v1/surveyscan-agent_0.0.0-c13_windows_x64.msi Property | grep -q 'MsiHiddenProperties	REG_CODE'
+          msiinfo export .dist/msi/v1/takt-agent_0.0.0-c13_windows_x64.msi Property | grep -q 'MsiHiddenProperties	REG_CODE'
       - uses: actions/upload-artifact@v4
         with:
           name: msi-${{ github.sha }}

@@ -155,7 +155,7 @@ def main():
         # C52.04: файлы установки входят в подписанный выпуск; неизвестный файл и чужая версия — отказ
         packs = work / 'installers'
         packs.mkdir()
-        for name in (f'surveyscan-agent_{version}_windows_x64.msi', f'surveyscan-collector_{version.replace("-", "~")}-1_amd64.deb',
+        for name in (f'takt-agent_{version}_windows_x64.msi', f'takt-collector_{version.replace("-", "~")}-1_amd64.deb',
                      f'surveyscan-portable_{version}_windows_x64.exe', 'SHA256SUMS'):
             (packs / name).write_bytes(os.urandom(256))
         with_installers = work / 'bundle-installers'
@@ -169,9 +169,9 @@ def main():
         release.install(with_installers, public, staged)
         assert (staged / 'opt/surveyscan/releases' / version / 'installers/index.json').is_file()
         assert (staged / 'opt/surveyscan/releases' / version / 'release-manifest.json').is_file()
-        (packs / f'surveyscan-agent_9.9.9_windows_x64.msi').write_bytes(b'x')
+        (packs / f'takt-agent_9.9.9_windows_x64.msi').write_bytes(b'x')
         refused(lambda: release.build(work / 'bad-version', version, release.ROOT / '.dist', release.ROOT / 'web/dist', Path(os.environ['GO']), installers=packs))
-        (packs / f'surveyscan-agent_9.9.9_windows_x64.msi').unlink()
+        (packs / f'takt-agent_9.9.9_windows_x64.msi').unlink()
         (packs / 'surveyscan-agent-go.exe').write_bytes(b'x')
         refused(lambda: release.build(work / 'bad-name', version, release.ROOT / '.dist', release.ROOT / 'web/dist', Path(os.environ['GO']), installers=packs))
         checks.append('C52.04 installers (MSI, deb, portable) ship inside the signed release with index.json, staged next to release-manifest; foreign version or unknown file refused')

@@ -99,7 +99,7 @@ def save(path, data, mode=0o600):
         os.fsync(stream.fileno())
 
 
-def queue_diagnostics(agent=Path('/var/lib/surveyscan-agent/spool'), collector=Path('/var/lib/surveyscan-collector/spool')):
+def queue_diagnostics(agent=Path('/var/lib/takt-agent/spool'), collector=Path('/var/lib/surveyscan-collector/spool')):
     # Counts and a closed reason vocabulary only; never IDs, raw frames or logs.
     out = {}
     reasons = {k: 0 for k in ('SCHEMA_INVALID', 'SEQUENCE_CONFLICT', 'SOURCE_NOT_AUTHORIZED', 'other')}
@@ -296,16 +296,16 @@ def first_boot(seed):
     code, registration, _ = request(8443, tls, 'POST', '/api/v1/registration-codes', {'source_kind': 'agent', 'site_id': seed['site'],
         'collector_source_id': source, 'inventory_platform': 'linux/amd64', 'max_uses': 1, 'ttl_hours': 1, 'comment': 'boot stand'}, user_headers)
     assert code == 201
-    Path('/etc/surveyscan-agent').mkdir(mode=0o700, exist_ok=True)
-    save('/etc/surveyscan-agent/register.env', 'COLLECTOR_URL=https://127.0.0.1:8445\nCENTER_FINGERPRINT=' + fingerprint + '\nREG_CODE=' + registration['code'] + '\n')
-    command(['dpkg', '-i', str(SEED / 'surveyscan-agent.deb')], timeout=180)
-    until(lambda: subprocess.run(['systemctl', 'is-active', '--quiet', 'surveyscan-agent.service']).returncode == 0, 'packaged agent did not register and start')
-    assert not Path('/etc/surveyscan-agent/register.env').exists()
-    prep = json.loads(Path('/var/lib/surveyscan-agent/preparation.json').read_text())
+    Path('/etc/takt-agent').mkdir(mode=0o700, exist_ok=True)
+    save('/etc/takt-agent/register.env', 'COLLECTOR_URL=https://127.0.0.1:8445\nCENTER_FINGERPRINT=' + fingerprint + '\nREG_CODE=' + registration['code'] + '\n')
+    command(['dpkg', '-i', str(SEED / 'takt-agent.deb')], timeout=180)
+    until(lambda: subprocess.run(['systemctl', 'is-active', '--quiet', 'takt-agent.service']).returncode == 0, 'packaged agent did not register and start')
+    assert not Path('/etc/takt-agent/register.env').exists()
+    prep = json.loads(Path('/var/lib/takt-agent/preparation.json').read_text())
     phase('first_agent_delivery')
-    command(['systemctl', 'enable', '--now', 'surveyscan-agent.service'])
+    command(['systemctl', 'enable', '--now', 'takt-agent.service'])
     until(lambda: sql('SELECT count(*) FROM inventory.observations') == '1', 'first systemd inventory missing')
-    until(lambda: not list(Path('/var/lib/surveyscan-agent/spool').glob('*.pending')) and not list((collector / 'spool').glob('*.pending')), 'first signed ACK missing')
+    until(lambda: not list(Path('/var/lib/takt-agent/spool').glob('*.pending')) and not list((collector / 'spool').glob('*.pending')), 'first signed ACK missing')
     asset = sql('SELECT asset_uid::text FROM assets.assets')
     phase('first_edge_start')
     for name in ('edge.pem', 'edge.key'):
@@ -320,9 +320,9 @@ def first_boot(seed):
     # Leave a real packet durable on both hops, then reboot the kernel with all services enabled.
     phase('first_pre_reboot_pending')
     command(['systemctl', 'stop', 'surveyscan-server.service'])
-    command(['systemctl', 'restart', 'surveyscan-agent.service'])
-    until(lambda: list(Path('/var/lib/surveyscan-agent/spool').glob('*.pending')) and list((collector / 'spool').glob('*.pending')), 'pre-reboot pending missing')
-    pending = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('/var/lib/surveyscan-agent/spool').glob('*.pending')}
+    command(['systemctl', 'restart', 'takt-agent.service'])
+    until(lambda: list(Path('/var/lib/takt-agent/spool').glob('*.pending')) and list((collector / 'spool').glob('*.pending')), 'pre-reboot pending missing')
+    pending = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('/var/lib/takt-agent/spool').glob('*.pending')}
     save(STATE, {'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'asset_uid': asset, 'source_id': prep['source_id'], 'cookie': cookie, 'pending': pending})
     print('SURVEYSCAN_BOOT_PHASE actual_kernel_reboot_requested', flush=True)
     command(['systemctl', 'reboot'])
@@ -335,7 +335,7 @@ def second_boot(seed):
     assert old['boot_id'] != Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     assert Path('/proc/1/comm').read_text().strip() == 'systemd'
     CHECKS.append('real QEMU kernel reboot changes boot_id; PID1 is systemd, not a static parser/container init')
-    services = ('postgresql', 'surveyscan-bao', 'surveyscan-migrate', 'surveyscan-server', 'surveyscan-collector', 'surveyscan-agent', 'nginx')
+    services = ('postgresql', 'surveyscan-bao', 'surveyscan-migrate', 'surveyscan-server', 'surveyscan-collector', 'takt-agent', 'nginx')
     for name in services:
         until(lambda name=name: subprocess.run(['systemctl', 'is-active', '--quiet', name + '.service']).returncode == 0, 'service did not autostart: ' + name)
         command(['systemctl', 'is-enabled', name + '.service']) if name != 'surveyscan-migrate' else None
@@ -364,7 +364,7 @@ def second_boot(seed):
     phase('second_inventory_resume')
     until(lambda: int(sql('SELECT count(*) FROM inventory.observations')) >= 3, 'autostart did not continue source inventory')
     phase('second_queue_drain')
-    until(lambda: not list(Path('/var/lib/surveyscan-agent/spool').glob('*.pending')) and not list(Path('/var/lib/surveyscan-collector/spool').glob('*.pending')), 'reboot queues did not drain')
+    until(lambda: not list(Path('/var/lib/takt-agent/spool').glob('*.pending')) and not list(Path('/var/lib/surveyscan-collector/spool').glob('*.pending')), 'reboot queues did not drain')
     assert sql('SELECT asset_uid::text FROM assets.assets') == old['asset_uid']
     assert sql('SELECT count(*) FROM assets.assets') == '1'
     assert int(sql('SELECT max(source_sequence)::text FROM inventory.observations')) >= 3
