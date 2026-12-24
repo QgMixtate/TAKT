@@ -5,8 +5,8 @@
 set -e
 NAME=surveyscan-agent
 case "${1:-}" in configure|1|2|"") ;; *) exit 0 ;; esac
-if ! getent group $NAME >/dev/null 2>&1; then groupadd --system $NAME; fi
-if ! getent passwd $NAME >/dev/null 2>&1; then
+if ! grep -q "^$NAME:" /etc/group; then groupadd --system $NAME; fi
+if ! id $NAME >/dev/null 2>&1; then
   shell=/usr/sbin/nologin; [ -x $shell ] || shell=/sbin/nologin
   useradd --system --gid $NAME --home-dir /var/lib/$NAME --no-create-home --shell $shell --comment "SurveyScan" $NAME
 fi

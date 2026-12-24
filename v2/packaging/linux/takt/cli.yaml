@@ -1,0 +1,18 @@
+# C56.01: пакет takt-cli (deb, rpm; один на все ОС). Сборка: scripts/packages.py подставляет ${VERSION}, ${ARCH}, ${SRC}, ${PACKAGING}.
+name: takt-cli
+version: ${VERSION}
+version_schema: none
+release: "1"
+arch: ${ARCH}
+platform: linux
+maintainer: "ТАКТ"
+description: "TAKT command-line client (taktctl)"
+vendor: "ТАКТ"
+homepage: "https://github.com/QgMixtate/TAKT"
+license: "Proprietary"
+section: admin
+priority: optional
+contents:
+  - src: ${SRC}/surveyscanctl
+    dst: /usr/bin/taktctl
+    file_info: {mode: 0755}

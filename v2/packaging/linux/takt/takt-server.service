@@ -1,0 +1,45 @@
+# C56.01: пакет takt-server; настройка (/etc/takt-server: server.env, pg_password, machine.json, bao.json, bao_token, server.key) — takt-install (C56.02).
+[Unit]
+Description=TAKT center server (C56)
+Wants=network-online.target
+After=network-online.target
+Requires=takt-migrate.service
+After=takt-migrate.service takt-bao.service
+StartLimitIntervalSec=120
+StartLimitBurst=8
+
+[Service]
+Type=simple
+User=takt-server
+Group=takt-server
+StateDirectory=takt-server
+StateDirectoryMode=0700
+LoadCredential=pg_password:/etc/takt-server/pg_password
+LoadCredential=machine_config:/etc/takt-server/machine.json
+LoadCredential=bao_config:/etc/takt-server/bao.json
+LoadCredential=bao_token:/etc/takt-server/bao_token
+LoadCredential=server_key:/etc/takt-server/server.key
+EnvironmentFile=/etc/takt-server/server.env
+Environment=SURVEYSCAN_V2_DATABASE_PASSWORD_FILE=%d/pg_password
+Environment=SURVEYSCAN_V2_MACHINE_CONFIG=%d/machine_config
+ExecStart=/opt/takt/bin/takt-server serve
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

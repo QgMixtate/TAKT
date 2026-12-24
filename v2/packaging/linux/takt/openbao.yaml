@@ -1,0 +1,34 @@
+# C56.01: пакет takt-openbao (deb, rpm; один на все ОС). Сборка: scripts/packages.py подставляет ${VERSION}, ${ARCH}, ${SRC}, ${PACKAGING}.
+name: takt-openbao
+version: ${VERSION}
+version_schema: none
+release: "1"
+arch: ${ARCH}
+platform: linux
+maintainer: "ТАКТ"
+description: "OpenBao for TAKT center (upstream static binary, pinned)"
+vendor: "ТАКТ"
+homepage: "https://github.com/QgMixtate/TAKT"
+license: "MPL-2.0"
+section: admin
+priority: optional
+contents:
+  - src: ${SRC}/bao
+    dst: /opt/takt/bin/bao
+    file_info: {mode: 0755}
+  - src: ${PACKAGING}/takt/takt-bao.service
+    dst: /usr/lib/systemd/system/takt-bao.service
+    file_info: {mode: 0644}
+  - src: ${PACKAGING}/takt/bao.hcl
+    dst: /usr/share/takt/openbao/bao.hcl
+    file_info: {mode: 0644}
+scripts:
+  preinstall: ${PACKAGING}/takt/preinstall.sh
+  postinstall: ${PACKAGING}/takt/postinstall.sh
+  preremove: ${PACKAGING}/takt/preremove.sh
+  postremove: ${PACKAGING}/takt/postremove.sh
+overrides:
+  rpm:
+    depends: [shadow-utils]
+  deb:
+    depends: [passwd]

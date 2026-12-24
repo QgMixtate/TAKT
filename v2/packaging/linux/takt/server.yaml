@@ -1,0 +1,44 @@
+# C56.01: пакет takt-server (deb, rpm; один на все ОС). Сборка: scripts/packages.py подставляет ${VERSION}, ${ARCH}, ${SRC}, ${PACKAGING}.
+name: takt-server
+version: ${VERSION}
+version_schema: none
+release: "1"
+arch: ${ARCH}
+platform: linux
+maintainer: "ТАКТ"
+description: "TAKT center: server (API, background work, migrations) and Web"
+vendor: "ТАКТ"
+homepage: "https://github.com/QgMixtate/TAKT"
+license: "Proprietary"
+section: admin
+priority: optional
+contents:
+  - src: ${SRC}/surveyscan-server
+    dst: /opt/takt/bin/takt-server
+    file_info: {mode: 0755}
+  - src: ${SRC}/contracts
+    dst: /opt/takt/contracts
+    type: tree
+  - src: ${SRC}/web
+    dst: /opt/takt/web
+    type: tree
+  - src: ${PACKAGING}/takt/takt-server.service
+    dst: /usr/lib/systemd/system/takt-server.service
+    file_info: {mode: 0644}
+  - src: ${PACKAGING}/takt/takt-migrate.service
+    dst: /usr/lib/systemd/system/takt-migrate.service
+    file_info: {mode: 0644}
+  - src: ${PACKAGING}/takt/nginx-takt.conf
+    dst: /usr/share/takt/nginx/takt.conf
+    file_info: {mode: 0644}
+scripts:
+  preinstall: ${PACKAGING}/takt/preinstall.sh
+  postinstall: ${PACKAGING}/takt/postinstall.sh
+  preremove: ${PACKAGING}/takt/preremove.sh
+  postremove: ${PACKAGING}/takt/postremove.sh
+overrides:
+  rpm:
+    depends: [shadow-utils]
+  deb:
+    depends: [passwd]
+    recommends: [nginx]

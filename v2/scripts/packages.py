@@ -9,7 +9,7 @@
 Пакеты Linux собирает nfpm (из PATH, $NFPM или `go run` закреплённой версии), MSI — wixl (msitools).
 Версия deb/rpm — версия выпуска, «-» заменяется на «~» (rpm не допускает «-»; «~» сортируется раньше финальной).
 Версия MSI — числовая (msi_version). В каталоге результата — SHA256SUMS. --no-windows — только Linux."""
-import argparse, hashlib, io, os, re, shutil, subprocess, sys, tarfile, zipfile
+import argparse, hashlib, io, os, re, shutil, struct, subprocess, sys, tarfile, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +106,103 @@ def windows(kind, dist, version, out):
         z.writestr(info, exe.read_bytes())
 
 
+# C56.01: пакеты центра (один deb + один rpm на все ОС, /opt/takt). Переменные скриптов packaging/linux/takt/*.sh:
+# NAME — пакет, USER — пользователь службы, UNITS — службы по порядку запуска, READY — файл настройки, без которого не стартуют.
+CENTER = {
+    'server': {'NAME': 'takt-server', 'USER': 'takt-server', 'UNITS': 'takt-migrate.service takt-server.service', 'READY': '/etc/takt-server/server.env'},
+    'openbao': {'NAME': 'takt-openbao', 'USER': 'takt-bao', 'UNITS': 'takt-bao.service', 'READY': '/etc/takt-bao/bao.hcl'},
+    'victoriametrics': {'NAME': 'takt-victoriametrics', 'USER': 'takt-victoriametrics', 'UNITS': 'takt-victoriametrics.service', 'READY': ''},
+    'cli': None,
+}
+# Сторонние статические бинарники — из закреплённых образов (те же, что в compose.yaml и CI).
+THIRDPARTY = {
+    'bao': ('openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f', '/usr/bin/bao'),
+    'victoria-metrics-prod': ('victoriametrics/victoria-metrics:v1.106.1@sha256:54b283129634239db62798fd8d92e8d8d4372a0b114e72967eb233dbb264ff53', '/victoria-metrics-prod'),
+}
+
+
+def require_static(binary):
+    """Статический ELF: пакет один на все ОС, а glibc на Astra 1.7, Rocky 8, Alt p10 старее сборочной (разведка C56)."""
+    h = binary.read_bytes()
+    if h[:5] != b'\x7fELF\x02':
+        raise SystemExit(f'{binary}: не ELF64')
+    phoff, = struct.unpack_from('<Q', h, 0x20)
+    size, count = struct.unpack_from('<HH', h, 0x36)
+    if any(struct.unpack_from('<I', h, phoff + i * size)[0] == 3 for i in range(count)):  # PT_INTERP — нужен динамический загрузчик
+        raise SystemExit(f'{binary}: не статический ELF (сборка CGO_ENABLED=0 / musl)')
+
+
+def thirdparty(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, (image, path) in THIRDPARTY.items():
+        target = directory / name
+        if target.is_file():
+            continue
+        c = subprocess.run(['docker', 'create', image], capture_output=True, text=True, timeout=600)
+        if c.returncode != 0:
+            raise SystemExit(f'docker create {image}: {c.stderr.strip()}')
+        cid = c.stdout.strip()
+        try:
+            subprocess.run(['docker', 'cp', f'{cid}:{path}', str(target)], check=True, timeout=600)
+        finally:
+            subprocess.run(['docker', 'rm', cid], capture_output=True, timeout=120)
+
+
+def center(version, dist, web, third, out):
+    """C56.01: takt-server (server, Web, контракты, службы), takt-cli, takt-openbao, takt-victoriametrics."""
+    pv = package_version(version)
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.iterdir():
+        if old.is_file():
+            old.unlink()
+    if not (web / 'index.html').is_file():
+        raise SystemExit(f'нет {web}/index.html (cd web && npm run build)')
+    thirdparty(third)
+    src = out / '.src'
+    shutil.rmtree(src, ignore_errors=True)
+    src.mkdir()
+    for name in ('surveyscan-server', 'surveyscanctl'):
+        b = (dist / name).resolve()
+        if not b.is_file():
+            raise SystemExit(f'нет {b} (make build)')
+        require_version(b, version)
+        shutil.copyfile(b, src / name)
+    for name in THIRDPARTY:
+        shutil.copyfile(third / name, src / name)
+    shutil.copytree(dist / 'contracts', src / 'contracts')
+    shutil.copytree(web, src / 'web', symlinks=False)
+    for name in [*('surveyscan-server', 'surveyscanctl'), *THIRDPARTY]:
+        require_static(src / name)
+    env = dict(os.environ, SOURCE_DATE_EPOCH=str(epoch()))
+    for kind, vars_ in CENTER.items():
+        config = (PACKAGING / 'takt' / f'{kind}.yaml').read_text()
+        for key, value in {'VERSION': pv, 'ARCH': 'amd64', 'SRC': str(src), 'PACKAGING': str(out / '.packaging')}.items():
+            config = config.replace('${' + key + '}', value)
+        rendered = out / f'.nfpm-{kind}.yaml'
+        rendered.write_text(config)
+        # скрипты общие, переменные подставляются здесь (nfpm их не раскрывает)
+        scripts = out / '.packaging' / 'takt'
+        shutil.rmtree(scripts, ignore_errors=True)
+        shutil.copytree(PACKAGING / 'takt', scripts)
+        for f in scripts.glob('*.sh'):
+            text = f.read_text()
+            for key, value in (vars_ or {}).items():
+                text = text.replace('${' + key + '}', value)
+            f.write_text(text)
+        for packager in ('deb', 'rpm'):
+            p = subprocess.run(nfpm_command() + ['package', '--config', str(rendered), '--packager', packager, '--target', str(out)],
+                               env=env, capture_output=True, text=True, timeout=600)
+            if p.returncode != 0:
+                sys.stderr.write(p.stdout + p.stderr)
+                raise SystemExit(f'nfpm {kind} {packager}: код {p.returncode}')
+        rendered.unlink()
+    shutil.rmtree(src)
+    shutil.rmtree(out / '.packaging')
+    sums = [f'{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}' for f in sorted(out.iterdir()) if f.is_file() and f.name != 'SHA256SUMS']
+    (out / 'SHA256SUMS').write_text('\n'.join(sums) + '\n')
+    print('\n'.join(sums))
+
+
 def epoch():
     if os.environ.get('SOURCE_DATE_EPOCH'):
         return int(os.environ['SOURCE_DATE_EPOCH'])
@@ -191,9 +288,14 @@ def main():
     a.add_argument('--only-windows', action='store_true', help='только MSI и zip (сборка без Linux-бинарников)')
     a.add_argument('--any-binary-version', action='store_true',
                    help='только для тестовых сборок CI: не сверять версию бинарников с --version (№190)')
+    a.add_argument('--center', action='store_true', help='C56.01: пакеты центра takt-* (вместо агента и collector)')
+    a.add_argument('--web', type=Path, default=ROOT / 'web/dist', help='для --center: собранный Web')
+    a.add_argument('--thirdparty', type=Path, default=ROOT / '.dist/thirdparty', help='для --center: bao и victoria-metrics-prod')
     o = a.parse_args()
     global SKIP_VERSION_CHECK
     SKIP_VERSION_CHECK = o.any_binary_version
+    if o.center:
+        return center(o.version, o.dist, o.web, o.thirdparty, o.output or o.dist / 'center-packages')
     build(o.version, o.dist, o.output or o.dist / 'packages', not o.no_windows, o.only_windows)
 
 

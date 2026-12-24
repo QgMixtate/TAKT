@@ -1,0 +1,27 @@
+# C56.01: пакет takt-openbao; /etc/takt-bao/bao.hcl (образец — /usr/share/takt/openbao/bao.hcl) и ключ TLS (0600, владелец takt-bao) готовит takt-install.
+[Unit]
+Description=TAKT OpenBao (Raft; operator unseal or configured auto-unseal)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=takt-bao
+Group=takt-bao
+StateDirectory=takt-bao
+StateDirectoryMode=0700
+ExecStart=/opt/takt/bin/bao server -config=/etc/takt-bao/bao.hcl
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

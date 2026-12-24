@@ -1,0 +1,48 @@
+name: surveyscan-packages
+# C56.01: пакеты центра takt-* (deb, rpm — один на все ОС): установка, обновление N−1 → N, удаление в чистых контейнерах
+# Debian 12, Ubuntu 22.04/24.04, Rocky 8 (отказ: systemd 239) и 9, Alt p10/p11; systemd-analyze verify служб.
+on:
+  push:
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+  pull_request:
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: surveyscan-packages-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  center-packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: v2/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: v2/web/package-lock.json
+      - name: Web
+        run: cd web && npm ci --ignore-scripts --no-audit --no-fund && npm run build
+      - name: Packages N−1 and N (static binaries, pinned OpenBao and VictoriaMetrics)
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+          make build VERSION=0.0.0-c56.1 && python3 scripts/packages.py --center --version 0.0.0-c56.1 --output .dist/center-old
+          make build VERSION=0.0.0-c56.2 && python3 scripts/packages.py --center --version 0.0.0-c56.2 --output .dist/center-packages
+      - name: Install, upgrade, remove on every OS
+        run: python3 scripts/packages_os_smoke.py --old .dist/center-old --new .dist/center-packages
+      - name: Astra and RED OS images from their registries (reconnaissance, not blocking)
+        continue-on-error: true
+        run: |
+          for i in registry.astralinux.ru/library/astra/ubi17:latest registry.astralinux.ru/library/astra/ubi18:latest registry.red-soft.ru/ubi7/ubi:latest registry.red-soft.ru/ubi8/ubi:latest; do
+            if docker pull -q "$i"; then python3 scripts/packages_os_smoke.py --no-verify --old .dist/center-old --new .dist/center-packages --image "$i" || true
+            else echo "$i: недоступен"; fi
+          done

@@ -1,0 +1,31 @@
+# C56.01: пакет takt-victoriametrics (deb, rpm; один на все ОС). Сборка: scripts/packages.py подставляет ${VERSION}, ${ARCH}, ${SRC}, ${PACKAGING}.
+name: takt-victoriametrics
+version: ${VERSION}
+version_schema: none
+release: "1"
+arch: ${ARCH}
+platform: linux
+maintainer: "ТАКТ"
+description: "VictoriaMetrics single-node for TAKT center metrics (upstream static binary, pinned)"
+vendor: "ТАКТ"
+homepage: "https://github.com/QgMixtate/TAKT"
+license: "Apache-2.0"
+section: admin
+priority: optional
+contents:
+  - src: ${SRC}/victoria-metrics-prod
+    dst: /opt/takt/bin/victoria-metrics-prod
+    file_info: {mode: 0755}
+  - src: ${PACKAGING}/takt/takt-victoriametrics.service
+    dst: /usr/lib/systemd/system/takt-victoriametrics.service
+    file_info: {mode: 0644}
+scripts:
+  preinstall: ${PACKAGING}/takt/preinstall.sh
+  postinstall: ${PACKAGING}/takt/postinstall.sh
+  preremove: ${PACKAGING}/takt/preremove.sh
+  postremove: ${PACKAGING}/takt/postremove.sh
+overrides:
+  rpm:
+    depends: [shadow-utils]
+  deb:
+    depends: [passwd]
