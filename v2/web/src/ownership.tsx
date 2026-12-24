@@ -38,7 +38,7 @@ export function AssignmentsTab({asset,csrf,onExpired}:{asset:string;csrf:string;
    <input aria-label="Основание" placeholder="Основание (необязательно)" value={note} maxLength={1024} onChange={e=>setNote(e.target.value)}/>
    <button className="button small" disabled={busy||!subject} onClick={()=>void act({role,subject_id:subject},'передать роль «'+roleNames[role]+'»')}>Передать</button></div>
   <h4>История передач</h4>
-  <table className="mini-table"><thead><tr><th>Роль</th><th>Кому</th><th>Период</th><th>Основание</th></tr></thead><tbody>{data.history.map((h,i)=><tr key={i}><td>{roleNames[h.role]}</td><td>{h.subject_name}</td><td>{time(h.valid_from)} — {h.valid_to?time(h.valid_to):'сейчас'}</td><td>{reasonNames[h.reason_code]??h.reason_code}{h.note?<small>{h.note}</small>:null}<small className="mono">{h.actor_ref}</small></td></tr>)}</tbody></table>
+  <table className="mini-table"><thead><tr><th>Роль</th><th>Исполнитель</th><th>Период</th><th>Основание</th></tr></thead><tbody>{data.history.map((h,i)=><tr key={i}><td>{roleNames[h.role]}</td><td>{h.subject_name}</td><td>{time(h.valid_from)} — {h.valid_to?time(h.valid_to):'сейчас'}</td><td>{reasonNames[h.reason_code]??h.reason_code}{h.note?<small>{h.note}</small>:null}<small className="mono">{h.actor_ref}</small></td></tr>)}</tbody></table>
  </div>;
 }
 

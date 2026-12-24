@@ -41,7 +41,7 @@ function AlarmSide({id,csrf,canWrite,onOpenAsset,onOpenTickets,onClose,onChanged
    <div className="kv2 bare">
     <div><span className="muted">Объект</span><span><button className="a" onClick={()=>onOpenAsset(a.asset_uid)}>{a.host_name||a.asset_uid}</button></span></div>
     <div><span className="muted">Источник</span><span>{metricName[a.metric]} · {a.metric==='service_down'||a.metric==='unreachable'?(a.last_value>=1?'нарушение':'норма'):Math.round(a.last_value*10)/10+' %'}</span></div>
-    <div><span className="muted">Открыта</span><span>{when(a.opened_at)} · {a.state==='open'?'держится '+span(a.opened_at):'закрыта '+when(a.closed_at)}</span></div>
+    <div><span className="muted">Открыта</span><span>{when(a.opened_at)} · {a.state==='open'?'длится '+span(a.opened_at):'закрыта '+when(a.closed_at)}</span></div>
     <div><span className="muted">Правило</span><span>«{a.rule}»</span></div>
     <div><span className="muted">Инцидент</span><span>{a.incident?<>{onOpenTickets?<button className="a" onClick={onOpenTickets}>{a.incident.number}</button>:a.incident.number} · {a.incident.state}</>:'—'}</span></div>
     {a.suppressed_by?<div><span className="muted">Подавлена</span><span>окно обслуживания {a.suppressed_by.number}</span></div>:a.window?<div><span className="muted">{a.window.kind==='maintenance'?'Подавлена':'Заглушена'}</span><span>{a.window.kind==='maintenance'?'окно обслуживания':'окно тишины'+(a.silenced_until?' до '+when(a.silenced_until):'')}</span></div>:null}
@@ -79,7 +79,7 @@ export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{
     {q.criticality||text||q.severity||q.view||q.state!=='open'?<button className="a" style={{fontSize:12.5,marginLeft:4,color:'var(--muted)'}} onClick={()=>{setText('');setQ({state:'open'})}}>Сбросить</button>:null}</div>
    <Err e={error}/>
    <div className="card">{page&&items.length===0?<div className="pad13"><b>{q.state==='open'?'Открытых тревог нет':'Тревог нет'}</b><p className="muted">Тревога открывается по порогу и закрывается сама, когда метрика вернулась в норму (с гистерезисом). Пороги и правила — «Мониторинг».</p></div>:
-    <table className="alarms-table"><thead><tr><th>Тревога</th><th>Объект</th><th>Система · компонент</th><th>С какого времени</th><th>Инцидент</th><th>Состояние</th></tr></thead><tbody>
+    <table className="alarms-table"><thead><tr><th>Тревога</th><th>Объект</th><th>Система · компонент</th><th>Начало</th><th>Инцидент</th><th>Состояние</th></tr></thead><tbody>
     {items.map(a=><tr key={a.alarm_id} className={'click'+(open===a.alarm_id?' sel':'')} onClick={()=>setOpen(a.alarm_id)}>
      <td><span className={'hdot h-'+dot(a)}/> {alarmTitle(a)}</td>
      <td>{a.host_name||a.asset_uid.slice(0,8)}</td>
@@ -187,7 +187,7 @@ function MonOverview({onGo,settings,csrf,onSaved,onOpenAsset,onOpenHosts,onExpir
   <div className="body"><div className="content">
    <Err e={err}/>
    <section className="card"><h3>Сбор метрик</h3>
-    <table className="src-table mon-src"><thead><tr><Th k="title" label="Источник" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="state" label="Состояние" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="objects" label="Объектов" sort={sort.k} desc={sort.desc} onSort={onSort} style={{textAlign:'right'}}/><th>Кого мониторит</th></tr></thead><tbody>
+    <table className="src-table mon-src"><thead><tr><Th k="title" label="Источник" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="state" label="Состояние" sort={sort.k} desc={sort.desc} onSort={onSort}/><Th k="objects" label="Объектов" sort={sort.k} desc={sort.desc} onSort={onSort} style={{textAlign:'right'}}/><th>Область мониторинга</th></tr></thead><tbody>
      {!o?<tr className="empty-row"><td colSpan={4}>Загрузка…</td></tr>:null}
      {shown.map(r=>{const sel=side===r.key;
       return <tr key={r.key} className={'click'+(sel?' sel':'')} aria-selected={sel} onClick={()=>r.key==='agents'?silent?toggle('agents'):o&&!o.metrics_configured?toggle('external'):onOpenHosts({filter:{},labels:{}}):r.key==='probe'||r.key==='external'?toggle(r.key):onGo(r.key==='platforms'?'platforms':'targets')}>
@@ -213,7 +213,7 @@ function ProbePanel({s,csrf,onExpired,onClose,onDone}:{s:MonitoringSettings;csrf
   <div className="sub">раз в минуту с коллектора площадки</div>
   <div className="card"><div className="frm">
    <div className="chk-line"><Cb on={on} label="Проверять доступность" onChange={setOn}/> Проверять доступность</div>
-   <div><div className="lbl">Кого проверять</div><Drop variant="inp" block aria="Кого проверять" disabled={!on} label={probeWho[who]} value={who} options={Object.entries(probeWho) as [typeof who,string][]} onChange={setWho}/></div>
+   <div><div className="lbl">Проверяемые хосты</div><Drop variant="inp" block aria="Проверяемые хосты" disabled={!on} label={probeWho[who]} value={who} options={Object.entries(probeWho) as [typeof who,string][]} onChange={setWho}/></div>
   </div></div>
   <Err e={err}/>
   <Acts items={[{label:'Сохранить',primary:true,disabled:busy,run:save},{label:'Отмена',run:onClose}]}/>
@@ -276,7 +276,7 @@ function ThrPanel({t,csrf,onExpired,onClose,onDone}:{t:Threshold|null;csrf:strin
  const title=metricName[metric]+' · '+(all?'по умолчанию':obj?.name??'новый порог');
  const sub=all?'все хосты, для которых нет своего порога':[obj?objKind[obj.kind].toLowerCase():'выберите, для кого действует порог',hosts?hosts.total+' '+plural(hosts.total,'хост','хоста','хостов'):''].filter(Boolean).join(' · ');
  const run=(p:Promise<unknown>,msg:string)=>{setBusy(true);setErr(null);p.then(()=>onDone(msg)).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};
- // №250: у предупреждения и аварии своё «Держится»
+ // №250: у предупреждения и аварии свой срок срабатывания
  const save=()=>{const h=Number(hold)||0,wh=Number(warnHold)||0;run(api.saveThreshold(csrf,{metric,scope_kind:all?'default':obj!.kind,scope_id:all?null:obj!.id,warn_value:state?null:num(warn),warn_minutes:state?0:wh,crit_value:state?1:num(crit),crit_minutes:h}),'Порог сохранён.')};
  const pct=(v:string,set:(x:string)=>void,aria:string)=><span className="inp pfx"><span className="muted">&gt;</span><input aria-label={aria} type="number" min={0} max={100} value={v} onChange={e=>set(e.target.value)}/><span className="muted">%</span></span>;
  return <div className="side-r slide" role="complementary" aria-label={'Порог '+title} style={{width:420}}>
@@ -292,8 +292,8 @@ function ThrPanel({t,csrf,onExpired,onClose,onDone}:{t:Threshold|null;csrf:strin
     <p className="muted" style={{margin:'6px 0 0',fontSize:12.5}}>Действует самый точный: хост → компонент → метка → среда → система → стойка → площадка → по умолчанию.</p></div>
    {!state?<div className="two"><div><div className="lbl">Предупреждение</div>{pct(warn,setWarn,'Предупреждение, %')}</div><div><div className="lbl">Авария</div>{pct(crit,setCrit,'Авария, %')}</div></div>
     :<div><div className="lbl">Авария</div><div className="inp">{metric==='service_down'?'служба остановлена':'нет ответа'}</div></div>}
-   {!state?<div className="two"><div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится, предупреждение" label={holdName(Number(warnHold))} value={warnHold} options={holdOpts} onChange={setWarnHold}/></div><div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится, авария" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div></div>
-    :<div><div className="lbl">Держится</div><Drop variant="inp" block aria="Держится" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div>}
+   {!state?<div className="two"><div><div className="lbl">Срабатывает через</div><Drop variant="inp" block aria="Предупреждение срабатывает через" label={holdName(Number(warnHold))} value={warnHold} options={holdOpts} onChange={setWarnHold}/></div><div><div className="lbl">Срабатывает через</div><Drop variant="inp" block aria="Авария срабатывает через" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div></div>
+    :<div><div className="lbl">Срабатывает через</div><Drop variant="inp" block aria="Срабатывает через" label={holdName(Number(hold))} value={hold} options={holdOpts} onChange={setHold}/></div>}
   </div></div>
   <Err e={err}/>
   <Acts items={[{label:'Сохранить',primary:true,disabled:busy||!all&&!obj,run:save},{label:'Отмена',run:onClose},
@@ -309,7 +309,7 @@ const level=['','1 — высокое','2 — среднее','3 — низко�
 const mins=(m:number)=>!m?'сразу':m<60?m+' мин':m%1440===0?m/1440+' дн':m%60===0?m/60+' ч':m+' мин';
 const opts=(list:number[],cur:number,name:(m:number)=>string=mins):[string,string][]=>[...new Set([...list,cur])].sort((a,b)=>a-b).map(m=>[String(m),name(m)]);
 function ruleWhen(r:IncidentRule){
- return [r.severity==='crit'?'авария':'предупреждение или авария',r.metrics.length?r.metrics.map(m=>metricName[m]).join(', '):'любая метрика',r.objects.length?r.objects.map(o=>o.name).join(', '):'',r.min_criticality!=='any'?'критичность системы: '+minCrit[r.min_criticality]:'',r.hold_minutes?'держится '+mins(r.hold_minutes):''].filter(Boolean).join(' · ');
+ return [r.severity==='crit'?'авария':'предупреждение или авария',r.metrics.length?r.metrics.map(m=>metricName[m]).join(', '):'любая метрика',r.objects.length?r.objects.map(o=>o.name).join(', '):'',r.min_criticality!=='any'?'критичность системы: '+minCrit[r.min_criticality]:'',r.hold_minutes?'длится '+mins(r.hold_minutes):''].filter(Boolean).join(' · ');
 }
 function ruleThen(r:IncidentRule){
  return ['инцидент, влияние '+r.impact+' / срочность '+r.urgency,r.assignee==='system'?'ответственному за систему':r.assignee==='subject'?r.subject_name??'исполнитель':'',r.merge_minutes?'один на систему за '+mins(r.merge_minutes):'на каждую тревогу'].filter(Boolean).join(' · ');
@@ -328,7 +328,7 @@ function MonIncident({csrf,onExpired,onGo}:{csrf:string;onExpired:()=>void;onGo:
   <div className="body"><div className="content">
    <Err e={error??lerr}/>{saved?<p className="ok-t" role="status">{saved}</p>:null}
    <div className="toolbar"><span className="muted" style={{flex:1}}>Правила проверяются сверху вниз; тревогу берёт первое подошедшее.</span><button className="btn" onClick={()=>{setSaved('');setPick({...newRule})}}>+ Правило</button></div>
-   <div className="card" style={{overflow:'hidden'}}><table className="panel-table rule-table" aria-label="Правила инцидентов"><thead><tr><th style={{width:70}}>Вкл.</th><th>Правило</th><th>Когда</th><th>Что сделать</th><th style={{textAlign:'right'}}>За 30 дн</th><th style={{width:90}}>Порядок</th></tr></thead><tbody>
+   <div className="card" style={{overflow:'hidden'}}><table className="panel-table rule-table" aria-label="Правила инцидентов"><thead><tr><th style={{width:70}}>Вкл.</th><th>Правило</th><th>Условия</th><th>Действия</th><th style={{textAlign:'right'}}>За 30 дн</th><th style={{width:90}}>Порядок</th></tr></thead><tbody>
     {!list?<tr className="empty-row"><td colSpan={6}>Загрузка…</td></tr>:!items.length?<tr className="empty-row"><td colSpan={6}>Правил нет — инциденты по тревогам не создаются. «+ Правило» добавит первое.</td></tr>:null}
     {items.map((r,i)=>{const sel=pick?.rule_id===r.rule_id;return <tr key={r.rule_id} className={'click'+(sel?' sel':'')+(r.enabled?'':' muted')} aria-selected={sel} onClick={()=>{setSaved('');setPick(sel?null:r)}}>
      <td><Cb on={r.enabled} label={(r.enabled?'Выключить':'Включить')+' правило «'+r.name+'»'} onChange={v=>{if(!busy){setPick(null);run(api.saveIncidentRule(csrf,{...r,enabled:v}),v?'Правило включено.':'Правило выключено.')}}}/></td>
@@ -356,19 +356,19 @@ function RulePanel({rule,csrf,onExpired,onClose,onDone}:{rule:IncidentRule;csrf:
   <div className="card"><div className="frm">
    <div><div className="lbl">Название</div><input className="inp" aria-label="Название правила" maxLength={128} value={r.name} placeholder="Например: диски серверов БД" onChange={e=>set({name:e.target.value})} style={{width:'100%'}}/></div>
   </div></div>
-  <div className="card"><h3>Когда</h3><div className="frm">
+  <div className="card"><h3>Условия</h3><div className="frm">
    {drop('severity','Тревога',sevWord)}
    <div><div className="lbl">Метрики{r.metrics.length?'':' · любые'}</div><div className="toolbar" style={{gap:6,flexWrap:'wrap'}}>{(Object.keys(metricName) as AlarmMetric[]).map(m=>{const on=r.metrics.includes(m);return <button key={m} type="button" className={'chip'+(on?' on':'')} aria-pressed={on} onClick={()=>set({metrics:on?r.metrics.filter(x=>x!==m):[...r.metrics,m]})}>{metricName[m]}</button>})}</div></div>
    {drop('min_criticality','Критичность системы',minCrit)}
-   <div><div className="lbl">Где{r.objects.length?'':' · на всех хостах'}</div><ObjectChips objects={r.objects} onChange={objects=>set({objects})} adding={adding} setAdding={setAdding} onExpired={onExpired}/></div>
-   {numDrop('hold_minutes','Держится не меньше',[0,1,3,5,10,15,30,60,240],mins)}
+   <div><div className="lbl">Область действия{r.objects.length?'':' · на всех хостах'}</div><ObjectChips objects={r.objects} onChange={objects=>set({objects})} adding={adding} setAdding={setAdding} onExpired={onExpired}/></div>
+   {numDrop('hold_minutes','Длительность тревоги, не меньше',[0,1,3,5,10,15,30,60,240],mins)}
    <div className="chk-line"><Cb on={r.during_maintenance} label="Создавать и во время обслуживания" onChange={v=>set({during_maintenance:v})}/> Создавать и во время обслуживания</div>
   </div></div>
-  <div className="card"><h3>Что сделать</h3><div className="frm">
+  <div className="card"><h3>Действия</h3><div className="frm">
    <div className="two">{numDrop('impact','Влияние',[1,2,3],m=>level[m])}{numDrop('urgency','Срочность',[1,2,3],m=>['','1 — высокая','2 — средняя','3 — низкая'][m])}</div>
-   <div><div className="lbl">Кому</div><Drop variant="inp" block aria="Кому" label={r.assignee==='none'?'не назначать':r.assignee==='system'?'ответственному за систему':(subs?.items.find(x=>x.subject_id===r.subject_id)?.name??r.subject_name??'исполнитель')} value={who} options={[['none','не назначать'],['system','ответственному за систему'],...(subs?.items??[]).map(x=>[x.subject_id,(x.kind==='team'?'команда ':'')+x.name] as [string,string])]} onChange={v=>set(v==='none'||v==='system'?{assignee:v,subject_id:null}:{assignee:'subject',subject_id:v})}/></div>
+   <div><div className="lbl">Исполнитель</div><Drop variant="inp" block aria="Исполнитель" label={r.assignee==='none'?'не назначать':r.assignee==='system'?'ответственному за систему':(subs?.items.find(x=>x.subject_id===r.subject_id)?.name??r.subject_name??'исполнитель')} value={who} options={[['none','не назначать'],['system','ответственному за систему'],...(subs?.items??[]).map(x=>[x.subject_id,(x.kind==='team'?'команда ':'')+x.name] as [string,string])]} onChange={v=>set(v==='none'||v==='system'?{assignee:v,subject_id:null}:{assignee:'subject',subject_id:v})}/></div>
    {numDrop('merge_minutes','Один инцидент на систему',[0,30,60,240,1440,10080],m=>m?'за '+mins(m):'нет, на каждую тревогу свой')}
-   {drop('on_close','Когда тревога закрылась',closeWord)}
+   {drop('on_close','После закрытия тревоги',closeWord)}
   </div></div>
   <Err e={err}/>
   <Acts items={[{label:'Сохранить',primary:true,disabled:busy||!r.name.trim(),run:()=>run(api.saveIncidentRule(csrf,r),'Правило сохранено.')},{label:'Отмена',run:onClose},

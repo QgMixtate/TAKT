@@ -48,6 +48,16 @@ function Arrow({x,y,angle,color,both}:{x:number;y:number;angle:number;color:stri
    {both?<path d="M-3 -3.5L-6.5 0L-3 3.5" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>:null}</g></>;
 }
 
+// подпись узла не шире своей колонки: перенос по словам, лишнее — «…» (полный текст — во всплывающей подсказке)
+const COL=160,CHARS=21,PER=5;
+export function labelLines(text:string,max=1):string[]{
+ const out:string[]=[];let cur='';
+ for(const w of text.split(/\s+/).filter(Boolean)){if(cur&&(cur+' '+w).length>CHARS){out.push(cur);cur=w}else cur=cur?cur+' '+w:w}
+ if(cur)out.push(cur);
+ const cut=(t:string)=>t.length>CHARS?t.slice(0,CHARS-1)+'…':t;
+ return out.length>max?[...out.slice(0,max-1).map(cut),cut(out.slice(max-1).join(' '))]:out.map(cut);
+}
+
 // путь между ярусами: вниз от a, по горизонтали на средней высоте, вниз к b (углы скруглены)
 function elbow(a:Pt,b:Pt,ya:number,yb:number,yMid:number):{d:string;mid:Pt;vertical:boolean}{
  if(Math.abs(a.x-b.x)<1)return {d:`M${a.x} ${ya}L${b.x} ${yb}`,mid:{x:a.x,y:(ya+yb)/2},vertical:true};
@@ -90,17 +100,17 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
   onMouseMove={e=>{const nd=nodeDrag.current;if(nd&&onMove){const pt=toSvg(e.clientX,e.clientY);if(!pt)return;if(Math.abs(pt.x-nd.x)+Math.abs(pt.y-nd.y)>4)nd.moved=true;if(nd.moved)onMove(nd.id,{x:Math.round(nd.ox+pt.x-nd.x),y:Math.round(nd.oy+pt.y-nd.y)});return}
    const d=drag.current;if(!d)return;if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)d.moved=true;if(d.moved)setView(v=>clampV({z:v.z,x:d.vx-(e.clientX-d.x)*d.k,y:d.vy-(e.clientY-d.y)*d.k}))}}
   onMouseUp={()=>{setTimeout(()=>{drag.current=null;nodeDrag.current=null;setHold(null)},0)}} onClickCapture={e=>{if(drag.current?.moved||nodeDrag.current?.moved){e.stopPropagation();e.preventDefault()}}}>
-  <svg viewBox={z>1?`${view.x} ${view.y} ${b.W/z} ${b.H/z}`:`${b.X} ${b.Y} ${b.W} ${b.H}`} width={b.W} height={b.H} style={hold?{overflow:'visible'}:undefined} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(editing&&tool==='note'&&onCanvas){onCanvas(svgPt(e));return}if(e.target!==e.currentTarget)return;onSelect(null)}}>
+  <svg viewBox={z>1?`${view.x} ${view.y} ${b.W/z} ${b.H/z}`:`${b.X} ${b.Y} ${b.W} ${b.H}`} width={b.W} height={b.H} style={{minWidth:z>1?undefined:b.W*0.9,...(hold?{overflow:'visible' as const}:{})}} role="img" aria-label={'Схема сети: '+siteName} onClick={e=>{if(editing&&tool==='note'&&onCanvas){onCanvas(svgPt(e));return}if(e.target!==e.currentTarget)return;onSelect(null)}}>
    <text x="20" y="28" style={{fontSize:14,fontWeight:700,fill:C.text}}>{siteName}</text>
-   <text x={titleW} y="28" style={{fontSize:11.5,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+collectorLabel(collector):''}</text>
-   {unlinked?<g transform={`translate(${W-490},13)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
-    <rect width={Math.max(110,74+String(unlinked).length*7)} height="24" rx="12" fill="#FBF3DC"/><text x={Math.max(110,74+String(unlinked).length*7)/2} y="16" textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:'#86600A'}}>Без связей · {fmt(unlinked)}</text></g>:null}
-   <g transform={`translate(${W-260},14)`} role="radiogroup" aria-label="Вид схемы">
+   <text x={titleW} y="28" style={{fontSize:12,fill:C.muted}}>{fmt(total)} {plural(total,'хост','хоста','хостов')}{collector?' · '+collectorLabel(collector):''}</text>
+   {unlinked?<g transform={`translate(${W-330},15)`} role="button" aria-label={'Без связей · '+unlinked} style={{cursor:'pointer'}} onClick={e=>{e.stopPropagation();onUnlinked?.()}}>
+    <rect width={Math.max(120,84+String(unlinked).length*8)} height="24" rx="12" fill="#FBF3DC"/><text x={Math.max(120,84+String(unlinked).length*8)/2} y="16" textAnchor="middle" style={{fontSize:12,fontWeight:600,fill:'#86600A'}}>Без связей · {fmt(unlinked)}</text></g>:null}
+   <g transform={`translate(${W-180},14)`} role="radiogroup" aria-label="Вид схемы">
     <rect width="150" height="26" rx="6" fill="#fff" stroke="#E3E7EE"/>
     {(['Схема','Загрузка'] as const).map((t,i)=>{const on=(i===1)===load;return <g key={t} role="radio" aria-checked={on} style={{cursor:'pointer'}} onClick={()=>setLoad(i===1)}>
-     <rect x={2+i*74} y="2" width="72" height="22" rx="5" fill={on?'#EEF5FB':'#fff'}/><text x={38+i*74} y="17" textAnchor="middle" style={{fontSize:11,fontWeight:on?600:400,fill:on?C.blue:'#4A5566'}}>{t}</text></g>})}
+     <rect x={2+i*74} y="2" width="72" height="22" rx="5" fill={on?'#EEF5FB':'#fff'}/><text x={38+i*74} y="17" textAnchor="middle" style={{fontSize:12,fontWeight:on?600:400,fill:on?C.blue:'#4A5566'}}>{t}</text></g>})}
    </g>
-   {load&&!counters&&places.length?<text x={W-110} y="56" textAnchor="end" style={{fontSize:10.5,fill:C.muted}}>загрузки нет — счётчики портов коммутаторов (SNMP) ещё не собраны</text>:null}
+   {load&&!counters&&places.length?<text x={W-30} y="58" textAnchor="end" style={{fontSize:12,fill:C.muted}}>загрузки нет — счётчики портов коммутаторов (SNMP) ещё не собраны</text>:null}
    {zones.map(zn=>{const on=selZone===zn.id;return <g key={zn.id} className="zn" role={editing?'button':undefined} aria-label={'Зона · '+zn.label} onClick={e=>{e.stopPropagation();if(editing&&tool==='note'&&onCanvas)onCanvas(svgPt(e));else if(editing)onZone?.(zn.id)}} style={editing?{cursor:'pointer'}:undefined}>
     <rect x={zn.x} y={zn.y} width={zn.w} height={zn.h} rx="10" fill="#F3F7FB" stroke={C.blue} strokeWidth={on?1.8:1.2} strokeDasharray="6 4"/>
     <text x={zn.x+16} y={zn.y+zn.h-12} style={{fontSize:13,fontWeight:700,fill:C.blue}}>Зона · {zn.label}</text></g>})}
@@ -109,14 +119,14 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
    {wires.filter(w=>!w.manual).map((w,i)=>{const ld=w.link?.load;const color=load&&ld?loadColor(ld.pct):load&&(w.link?.speed_mbps||w.b.role==='group'&&!w.dashed)?C.ok:C.line;const sw=width(w.link?.speed_mbps);
     const both=!ld||Math.min(ld.ab_pct,ld.ba_pct)*3>=Math.max(ld.ab_pct,ld.ba_pct);const fwd=!ld||ld.ab_pct>=ld.ba_pct;
     const ang=w.vertical?(fwd===w.ab?90:-90):(fwd===w.ab?0:180);
-    const pctW=ld&&Math.round(ld.pct)>=10?36:30;
+    const pctW=ld&&Math.round(ld.pct)>=10?42:34;
     return <g key={i} className="lk" onMouseMove={e=>{const r=box.current!.getBoundingClientRect();const t=tipFor(w);if(t)setTip({x:e.clientX-r.left+box.current!.scrollLeft+12,y:e.clientY-r.top+box.current!.scrollTop+12,text:t})}} onMouseLeave={()=>setTip(null)}>
      <path d={w.path} fill="none" stroke="transparent" strokeWidth="14"/>
      {w.link?.lacp&&!w.vertical&&Math.abs(w.a.y-w.b.y)<1?<path d={`M${Math.min(w.a.x,w.b.x)+25} ${w.a.y-2.5}H${Math.max(w.a.x,w.b.x)-25}M${Math.min(w.a.x,w.b.x)+25} ${w.a.y+2.5}H${Math.max(w.a.x,w.b.x)-25}`} fill="none" stroke={color} strokeWidth="1.6"/>
       :<path d={w.path} fill="none" stroke={color} strokeWidth={w.link?.lacp?sw+.8:sw} strokeDasharray={w.dashed?'6 4':undefined}/>}
      {load&&w.link?<><Arrow x={w.mid.x} y={w.mid.y} angle={ang} color={color} both={both}/>
-      {ld?(w.vertical?<><rect x={w.mid.x+8} y={w.mid.y-8} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x+8+pctW/2} y={w.mid.y+3.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>
-       :<><rect x={w.mid.x-pctW/2} y={w.mid.y-24} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x} y={w.mid.y-12.5} textAnchor="middle" style={{fontSize:9.5,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>):null}</>:null}
+      {ld?(w.vertical?<><rect x={w.mid.x+8} y={w.mid.y-8} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x+8+pctW/2} y={w.mid.y+3.5} textAnchor="middle" style={{fontSize:12,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>
+       :<><rect x={w.mid.x-pctW/2} y={w.mid.y-24} width={pctW} height="16" rx="8" fill={soft[color]}/><text x={w.mid.x} y={w.mid.y-12.5} textAnchor="middle" style={{fontSize:12,fontWeight:700,fill:color}}>{Math.round(ld.pct)} %</text></>):null}</>:null}
     </g>})}
    {places.map(p=>{const r=p.scale*13.2,on=selected===p.id||hit(p);return <g key={p.id} className="nd" role="button" aria-label={p.role==='group'?p.label+' '+p.sub:p.label} style={{cursor:editing&&tool==='select'&&movable(p)?'move':'pointer'}} onClick={e=>{e.stopPropagation();onSelect(p)}}
     onMouseDown={e=>{if(!editing||tool!=='select'||!onMove||!movable(p)||e.button!==0)return;const pt=toSvg(e.clientX,e.clientY);if(!pt)return;e.stopPropagation();nodeDrag.current={id:p.id,x:pt.x,y:pt.y,ox:p.x,oy:p.y,moved:false};setHold(b)}}>
@@ -126,9 +136,10 @@ export function NetMap({topo,hosts,alarms,segments,site,siteName,collector,q,onS
      :on?<circle cx={p.x} cy={p.y} r={r+9} fill="#EEF5FB" stroke={C.blue} strokeOpacity=".35"/>:null}
     <IconG icon={p.icon} x={p.x} y={p.y} scale={p.scale}/>
     {p.dot?<circle cx={p.x+r*0.97} cy={p.y-r*0.97} r="4.5" fill={p.dot} stroke="#fff" strokeWidth="1.6"/>:null}
-    {p.count!=null?(()=>{const t=fmt(p.count);const w=9.6+t.length*6.6;return <><rect x={p.x+8} y={p.y+10} width={w} height="15" rx="7.5" fill="#1F2E48"/><text x={p.x+8+w/2} y={p.y+21} textAnchor="middle" style={{fontSize:9.5,fontWeight:600,fill:'#fff'}}>{t}</text></>})():null}
-    <text x={p.x} y={p.y+(p.role==='group'?34:p.scale>1.3?34:34)} textAnchor="middle" style={{fontSize:11,fontWeight:600,fill:C.text}}>{p.label}</text>
-    {p.sub?<text x={p.x} y={p.y+47} textAnchor="middle" style={{fontSize:9.5,fill:C.muted}}>{p.sub}</text>:null}
+    {p.count!=null?(()=>{const t=fmt(p.count);const w=10+t.length*7.4;return <><rect x={p.x+8} y={p.y+10} width={w} height="17" rx="8.5" fill="#1F2E48"/><text x={p.x+8+w/2} y={p.y+22.5} textAnchor="middle" style={{fontSize:12,fontWeight:600,fill:'#fff'}}>{t}</text></>})():null}
+    {(()=>{const lines=labelLines(p.label,p.role==='group'?2:1);return <>{lines.join(' ')===p.label?null:<title>{p.label}</title>}
+     {lines.map((t,k)=><text key={k} x={p.x} y={p.y+39+k*15} textAnchor="middle" style={{fontSize:12.5,fontWeight:600,fill:C.text}}>{t}</text>)}
+     {p.sub?<text x={p.x} y={p.y+39+lines.length*15} textAnchor="middle" style={{fontSize:12,fill:C.muted}}>{p.sub}</text>:null}</>})()}
    </g>})}
    {notes.map(nt=>{const on=selNote===nt.id;return <g key={nt.id} role={editing?'button':undefined} aria-label={'Подпись '+nt.text} onClick={e=>{if(!editing)return;e.stopPropagation();onNote?.(nt.id)}} style={editing?{cursor:'pointer'}:undefined}>
     {on?<rect x={nt.at.x-6} y={nt.at.y-16} width={nt.text.length*7.4+12} height="24" rx="4" fill="#EEF5FB" stroke={C.blue} strokeDasharray="3 2"/>:null}
@@ -188,11 +199,11 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
  const gws=topo.nodes.filter(n=>n.kind==='gateway'&&(adj.get(n.id)??[]).some(e=>routers.some(r=>r.id===e.other)||subnets.some(s=>s.s.id===e.other)));
  const places:Place[]=[],wires:Wire[]=[];
  // ярусы без пустых этажей (№180): нет ядра — доступ выше, нет доступа — подсети сразу под ядром/шлюзом
- const yTop=90,yCore=225,yAcc=core.length?400:225,yGrp=access.length?yAcc+145:core.length?yCore+175:yTop+175;
+ const yTop=90,yCore=225,yAcc=core.length?400:225,yGrp=access.length?yAcc+145:core.length?yCore+175:gws.length||routers.length?yTop+175:yTop+60;
  // ярус 1: Интернет → шлюзы (в ряд)
  let x=90;const top:Place[]=[];
- if(gws.length||routers.length){top.push({id:'internet',role:'internet',x,y:yTop,label:'Интернет',sub:gws.map(g=>g.label).slice(0,2).join(', '),icon:'cloud',scale:1.6});x+=150}
- for(const r of routers){top.push({id:r.id,role:'router',x,y:yTop,base:r.label,label:nm(r),sub:roleName.router,icon:'router',scale:1.55,dot:hostDot(r,hosts,alarms),node:r});x+=150}
+ if(gws.length||routers.length){top.push({id:'internet',role:'internet',x,y:yTop,label:'Интернет',sub:(gws.length>1?gws[0].label+' и ещё '+(gws.length-1):gws[0]?.label??''),icon:'cloud',scale:1.6});x+=COL}
+ for(const r of routers){top.push({id:r.id,role:'router',x,y:yTop,base:r.label,label:nm(r),sub:roleName.router,icon:'router',scale:1.55,dot:hostDot(r,hosts,alarms),node:r});x+=COL}
  places.push(...top);
  for(let i=1;i<top.length;i++){const a=top[i-1],b=top[i];const link=topo.links.find(l=>l.layer==='L2'&&(l.a===a.id&&l.b===b.id||l.a===b.id&&l.b===a.id));
   wires.push({a,b,link,path:`M${a.x+22} ${yTop}L${b.x-22} ${yTop}`,mid:{x:(a.x+b.x)/2,y:yTop},vertical:false,ab:!link||link.a===a.id})}
@@ -215,19 +226,20 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
   const main=[...kinds].sort((a,b)=>b[1]-a[1])[0]?.[0]??'server';
   const icon:Icon=main==='hypervisor'?'grid':main==='workstation'?'desk':main==='switch'||main==='router'?'bolt':'rack';
   // №199: роль по большинству хостов вводила в заблуждение («Гипервизоры» у обычной сети) — имя только у сегмента площадки
-  const name=seg?.name??(s.s.label.includes(':')?'IPv6':'Подсеть');
+  const name=(seg?.name.replace(s.s.label,'').replace(/[\s·,(-]+$/,'').trim()||undefined)??(s.s.label.includes(':')?'IPv6':'Подсеть');
   return {id:s.s.id,role:'group',x:px,y:yGrp,base:name,label:ov(s.s.id)?.label||name,sub:s.s.label,icon,scale:1.2,dot:worst(s.hosts.map(h=>hostDot(h,hosts,alarms))),count:s.hosts.length,subnet:s.s.label,hosts:s.hosts,node:s.s}};
- for(const a of access){const gs=groupsOf(a.id);const span=Math.max(1,gs.length);const ax=gx+(span-1)*70;
+ for(const a of access){const gs=groupsOf(a.id);const span=Math.max(1,gs.length);const ax=gx+(span-1)*COL/2;
   const ap:Place={id:a.id,role:'access',x:ax,y:yAcc,base:a.label,label:nm(a),sub:roleName.access,icon:'switch',scale:1.2,dot:hostDot(a,hosts,alarms),node:a};places.push(ap);
   const up=topo.links.find(l=>l.layer==='L2'&&(l.a===a.id||l.b===a.id)&&coreP.some(c=>l.a===c.id||l.b===c.id));const cp=up?coreP.find(c=>up.a===c.id||up.b===c.id)!:coreP[0];
   if(cp){const e=elbow(cp,ap,yCore+58,yAcc-28,(yCore+yAcc)/2+20);wires.push({a:cp,b:ap,link:up,path:e.d,mid:e.mid,vertical:e.vertical,ab:!up||up.a===cp.id})}
-  gs.forEach((s,i)=>{const g=groupPlace(s,gx+i*140);places.push(g);const e=elbow(ap,g,yAcc+56,yGrp-28,(yAcc+yGrp)/2);wires.push({a:ap,b:g,path:e.d,mid:e.mid,vertical:e.vertical,ab:true})});
-  gx+=span*140}
+  gs.forEach((s,i)=>{const g=groupPlace(s,gx+i*COL);places.push(g);const e=elbow(ap,g,yAcc+56,yGrp-28,(yAcc+yGrp)/2);wires.push({a:ap,b:g,path:e.d,mid:e.mid,vertical:e.vertical,ab:true})});
+  gx+=span*COL}
  // подсети без коммутатора доступа — пунктиром от правого узла ядра (или шлюза): вправо на его уровне и вниз, мимо других узлов
  const parent=coreP[coreP.length-1]??top[top.length-1];
- for(const s of orphan){const g=groupPlace(s,Math.max(gx,(parent?.x??0)+140));places.push(g);
-  if(parent){const r=9,x0=parent.x+27,y0=parent.y;wires.push({a:parent,b:g,path:`M${x0} ${y0}L${g.x-r} ${y0}Q${g.x} ${y0} ${g.x} ${y0+r}L${g.x} ${yGrp-28}`,mid:{x:g.x,y:(y0+yGrp)/2},vertical:true,ab:true,dashed:true})}
-  gx=g.x+140}
+ // подсети без коммутатора — рядами по пять под шиной от шлюза: стояк идёт по границе колонок и не пересекает подписи
+ const trunk=access.length?gx-COL/2:(parent?.x??0)+COL/2;
+ orphan.forEach((s,i)=>{const g=groupPlace(s,gx+(i%PER)*COL);g.y=yGrp+Math.floor(i/PER)*135;places.push(g);
+  if(parent)wires.push({a:parent,b:g,path:`M${parent.x+27} ${parent.y}H${trunk}V${g.y-50}H${g.x}V${g.y-28}`,mid:{x:g.x,y:g.y-39},vertical:true,ab:true,dashed:true})});
  // №254: перенесённые вручную узлы — на свои места, их связи — заново
  const moved=new Set<string>();for(const p of places){const pt=doc?.positions?.[p.id];if(pt){p.x=pt.x;p.y=pt.y;moved.add(p.id)}}
  if(moved.size)for(const w of wires){if(!moved.has(w.a.id)&&!moved.has(w.b.id))continue;const [a,b]=w.a.y<=w.b.y?[w.a,w.b]:[w.b,w.a];
@@ -238,7 +250,7 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
  const zones:MapZone[]=[];for(const g of doc?.groups??[]){const ms=places.filter(p=>ov(p.id)?.zone===g.id);if(!ms.length)continue;
   const x0=Math.min(...ms.map(p=>p.x))-100,x1=Math.max(...ms.map(p=>p.x))+100,y0=Math.min(...ms.map(p=>p.y))-48,y1=Math.max(...ms.map(p=>p.y))+96;zones.push({id:g.id,label:g.label,x:x0,y:y0,w:x1-x0,h:y1-y0})}
  const notes=doc?.notes??[];
- const W=Math.max(960,...places.map(p=>p.x+120),...zones.map(z=>z.x+z.w+20),...notes.map(n=>n.at.x+n.text.length*7.4+20)),H=places.length?Math.max(...places.map(p=>p.y+90),...zones.map(z=>z.y+z.h+20),...notes.map(n=>n.at.y+20)):400;
+ const W=Math.max(840,...places.map(p=>p.x+105),...zones.map(z=>z.x+z.w+20),...notes.map(n=>n.at.x+n.text.length*7.4+20)),H=places.length?Math.max(...places.map(p=>p.y+100),...zones.map(z=>z.y+z.h+20),...notes.map(n=>n.at.y+20)):400;
  const X0=Math.min(0,...places.map(p=>p.x-90),...zones.map(z=>z.x-20),...notes.map(n=>n.at.x-20)),Y0=Math.min(0,...places.map(p=>p.y-60),...zones.map(z=>z.y-20),...notes.map(n=>n.at.y-30));
  const total=owner.size;
  const counters=topo.links.some(l=>!!l.load);

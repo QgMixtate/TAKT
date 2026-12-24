@@ -92,6 +92,7 @@ func (r *Registry) labelHandlers(h map[string]rsmRoute, read rsmRead, write rsmW
 		})
 		if e == nil && out.ObjectKind == "host" {
 			r.applyRSMRulesAfterIngest(ctx, id.TenantID, out.ObjectID) // правила по метке — сразу, не дожидаясь сбора
+			r.refreshHostAfterIngest(ctx, id.TenantID, out.ObjectID)   // №293: и «Хосты» видят привязку сразу
 		}
 		reply(w, req, out, e)
 	})

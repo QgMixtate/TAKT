@@ -79,7 +79,8 @@ def scenario(**s):
     try:
         center.api('POST', f"/api/v1/sites/{s['site']}/delete", {})
     except RuntimeError:
-        center.api('PATCH', f"/api/v1/sites/{s['site']}", {'name': 'Стенд (служебная)'})
+        cur = next(x for x in center.api('GET', '/api/v1/sites')['items'] if x['site_id'] == s['site'])
+        center.api('PATCH', f"/api/v1/sites/{s['site']}", {'revision': cur['revision'], 'name': 'Стенд (служебная)'})
     try:
         run(s, center, password)
     finally:  # collector'ы демо запускаются отдельной группой процессов — останавливаются при любом исходе

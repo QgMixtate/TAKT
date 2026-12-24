@@ -857,6 +857,7 @@
       "acknowledged",
       "silenced",
       "suppressed",
+      "released",
       "incident",
       "incident_linked",
       "notified",

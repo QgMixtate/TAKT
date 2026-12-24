@@ -118,7 +118,8 @@ func (s Store) RetireRule(ctx context.Context, tx pgx.Tx, tenant, actor, rule st
 func (Store) ActiveRules(ctx context.Context, tx pgx.Tx, tenant string) ([]Rule, error) {
 	rows, e := tx.Query(ctx, `SELECT r.rule_id::text,r.component_id::text,r.kind,r.pattern,r.mode,r.enabled,r.revision::text,r.created_at,r.retired_at
 FROM cmdb.binding_rules r JOIN cmdb.components c ON c.tenant_id=r.tenant_id AND c.component_id=r.component_id
-WHERE r.tenant_id=$1 AND r.retired_at IS NULL AND r.enabled AND c.retired_at IS NULL ORDER BY r.created_at,r.rule_id`, tenant)
+JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid
+WHERE r.tenant_id=$1 AND r.retired_at IS NULL AND r.enabled AND c.retired_at IS NULL AND e.retired_at IS NULL AND s.retired_at IS NULL ORDER BY r.created_at,r.rule_id`, tenant)
 	if e != nil {
 		return nil, e
 	}

@@ -708,4 +708,40 @@ func TestC54RSMHTTP(t *testing.T) {
 		t.Fatalf("retired label must be removed: %s", raw)
 	}
 	send("PUT", "/api/v1/labels/objects/system/"+service.UID, `{"label_ids":["`+label.ID+`"]}`, 422, "")
+
+	// №295: вывод системы закрывает её правила и привязки; основной становится оставшаяся привязка; «Хосты» — сразу
+	otherUID, keepEnv, keepComp, goneRule := identifier.New(), identifier.New(), identifier.New(), identifier.New()
+	for _, x := range []struct {
+		sql  string
+		args []any
+	}{
+		{"INSERT INTO cmdb.services(tenant_id,service_uid,name) VALUES($1,$2,'Остаётся')", []any{tenant, otherUID}},
+		{"INSERT INTO cmdb.environments(tenant_id,environment_id,service_uid,kind,name) VALUES($1,$2,$3,'prod','Прод')", []any{tenant, keepEnv, otherUID}},
+		{"INSERT INTO cmdb.components(tenant_id,component_id,environment_id,name) VALUES($1,$2,$3,'Веб')", []any{tenant, keepComp, keepEnv}},
+		{"INSERT INTO cmdb.binding_rules(tenant_id,rule_id,component_id,kind,pattern,mode) VALUES($1,$2,$3,'hostname_glob','never-*','auto')", []any{tenant, goneRule, comp.ID}},
+		{"UPDATE cmdb.bindings SET valid_to=now(),is_primary=false WHERE tenant_id=$1 AND asset_uid=$2 AND valid_to IS NULL", []any{tenant, h2}},
+		{"INSERT INTO cmdb.bindings(tenant_id,binding_id,component_id,asset_uid,status,is_primary,origin,actor_ref) VALUES($1,$2,$3,$4,'active',true,'manual','test')", []any{tenant, identifier.New(), comp.ID, h2}},
+		{"INSERT INTO cmdb.bindings(tenant_id,binding_id,component_id,asset_uid,status,is_primary,origin,actor_ref) VALUES($1,$2,$3,$4,'active',false,'manual','test')", []any{tenant, identifier.New(), keepComp, h2}},
+	} {
+		if _, e := f.pool.Exec(ctx, x.sql, x.args...); e != nil {
+			t.Fatal(x.sql, e)
+		}
+	}
+	if e := f.registry.RefreshHostRegistry(ctx, tenant, []string{h2}); e != nil {
+		t.Fatal(e)
+	}
+	var rev string
+	if e := f.pool.QueryRow(ctx, "SELECT revision::text FROM cmdb.services WHERE tenant_id=$1 AND service_uid=$2", tenant, service.UID).Scan(&rev); e != nil {
+		t.Fatal(e)
+	}
+	send("PATCH", "/api/v1/services/"+service.UID, `{"revision":"`+rev+`","retire":true}`, 200, "")
+	var left, rules int
+	var primary bool
+	var system string
+	if e := f.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM cmdb.bindings b JOIN cmdb.components c USING(tenant_id,component_id) JOIN cmdb.environments v USING(tenant_id,environment_id)
+ WHERE b.tenant_id=$1 AND v.service_uid=$2 AND b.valid_to IS NULL),(SELECT count(*) FROM cmdb.binding_rules WHERE tenant_id=$1 AND rule_id=$3 AND retired_at IS NULL),
+ (SELECT is_primary FROM cmdb.bindings WHERE tenant_id=$1 AND asset_uid=$4 AND valid_to IS NULL),(SELECT system_uid::text FROM cmdb.host_registry WHERE tenant_id=$1 AND asset_uid=$4)`,
+		tenant, service.UID, goneRule, h2).Scan(&left, &rules, &primary, &system); e != nil || left != 0 || rules != 0 || !primary || system != otherUID {
+		t.Fatalf("retired system must release hosts: bindings %d rules %d primary %v system %s %v", left, rules, primary, system, e)
+	}
 }

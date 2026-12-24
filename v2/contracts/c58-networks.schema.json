@@ -1196,6 +1196,17 @@
       }
      ]
     },
+    "collected_ok": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 0
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
     "collected_kinds": {
      "type": "array",
      "items": {
@@ -1232,6 +1243,7 @@
     "collect_credential",
     "collect_credential_id",
     "collected",
+    "collected_ok",
     "collected_kinds"
    ],
    "additionalProperties": false

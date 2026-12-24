@@ -370,6 +370,28 @@ WHERE tenant_id=$1 AND asset_uid=$2 AND valid_to IS NULL AND status='active' ORD
 	return s.change(ctx, tx, tenant, "binding", binding, "closed", actor, map[string]string{"asset_uid": asset})
 }
 
+// releaseSystem — №295: у выведенной системы закрываются правила и привязки хостов; хост, у которого она была основной,
+// получает основной самую раннюю из оставшихся.
+func (s Store) releaseSystem(ctx context.Context, tx pgx.Tx, tenant, system, actor string) error {
+	var rules, bindings []string
+	if e := tx.QueryRow(ctx, `WITH own AS (SELECT c.component_id FROM cmdb.components c JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id WHERE c.tenant_id=$1 AND e.service_uid=$2)
+SELECT ARRAY(SELECT rule_id::text FROM cmdb.binding_rules WHERE tenant_id=$1 AND retired_at IS NULL AND component_id IN (SELECT component_id FROM own)),
+ ARRAY(SELECT binding_id::text FROM cmdb.bindings WHERE tenant_id=$1 AND valid_to IS NULL AND component_id IN (SELECT component_id FROM own))`, tenant, system).Scan(&rules, &bindings); e != nil {
+		return e
+	}
+	for _, id := range rules {
+		if e := s.RetireRule(ctx, tx, tenant, actor, id); e != nil {
+			return e
+		}
+	}
+	for _, id := range bindings {
+		if e := s.Unbind(ctx, tx, tenant, actor, id); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 // AssetBindings — действующие и предложенные привязки хоста (карточка хоста: «входит в»).
 func (Store) AssetBindings(ctx context.Context, tx pgx.Tx, tenant, asset string) ([]Binding, error) {
 	rows, e := tx.Query(ctx, "SELECT binding_id::text,component_id::text,asset_uid::text,status,is_primary,origin,rule_id::text,valid_from,valid_to,actor_ref FROM cmdb.bindings WHERE tenant_id=$1 AND asset_uid=$2 AND valid_to IS NULL AND status<>'rejected' ORDER BY is_primary DESC,valid_from,binding_id", tenant, asset)

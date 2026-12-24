@@ -502,6 +502,16 @@ func TestC55AlarmsThresholdsIncidentAndSuppression(t *testing.T) {
 	if e := f.pool.QueryRow(ctx, "SELECT count(*) FROM monitoring.alarm_events WHERE alarm_id=$1 AND kind='released' AND detail='окно тишины снято'", p.Items[0].ID).Scan(&released); e != nil || released != 1 || p.Counters.Suppressed != 0 {
 		t.Fatalf("silence removal in history: %d %v %+v", released, e, p.Counters)
 	}
+	// №292: у хоста без имени в окнах и правилах — адрес, а не идентификатор
+	unnamed, name := identifier.New(), ""
+	exec("ALTER TABLE assets.assets DISABLE TRIGGER USER")
+	exec("INSERT INTO assets.assets(tenant_id,asset_uid,site_id,scope_id) VALUES($1,$2,$3,$4)", tenant, unnamed, siteID, scopeID)
+	exec("ALTER TABLE assets.assets ENABLE TRIGGER USER")
+	exec("INSERT INTO cmdb.host_registry(tenant_id,asset_uid,site_id,name,name_key,ip,created_at,computed_at) VALUES($1,$2,$3,'','','10.0.0.77',now(),now())", tenant, unnamed, siteID)
+	if e := f.pool.QueryRow(ctx, "SELECT monitoring.object_name($1,'host',$2)", tenant, unnamed).Scan(&name); e != nil || name != "10.0.0.77" {
+		t.Fatalf("unnamed host in windows: %q %v", name, e)
+	}
+	view("GET", "/api/v1/monitoring/alarms/"+p.Items[0].ID, "", 200, "AlarmDetail") // №294: ответ с «released» проходит контракт
 }
 
 func itsmCreate(ctx context.Context, f *registryFixture, in itsm.Input) (string, error) {

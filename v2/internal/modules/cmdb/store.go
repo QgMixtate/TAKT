@@ -129,6 +129,9 @@ retired_at=CASE WHEN $7 THEN now() ELSE retired_at END,revision=revision+1 WHERE
 		if _, e = tx.Exec(ctx, "UPDATE cmdb.relations SET valid_to=now() WHERE tenant_id=$1 AND valid_to IS NULL AND (from_service_uid=$2 OR to_service_uid=$2)", tenant, uid); e != nil {
 			return current, e
 		}
+		if e = s.releaseSystem(ctx, tx, tenant, uid, actor); e != nil {
+			return current, e
+		}
 	}
 	if e = s.change(ctx, tx, tenant, "service", uid, action, actor, in); e != nil {
 		return current, e

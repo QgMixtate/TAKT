@@ -168,7 +168,7 @@ function Row({d,sel,canRun,onSel,onOpenAsset,onCredential}:{onCredential?:(kind:
   <td className="mono t2">{d.ports.length?d.ports.join(' '):(d.icmp?'пинг':'—')}</td>
   <td className="t2" title={d.cidr}>{d.network_name}</td>
   <td className="t2">{seen(d.first_seen)}</td>
-  <td>{tag}{autoNote(d)?<span className="t2" style={{fontSize:11.5}}> · {autoNote(d)}{onCredential&&needsCredential(d)?<> · <button className="a" style={{fontSize:11.5}} onClick={()=>onCredential(d.auto_kind as CollectKind)}>добавить</button></>:null}</span>:null}</td>
+  <td>{tag}{autoNote(d)?<span className="t2" style={{fontSize:12}}> · {autoNote(d)}{onCredential&&needsCredential(d)?<> · <button className="a" style={{fontSize:12}} onClick={()=>onCredential(d.auto_kind as CollectKind)}>добавить</button></>:null}</span>:null}</td>
  </tr>;
 }
 
@@ -317,7 +317,7 @@ function ScanPanel({run,tick,csrf,isAdmin,canRun,collectors,busy,act,onClose,onR
     :<>{row('Ответили',n(r.found??0)+' из '+n(total))}
      {row('Новые, не в учёте',n(r.new_hosts??0))}
      {row('Пропали с прошлого раза',n(r.missing??0))}
-     {r.collect||r.collected?row('Собраны подробно',[n(r.collected??0),r.collected_kinds.length?'по '+r.collected_kinds.map(k=>methodName[k]??k).join(', '):'',r.collect_credential??''].filter(Boolean).join(' · ')):null}</>}
+     {r.collect||r.collected?row('Подробный сбор',['собрано '+n(r.collected_ok??0)+' из '+n(r.collected??0),r.collected_kinds.length?'по '+r.collected_kinds.map(k=>methodName[k]??k).join(', '):'',r.collect_credential??''].filter(Boolean).join(' · ')):null}</>}
     {r.state==='failed'&&!cancelled?row('Ошибки',r.errors.join(', ')||'—'):null}
    </tbody></table></div>}
   {canRun?<div className="toolbar">{going

@@ -310,6 +310,15 @@ func TestC58ScanNowScanAllSiteSchedule(t *testing.T) {
 	if r := runs.Items[0]; r.ID != scan.Run || r.Collected == nil || *r.Collected != 1 || strings.Join(r.CollectedKinds, ",") != "ssh" {
 		t.Fatalf("collected kinds %+v", r)
 	}
+	// №296: поставлен — ещё не собран; удачный сбор после запуска считается
+	if r := runs.Items[0]; r.CollectedOK == nil || *r.CollectedOK != 0 {
+		t.Fatalf("nothing is collected yet: %+v", r)
+	}
+	exec("UPDATE sources.remote_targets SET state='active',last_error=NULL,last_collected_at=now() WHERE tenant_id=$1 AND address='10.170.108.31'", tenant)
+	_ = json.Unmarshal(view("GET", "/api/v1/discovery/runs?limit=1&network="+scan.Network, "", 200, "RunPage"), &runs)
+	if r := runs.Items[0]; r.CollectedOK == nil || *r.CollectedOK != 1 {
+		t.Fatalf("collected after the run: %+v", r)
+	}
 	var segs struct {
 		Items []sources.Segment `json:"items"`
 		Total int               `json:"total"`

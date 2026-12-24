@@ -7,7 +7,7 @@ import {Drop,Th,n,useOutside} from './mk';
 // C58.08 — «Обнаружение → Сертификаты» точно по итоговому макету 32 (decisions/final-mockups/32-sertifikaty.png):
 // полоса (сертификатов, истекли, истекают за 30 дн, самоподписанные, вне систем), фильтры по шаблону 19, таблица
 // «Имя в сертификате · Действует до · Адрес · Система · Издатель», по строке — панель сертификата поверх списка
-// (сведения, «Где ещё», «Создать обращение», «Открыть хост»).
+// (сведения, «Другие узлы», «Создать обращение», «Открыть хост»).
 
 const views:[string,string][]=[['all','Все'],['expired','Истекли'],['expiring','Истекают за 30 дн'],['self_signed','Самоподписанные'],['no_system','Вне систем']];
 const p2=(v:number)=>String(v).padStart(2,'0');
@@ -97,7 +97,7 @@ function CertPanel({csrf,sha,canWrite,onClose,onExpired,onOpenAsset,onNote}:{csr
    <div>Отпечаток<b className="mono" title={c.sha256}>{fp(c.sha256)}</b></div>
    <div>Найден<b>коллектор {c.collector_name} · {dmy(c.first_seen).slice(0,5)}</b></div>
   </div></div>
-  {c.where.length?<div className="card"><h3>Где ещё</h3><div className="lst">{c.where.map(a=><div key={addr(a)}>{a.asset_uid&&onOpenAsset?<button className="a" style={{color:'var(--text)'}} onClick={()=>onOpenAsset(a.asset_uid!)}>{addr(a)}</button>:addr(a)}<b>{short(a.ptr_name)||a.systems.join(', ')||'—'}</b></div>)}</div></div>:null}
+  {c.where.length?<div className="card"><h3>Другие узлы</h3><div className="lst">{c.where.map(a=><div key={addr(a)}>{a.asset_uid&&onOpenAsset?<button className="a" style={{color:'var(--text)'}} onClick={()=>onOpenAsset(a.asset_uid!)}>{addr(a)}</button>:addr(a)}<b>{short(a.ptr_name)||a.systems.join(', ')||'—'}</b></div>)}</div></div>:null}
   {err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
   <div className="toolbar">{canWrite?<button className="btn s p" disabled={busy} onClick={()=>void ticket()}>Создать обращение</button>:null}{c.asset_uid&&onOpenAsset?<button className="btn s" onClick={()=>onOpenAsset(c.asset_uid!)}>Открыть хост</button>:null}</div>
   </>}

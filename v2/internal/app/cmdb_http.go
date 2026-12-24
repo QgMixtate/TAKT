@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -375,7 +376,15 @@ func (r *Registry) PatchService(ctx context.Context, id accessport.Identity, uid
 	defer tx.Rollback(ctx)
 	// связи выводимого сервиса закрываются: активы-концы получают событие
 	var touched []cmdb.Relation
+	var hosts []string // №295: хосты выводимой системы — их строки в «Хостах» обновляются сразу
 	if p.Retire {
+		rows, e := tx.Query(ctx, "SELECT asset_uid::text FROM cmdb.host_registry WHERE tenant_id=$1 AND system_uid::text=$2", id.TenantID, uid)
+		if e != nil {
+			return ServiceDetail{}, e
+		}
+		if hosts, e = pgx.CollectRows(rows, pgx.RowTo[string]); e != nil {
+			return ServiceDetail{}, e
+		}
 		if touched, e = r.CMDB.RelationsOf(ctx, tx, id.TenantID, cmdb.End{Kind: "service", ID: uid}); e != nil {
 			return ServiceDetail{}, e
 		}
@@ -395,6 +404,9 @@ func (r *Registry) PatchService(ctx context.Context, id accessport.Identity, uid
 	}
 	if e = tx.Commit(ctx); e != nil {
 		return ServiceDetail{}, e
+	}
+	for batch := range slices.Chunk(hosts, 500) { // сбой догонит фоновый пересчёт
+		_ = r.RefreshHostRegistry(ctx, id.TenantID, batch)
 	}
 	return r.ServiceDetail(ctx, id, uid)
 }

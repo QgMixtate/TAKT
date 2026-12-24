@@ -95,7 +95,7 @@ function GuidePanel({k,onClose,onCredential,onOpenDiscovery}:{k:PlatformKindGuid
   <div className="card"><h3>1. Учётка в самой платформе</h3><p className="pad13" style={{margin:0}}>{g.account}</p></div>
   <div className="card"><h3>2. Учётка в каталоге</h3><div className="pad13"><p style={{margin:'0 0 10px'}}>Добавьте её здесь. Коллектор сам попробует её на найденных адресах своих сегментов.</p><button className="btn p" onClick={()=>onCredential(k)}>Добавить учётку</button></div></div>
   <div className="card"><h3>3. Сбор</h3><div className="pad13"><p style={{margin:'0 0 10px'}}>Начнётся сам, если в сегменте включён автосбор. Чтобы не ждать, выберите адрес в «Обнаружении» и нажмите «Собрать подробно».</p><button className="btn" onClick={onOpenDiscovery}>Открыть «Обнаружение»</button></div></div>
-  <div className="card"><h3>Что появится</h3><p className="pad13" style={{margin:0}}>В каталог попадут {g.gets}. Платформа появится в этом списке.</p></div>
+  <div className="card"><h3>Результат</h3><p className="pad13" style={{margin:0}}>В каталог попадут {g.gets}. Платформа появится в этом списке.</p></div>
  </div>;
 }
 
@@ -191,6 +191,6 @@ function NewCredential({provider,csrf,onCreated,onCancel,onError}:{provider:Clou
    <textarea className="inp mono" rows={3} aria-label="Авторизованный ключ (JSON)" placeholder='{"id":"aje…","service_account_id":"aje…","private_key":"…"}' value={secret} onChange={e=>setSecret(e.target.value)} required/></>
    :<input className="inp" type="password" aria-label="Пароль" placeholder="пароль" value={secret} onChange={e=>setSecret(e.target.value)} required autoComplete="new-password"/>}
   <div className="toolbar"><button className="btn s p" disabled={busy||!secret}>Сохранить учётку</button><button type="button" className="btn s" onClick={onCancel}>Отмена</button></div>
-  <span className="t2" style={{fontSize:11.5}}>Ключ и пароль уходят только в хранилище секретов центра и больше не показываются.</span>
+  <span className="t2" style={{fontSize:12}}>Ключ и пароль уходят только в хранилище секретов центра и больше не показываются.</span>
  </form>;
 }

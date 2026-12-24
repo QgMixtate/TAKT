@@ -190,7 +190,7 @@ function Side({sel,company,csrf,canWrite,nav,onClose,onRules}:{sel:Sel;company:R
    <p className="t2">{m.alarm?'Порог '+(limit!=null?limit+' %':'')+(mins?' дольше '+mins+' мин':'')+' · источник — агент':'Тревоги по метрике нет · источник — агент'}</p>
   </>:<>
    <div className="sub"><span className={'tag '+colorTag[me.color][0]}>{colorTag[me.color][1]}</span>{sel.path.length>1?' '+sel.path.slice(0,-1).map(x=>x.name).join(' · '):''}</div>
-   {sel.reasons.length?<div className="card"><h3>Почему такой цвет</h3><div className="lst">{sel.reasons.map((r,i)=><div key={i}><span><Dot c={me.color}/>{reasonText(r)}</span></div>)}</div></div>:me.color!=='green'?<p className="t2">Цвет поднимается от дочерних — раскройте строку.</p>:null}
+   {sel.reasons.length?<div className="card"><h3>Причины цвета</h3><div className="lst">{sel.reasons.map((r,i)=><div key={i}><span><Dot c={me.color}/>{reasonText(r)}</span></div>)}</div></div>:me.color!=='green'?<p className="t2">Цвет поднимается от дочерних — раскройте строку.</p>:null}
    {chain.length?<div className="card"><h3>Распространение состояния</h3><div className="lst">{chain.map((x,i)=><div key={i}><span><Dot c={x.c}/>{x.text}</span></div>)}</div></div>:null}
   </>}
   {note?<div className="note" role="status">{note}</div>:null}{err?<div className="err" role="alert">{errorMessage(err)}</div>:null}

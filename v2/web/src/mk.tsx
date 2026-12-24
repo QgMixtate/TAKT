@@ -10,6 +10,9 @@ export function useOutside(open:boolean,close:()=>void){
  return ref;
 }
 
+// №291: список или окно у края раскрывается в другую сторону — до правого края страницы (или прокручиваемой панели) не хватает места
+export function fitPop(el:HTMLElement|null){if(!el)return;const r=el.getBoundingClientRect();if(r.right>document.documentElement.clientWidth-8&&r.width<document.documentElement.clientWidth){el.style.left='auto';el.style.right='0'}}
+
 // Drop — кнопка с текстом и «▾», по нажатию — список вариантов; variant задаёт вид кнопки (как в макете).
 export function Drop<T extends string>({label,value,options,onChange,variant='sel',block,disabled,aria,style}:{label:ReactNode;value:T;options:[T,ReactNode][];onChange:(v:T)=>void;variant?:'sel'|'chip'|'chip-sm'|'inp'|'kpi';block?:boolean;disabled?:boolean;aria:string;style?:React.CSSProperties}){
  const [open,setOpen]=useState(false),[up,setUp]=useState(false);const ref=useOutside(open,()=>setOpen(false));
@@ -17,7 +20,7 @@ export function Drop<T extends string>({label,value,options,onChange,variant='se
  return <div className={'drop'+(block?' blk':'')} ref={ref}>
   <button type="button" className={cls} style={style} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={aria} onClick={e=>{setUp(window.innerHeight-e.currentTarget.getBoundingClientRect().bottom<Math.min(330,options.length*34+16));setOpen(!open)}}>{label} ▾</button>
   {/* №249: у низа окна (панели справа) список открывается вверх, иначе его обрезает */}
-  {open?<div className="menu" role="listbox" aria-label={aria} style={up?{top:'auto',bottom:'calc(100% + 4px)'}:undefined}>{options.map(([k,l])=><button type="button" role="option" aria-selected={k===value} key={k} className={k===value?'on':''} onClick={()=>{setOpen(false);onChange(k)}}>{l}</button>)}</div>:null}
+  {open?<div ref={fitPop} className="menu" role="listbox" aria-label={aria} style={up?{top:'auto',bottom:'calc(100% + 4px)'}:undefined}>{options.map(([k,l])=><button type="button" role="option" aria-selected={k===value} key={k} className={k===value?'on':''} onClick={()=>{setOpen(false);onChange(k)}}>{l}</button>)}</div>:null}
  </div>;
 }
 
