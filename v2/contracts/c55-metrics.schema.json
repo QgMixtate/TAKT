@@ -754,6 +754,9 @@
        "type": "null"
       }
      ]
+    },
+    "site_name": {
+     "type": "string"
     }
    },
    "additionalProperties": false,
@@ -776,7 +779,8 @@
     "incident",
     "window",
     "revision",
-    "systems"
+    "systems",
+    "site_name"
    ]
   },
   "AlarmCounters": {

@@ -11,6 +11,7 @@
       "heading",
       "text",
       "table",
+      "number",
       "metrics",
       "map",
       "signatures"

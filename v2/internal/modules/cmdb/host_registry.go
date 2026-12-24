@@ -50,6 +50,8 @@ type HostRegistryRow struct {
 	AggregateState     string  `json:"-"`
 	// Макет 61: колонка «Состояние» — худшая открытая тревога и окно тишины/обслуживания (заполняет вызывающий)
 	Monitor *HostMonitor `json:"monitor,omitempty"`
+	// S4: срок поддержки ОС — ended|soon|ok|unknown, как в «Хосты → Поддержка» (заполняет вызывающий)
+	OSSupport string `json:"os_support,omitempty"`
 }
 
 // HostMonitor — состояние мониторинга хоста для строки реестра.

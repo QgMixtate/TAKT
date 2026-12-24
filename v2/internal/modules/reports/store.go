@@ -89,6 +89,8 @@ func (b Block) valid() bool {
 		return true
 	case "table":
 		return b.Dataset != "" && len(b.Columns) > 0
+	case "number":
+		return b.Dataset != ""
 	case "metrics":
 		return b.Dataset != "" && b.Group != ""
 	case "map":

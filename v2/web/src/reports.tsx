@@ -5,23 +5,24 @@ import {AddFilter,type FField} from './filters';
 import {Drop,n,plural,seen} from './mk';
 import {NetMap,useNetData} from './netmap';
 import {datasets,filterDefs,tableOf,type Row,type TableData} from './report_data';
+import {ReportPanel,type PanelNav} from './report_panel';
 import {useLoad} from './ui';
 
 // «Отчёты» (decisions/custom-reports.md): отчёт — название и блоки по порядку. Данные и схему собирает браузер по правам
 // пользователя; Word, Excel и форму пользователя делает центр (POST /reports/files) и пишет выгрузку в аудит.
 
 type Kind=ReportBlock['kind'];
-const kindName:Record<Kind,string>={heading:'Раздел',text:'Текст',table:'Таблица',metrics:'Показатели',map:'Схема сети',signatures:'Подписи'};
-const fresh=(kind:Kind):ReportBlock=>kind==='table'?{kind,title:'Хосты',dataset:'hosts',columns:datasets.hosts.base}:kind==='metrics'?{kind,title:'Хосты по ОС',dataset:'hosts',group:'os'}:kind==='signatures'?{kind,title:'Подписи',signers:[['','']]}:{kind,title:kind==='map'?'Схема сети':'',text:''};
+const kindName:Record<Kind,string>={heading:'Раздел',text:'Текст',number:'Число',table:'Таблица',metrics:'Показатели',map:'Схема сети',signatures:'Подписи'};
+const fresh=(kind:Kind):ReportBlock=>kind==='table'?{kind,title:'Хосты',dataset:'hosts',columns:datasets.hosts.base}:kind==='number'?{kind,title:'Хосты в аварии',dataset:'hosts',filters:{alarm:['crit']}}:kind==='metrics'?{kind,title:'Хосты по ОС',dataset:'hosts',group:'os'}:kind==='signatures'?{kind,title:'Подписи',signers:[['','']]}:{kind,title:kind==='map'?'Схема сети':'',text:''};
 const starter=():ReportBlock[]=>[fresh('metrics'),fresh('table'),fresh('map'),fresh('signatures')];
 type Draft={id:string;name:string;blocks:ReportBlock[]};
 const PREVIEW=100;
 
-export function ReportsScreen({csrf,canWrite,onExpired}:{csrf:string;canWrite:boolean;onExpired:()=>void}){
+export function ReportsScreen({nav,onCrumbs,csrf,canWrite,onExpired}:{nav:PanelNav;onCrumbs:(x:string[])=>void;csrf:string;canWrite:boolean;onExpired:()=>void}){
  const [page,error,reload]=useLoad(()=>api.reportTemplates(),[],onExpired);
  const [draft,setDraft]=useState<Draft|null>(null);
  const items=page?.items??[];
- if(draft)return <ReportPage csrf={csrf} canWrite={canWrite} template={items.find(t=>t.template_id===draft.id)??null} initial={draft} onBack={()=>{setDraft(null);reload()}} onExpired={onExpired}/>;
+ if(draft)return <ReportPage nav={nav} onCrumbs={onCrumbs} csrf={csrf} canWrite={canWrite} template={items.find(t=>t.template_id===draft.id)??null} initial={draft} onBack={()=>{setDraft(null);reload()}} onExpired={onExpired}/>;
  return <div className="mk"><div className="screen-head"><h1>Отчёты</h1><span className="muted">{items.length}</span><span className="spacer"/>{canWrite?<button className="btn p" onClick={()=>setDraft({id:'',name:'Новый отчёт',blocks:starter()})}>+ Отчёт</button>:null}</div>
   {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}
   <div className="card"><table><thead><tr><th>Отчёт</th><th>Блоки</th><th>Форма Word</th><th>Изменён</th></tr></thead><tbody>
@@ -32,20 +33,23 @@ export function ReportsScreen({csrf,canWrite,onExpired}:{csrf:string;canWrite:bo
 
 type Built={block:ReportBlock;table?:TableData|null;image?:string;state?:string;error?:unknown};
 
-function ReportPage({csrf,canWrite,template,initial,onBack,onExpired}:{csrf:string;canWrite:boolean;template:ReportTemplate|null;initial:Draft;onBack:()=>void;onExpired:()=>void}){
+function ReportPage({nav,onCrumbs,csrf,canWrite,template,initial,onBack,onExpired}:{nav:PanelNav;onCrumbs:(x:string[])=>void;csrf:string;canWrite:boolean;template:ReportTemplate|null;initial:Draft;onBack:()=>void;onExpired:()=>void}){
  const [name,setName]=useState(initial.name),[blocks,setBlocks]=useState(()=>initial.blocks.map((b,i)=>({...b,key:i})));
  const [saved,setSaved]=useState(template);
+ // сохранённый отчёт с числами открывается панелью
+ const [live,setLive]=useState(!!initial.id&&initial.blocks.some(b=>b.kind==='number'));
+ useEffect(()=>{onCrumbs(name.trim()?[name]:[]);return()=>onCrumbs([])},[name,onCrumbs]);
  const nextKey=useRef(initial.blocks.length);
  const [personal,setPersonal]=useState(false),[busy,setBusy]=useState(''),[note,setNote]=useState(''),[err,setErr]=useState<unknown>(null),[dialog,setDialog]=useState<''|'form'|'delete'|'leave'>(''),[printing,setPrinting]=useState(false);
  const [images,setImages]=useState<Record<string,string>>({}),[mapError,setMapError]=useState<unknown>(null);
- const [rows,rowErrors]=useDatasets(blocks.map(b=>b.dataset??''),onExpired);
+ const [rows,rowErrors]=useDatasets(live?[]:blocks.map(b=>b.dataset??''),onExpired);
  const plain=blocks.map(({key:_k,...b})=>{void _k;return b});
  const dirty=!saved||name!==saved.name||JSON.stringify(plain)!==JSON.stringify(saved.blocks);
  const now=useMemo(()=>new Date(),[]);
  const values:Record<string,string>={'дата':now.toLocaleDateString('ru-RU'),'время':now.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),'отчёт':name};
  const fill=(t:string)=>t.replace(/\{\{\s*([^{}]+?)\s*\}\}/g,(m,k:string)=>values[k.toLowerCase()]??m);
  const built:Built[]=plain.map(b=>{
-  if(b.kind==='table'||b.kind==='metrics'){const d=b.dataset??'';return {block:b,error:rowErrors[d],state:rows[d]||rowErrors[d]?'':'Загрузка…',table:rows[d]?tableOf(b,rows[d],personal):null}}
+  if(b.kind==='table'||b.kind==='metrics'||b.kind==='number'){const d=b.dataset??'';return {block:b,error:rowErrors[d],state:rows[d]||rowErrors[d]?'':'Загрузка…',table:rows[d]?tableOf(b,rows[d],personal):null}}
   if(b.kind==='map'){const image=images[b.site??''];return {block:b,image,error:image?null:mapError,state:image||mapError?'':'Схема строится…'}}
   return {block:b}});
  const ready=built.every(b=>!b.state&&!b.error);
@@ -60,9 +64,12 @@ function ReportPage({csrf,canWrite,template,initial,onBack,onExpired}:{csrf:stri
  useEffect(()=>{if(!printing)return;const root=document.documentElement;const done=()=>{root.classList.remove('print-act');setPrinting(false)};root.classList.add('print-act');window.addEventListener('afterprint',done);window.print();const t=setTimeout(done,60000);
   return()=>{clearTimeout(t);window.removeEventListener('afterprint',done);root.classList.remove('print-act')}},[printing]);
  const hasTable=built.some(b=>b.table?.columns.length);
+ const maps=blocks.some(b=>b.kind==='map')?<Maps sites={[...new Set(blocks.filter(b=>b.kind==='map').map(b=>b.site??''))]} onImage={(site,png)=>setImages(m=>m[site]===png?m:{...m,[site]:png})} onError={setMapError} onExpired={onExpired}/>:null;
+ const modes=<div className="seg" role="radiogroup" aria-label="Вид">{([[true,'Панель'],[false,'Отчёт']] as [boolean,string][]).map(([v,l])=><button key={l} role="radio" aria-checked={live===v} className={live===v?'on':''} onClick={()=>setLive(v)}>{l}</button>)}</div>;
+ if(live)return <><ReportPanel name={name} blocks={plain} images={images} modes={modes} nav={nav} onExpired={onExpired}/>{maps}</>;
  return <div className="mk rep">
   <div className="screen-head"><button className="btn" onClick={()=>dirty&&canWrite?setDialog('leave'):onBack()}>← Отчёты</button>{canWrite?<input className="inp" aria-label="Название отчёта" value={name} maxLength={128} onChange={e=>setName(e.target.value)} style={{maxWidth:420,fontWeight:600}}/>:<h1>{name}</h1>}
-   {canWrite?<button className="btn p" disabled={!!busy||!dirty||!name.trim()||!blocks.length} onClick={()=>void save()}>Сохранить</button>:null}<span className="spacer"/>
+   {canWrite?<button className="btn p" disabled={!!busy||!dirty||!name.trim()||!blocks.length} onClick={()=>void save()}>Сохранить</button>:null}<span className="spacer"/>{modes}
    <button className="btn" disabled={!!busy||!ready} onClick={()=>void download('docx')}>Word</button>
    <button className="btn" disabled={!!busy||!ready||!hasTable} onClick={()=>void download('xlsx')}>Excel</button>
    <button className="btn" disabled={!ready} onClick={()=>setPrinting(true)}>Печать / PDF</button>
@@ -80,7 +87,7 @@ function ReportPage({csrf,canWrite,template,initial,onBack,onExpired}:{csrf:stri
    <div className="rep-side"><label className="rep-check"><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/>Персональные данные</label>
     <article className="card rep-paper" aria-label="Просмотр отчёта"><ReportBody title={name} built={built} fill={fill} limit={PREVIEW}/></article></div>
   </div>
-  {blocks.some(b=>b.kind==='map')?<Maps sites={[...new Set(blocks.filter(b=>b.kind==='map').map(b=>b.site??''))]} onImage={(site,png)=>setImages(m=>m[site]===png?m:{...m,[site]:png})} onError={setMapError} onExpired={onExpired}/>:null}
+  {maps}
   {printing?createPortal(<div id="act-print-root"><div className="act-print rep-paper"><ReportBody title={name} built={built} fill={fill}/></div></div>,document.body):null}
   {dialog==='form'&&saved?<FormDialog csrf={csrf} t={saved} blocks={plain} dirty={dirty} onClose={()=>setDialog('')} onSaved={setSaved} onExpired={onExpired}/>:null}
   {dialog==='delete'&&saved?<Ask title={'Удалить отчёт «'+saved.name+'»?'} text="Настройки блоков и форма Word удаляются. Скачанные файлы остаются." action="Удалить" onClose={()=>setDialog('')} onOk={()=>{setDialog('');void run('delete',async()=>{await api.deleteReport(csrf,saved);onBack()})}}/>:null}
@@ -152,7 +159,7 @@ function BlockEditor({b,rows,onChange,onExpired}:{b:ReportBlock;rows?:unknown[];
    {Object.entries(filters).flatMap(([k,vs])=>vs.map(v=>{const f=defs.find(x=>x.key===k);return <span key={k+v} className="chip sm">{f?.label??k}: {f?.name?.(v)??v} <button type="button" className="chip-x" aria-label={'Убрать отбор «'+(f?.label??k)+'»'} onClick={()=>setF(k,vs.filter(x=>x!==v))}>×</button></span>}))}
    <AddFilter fields={fields} onPick={(k,v)=>setF(k,[...new Set([...(filters[k]??[]),v])])}/></div>)}
   {b.kind==='table'?field('Порядок',<div className="toolbar" style={{gap:6}}><Drop variant="chip" aria="Сортировка" label={'Сортировка: '+(cols.find(c=>c.key===b.sort)?.label??'первый столбец')} value={b.sort??''} options={[['','первый столбец'],...opts]} onChange={v=>onChange({sort:v||undefined})}/><button type="button" className="chip" aria-label="Направление сортировки" onClick={()=>onChange({desc:b.desc?undefined:true})}>{b.desc?'по убыванию ▼':'по возрастанию ▲'}</button></div>):null}
-  {field(b.kind==='metrics'?'Считать по':'Группы',<Drop variant="chip" aria="Группировка" label={cols.find(c=>c.key===b.group)?.label??'без групп'} value={b.group??''} options={b.kind==='metrics'?opts.filter(([k])=>!cols.find(c=>c.key===k)?.date):[['','без групп'],...opts]} onChange={v=>onChange({group:v||undefined})}/>)}
+  {b.kind==='number'?null:field(b.kind==='metrics'?'Считать по':'Группы',<Drop variant="chip" aria="Группировка" label={cols.find(c=>c.key===b.group)?.label??'без групп'} value={b.group??''} options={b.kind==='metrics'?opts.filter(([k])=>!cols.find(c=>c.key===k)?.date):[['','без групп'],...opts]} onChange={v=>onChange({group:v||undefined})}/>)}
  </>;
 }
 
@@ -183,7 +190,7 @@ async function png(source:SVGSVGElement):Promise<string>{
  return c.toDataURL('image/png');
 }
 
-const markKey=(s:string)=>{const v=s.trim().replace(/\s+/g,' ').toLowerCase();return v.replace(/^(текст|таблица|показатели|схема|подписи)\s*:\s*/,'')};
+const markKey=(s:string)=>{const v=s.trim().replace(/\s+/g,' ').toLowerCase();return v.replace(/^(текст|число|таблица|показатели|схема|подписи)\s*:\s*/,'')};
 function FormDialog({csrf,t,blocks,dirty,onClose,onSaved,onExpired}:{csrf:string;t:ReportTemplate;blocks:ReportBlock[];dirty:boolean;onClose:()=>void;onSaved:(t:ReportTemplate)=>void;onExpired:()=>void}){
  const [busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);const titles=new Set([...blocks.map(b=>markKey(b.title)),'дата','время','отчёт']);
  const put=(file:File|null)=>{setBusy(true);setErr(null);api.reportForm(csrf,t,file).then(onSaved).catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))};

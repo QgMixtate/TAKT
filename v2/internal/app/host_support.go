@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"regexp"
+	"strings"
+	"sync"
 	"time"
 
 	accessport "github.com/QgMixtate/surveyscan/v2/internal/modules/access/port"
@@ -43,6 +46,33 @@ type HostSupportPage struct {
 	Total    int              `json:"total"`
 	Items    []HostSupportRow `json:"items"`
 	Counters map[string]int   `json:"counters"`
+}
+
+var osLifecyclePatterns = sync.OnceValue(func() []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(osLifecycles))
+	for i, l := range osLifecycles {
+		out[i] = regexp.MustCompile(strings.ReplaceAll(l.pattern, `\y`, `\b`)) // граница слова в PostgreSQL и Go пишется по-разному
+	}
+	return out
+})
+
+// osSupport — состояние поддержки ОС по тем же правилам, что запрос HostSupport.
+func osSupport(os string, now time.Time) string {
+	os = strings.ToLower(os)
+	for i, p := range osLifecyclePatterns() {
+		if !p.MatchString(os) {
+			continue
+		}
+		today := now.UTC().Format(time.DateOnly)
+		switch ends := osLifecycles[i].ends; {
+		case ends < today:
+			return "ended"
+		case ends < now.UTC().AddDate(0, 0, 90).Format(time.DateOnly):
+			return "soon"
+		}
+		return "ok"
+	}
+	return "unknown"
 }
 
 var supportStates = map[string]bool{"": true, "ended": true, "soon": true, "ok": true, "unknown": true}

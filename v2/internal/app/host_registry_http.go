@@ -80,7 +80,8 @@ func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f c
 	if e != nil {
 		return out, e
 	}
-	states, e := r.Monitoring.HostStates(ctx, tx, id.TenantID, uids, time.Now())
+	now := time.Now()
+	states, e := r.Monitoring.HostStates(ctx, tx, id.TenantID, uids, now)
 	if e != nil {
 		return out, e
 	}
@@ -95,6 +96,7 @@ func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f c
 			}
 			out.Items[i].Monitor = m
 		}
+		out.Items[i].OSSupport = osSupport(out.Items[i].OS, now)
 		out.Items[i].Labels = labels[out.Items[i].AssetUID]
 		out.Items[i].Platforms = platforms[out.Items[i].AssetUID]
 		if out.Items[i].Platforms == nil {

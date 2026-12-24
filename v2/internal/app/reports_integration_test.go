@@ -70,7 +70,7 @@ func TestReportsTemplatesFormAndFiles(t *testing.T) {
 	}
 	op, view := as("oprep"), as("viewrep")
 	const base = "/api/v1/reports/templates"
-	body := `{"name":"Паспорт ЦОД","blocks":[{"kind":"table","title":"Хосты","dataset":"hosts","columns":["name","ip"],"filters":{"site":["ЦОД"]}},{"kind":"map","title":"Схема","site":"` + identifier.New() + `"},{"kind":"signatures","title":"Подписи","signers":[["Администратор","И. Иванов"]]}]}`
+	body := `{"name":"Паспорт ЦОД","blocks":[{"kind":"number","title":"В аварии","dataset":"hosts","filters":{"alarm":["crit"]}},{"kind":"table","title":"Хосты","dataset":"hosts","columns":["name","ip"],"filters":{"site":["ЦОД"]}},{"kind":"map","title":"Схема","site":"` + identifier.New() + `"},{"kind":"signatures","title":"Подписи","signers":[["Администратор","И. Иванов"]]}]}`
 	view("POST", base, body, 403, "")
 	var tpl reports.Template
 	_ = json.Unmarshal(op("POST", base, body, 201, "ReportTemplate"), &tpl)

@@ -20,7 +20,7 @@ const srcNames:Record<string,string>={agent:'агент',collector:'коллек
 const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness','alarm','asset'] as const;
 export type Filter=Partial<Record<typeof filterKeys[number],string>>;
 // №246: фильтр, с которым «Хосты» открываются из других разделов; labels — подписи чипов
-export type HostsInit={filter:Filter;labels:Record<string,string>};
+export type HostsInit={filter:Filter;labels:Record<string,string>;support?:'ended'|'soon'|'ok'|'unknown'};
 // «Смирнова Ольга Викторовна» → «Смирнова О. В.» (макет 31)
 const shortName=(n:string)=>{const [f,...r]=n.trim().split(/\s+/);return r.length?f+' '+r.map(x=>x[0]+'.').join(' '):n};
 const when=(v:string|null)=>v?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
@@ -53,7 +53,7 @@ function HostStateCell({h}:{h:RegistryHost}){
 export function HostsScreen({csrf,canWrite,refresh,initial,retired,exchange,onOpenAsset,onOpenMonitoring,onOpenSystem,onExpired}:{retired:ReactNode;exchange:ReactNode;initial?:HostsInit;onRefresh:()=>void;csrf:string;canWrite:boolean;refresh:number;onOpenAsset:(uid:string)=>void;onOpenMonitoring?:(uid:string)=>void;onOpenSystem?:(uid:string)=>void;onExpired:()=>void}){
  const [filter,setFilter]=useState<Filter>(initial?.filter??{}),[labels,setLabels]=useState<Record<string,string>>(initial?.labels??{}),[typed,setTyped]=useState('');
  const [sort,setSort]=useState('name'),[desc,setDesc]=useState(false),[offset,setOffset]=useState(0),[limit,setLimit]=useState<100|250|500>(100);
- const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>(''),[viewCols,setViewCols]=useState<Col[]|null>(null),[panel,setPanel]=useState<string|null>(null),[tab,setTab]=useState<'list'|'views'|'coverage'|'support'|'retired'|'exchange'>('list');
+ const [by,setBy]=useState<TreeBy>('site'),[open,setOpen]=useState<Record<string,boolean>>({}),[cols,setCols]=useState<Col[]>(loadCols),[colMenu,setColMenu]=useState(false),[group]=useState<''|'os'|'system'|'site'>(''),[viewCols,setViewCols]=useState<Col[]|null>(null),[panel,setPanel]=useState<string|null>(null),[tab,setTab]=useState<'list'|'views'|'coverage'|'support'|'retired'|'exchange'>(initial?.support?'support':'list');
  const [sel,setSel]=useState<string[]>([]),[allByFilter,setAllByFilter]=useState(false),[n,setN]=useState(0),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[actError,setActError]=useState<unknown>(null);
  const [views,setViews]=useState<View[]>(loadViews),[addMenu,setAddMenu]=useState(false),[treeQ]=useState('');
  const [viewsOpen,setViewsOpen]=useState(false),[covGap,setCovGap]=useState('');
@@ -121,7 +121,7 @@ export function HostsScreen({csrf,canWrite,refresh,initial,retired,exchange,onOp
     <div className="screen-head"><h1>Хосты</h1><span className="muted">{page?fmt(page.total)+' по фильтру из '+fmt(c?.total??0):'…'}</span></div>
     <div className="card-tabs-bar page-tabs" role="tablist" aria-label="Хосты">{([['list','Список'],['views','Готовые представления'],['coverage','Покрытие'],['support','Поддержка'],['retired','Выведенные'],['exchange','Excel / 1С']] as const).map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</div>
     {tab==='views'?<ReadyViews my={views} onOpen={(f,l,t,g)=>{setFilter({...f});setLabels(l??{});setOffset(0);setCovGap(g??'');setTab(t)}} onCopy={(name,f)=>saveViews([...views.filter(v=>v.name!==name),{name,filter:f}])} csv={f=>api.hostsCSVURL({...f})} onExpired={onExpired}/>:null}
-    {tab==='support'?<SupportView csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
+    {tab==='support'?<SupportView initial={initial?.support} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
     {tab==='coverage'?<CoverageView key={covGap} initialGap={covGap} query={query} csrf={csrf} canWrite={canWrite} onOpenAsset={onOpenAsset} onExpired={onExpired}/>:null}
     {tab==='retired'?retired:tab==='exchange'?exchange:tab!=='list'?null:<>
     <div className="filter-row"><select className="view-select" aria-label="Представление" value={curView?.name??''} onChange={e=>{if(e.target.value==='+save'){saveView();return}if(e.target.value==='+cols'){setColMenu(true);return}if(e.target.value==='+csv'){location.href=api.hostsCSVURL(query);return}if(e.target.value==='+del'){if(curView&&views.includes(curView))saveViews(views.filter(v=>v!==curView));return}const v=allViews.find(x=>x.name===e.target.value);if(v)applyView(v)}}>
@@ -319,8 +319,8 @@ function ReadyViews({my,onOpen,onCopy,csv,onExpired}:{my:View[];onOpen:(f:Filter
 
 // итоговые макеты 22–23: «Хосты → Поддержка» — срок поддержки ОС по встроенному справочнику производителей;
 // справа — жизненный цикл хоста. Гарантия появится с договорами (макет 38).
-function SupportView({csrf,canWrite,onOpenAsset,onExpired}:{csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
- const [state,setState]=useState('ended'),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[offset,setOffset]=useState(0),[sel,setSel]=useState<string|null>(null),[ticket,setTicket]=useState(false),[note,setNote]=useState('');
+function SupportView({initial,csrf,canWrite,onOpenAsset,onExpired}:{initial?:string;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onExpired:()=>void}){
+ const [state,setState]=useState(initial??'ended'),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[offset,setOffset]=useState(0),[sel,setSel]=useState<string|null>(null),[ticket,setTicket]=useState(false),[note,setNote]=useState('');
  useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
  const [d,error]=useLoad<HostSupport>(()=>api.hostSupport(q,state,offset),[q,state,offset],onExpired);
  const c=d?.counters;

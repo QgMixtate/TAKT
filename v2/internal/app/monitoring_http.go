@@ -29,6 +29,7 @@ type AlarmSystem struct {
 type AlarmView struct {
 	monitoring.Alarm
 	HostName string        `json:"host_name"`
+	SiteName string        `json:"site_name"`
 	Systems  []AlarmSystem `json:"systems"`
 }
 
@@ -83,6 +84,24 @@ ORDER BY b.asset_uid,array_position(ARRAY['critical','high','medium','low','unkn
 	return out, rows.Err()
 }
 
+// alarmSites — площадки хостов из реестра.
+func alarmSites(ctx context.Context, tx pgx.Tx, tenant string, uids []string) (map[string]string, error) {
+	rows, e := tx.Query(ctx, "SELECT asset_uid::text,COALESCE(site_name,'') FROM cmdb.host_registry WHERE tenant_id=$1 AND asset_uid=ANY($2::uuid[])", tenant, uids)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var uid, site string
+		if e = rows.Scan(&uid, &site); e != nil {
+			return nil, e
+		}
+		out[uid] = site
+	}
+	return out, rows.Err()
+}
+
 func (r *Registry) alarmViews(ctx context.Context, tx pgx.Tx, tenant string, list []monitoring.Alarm) ([]AlarmView, error) {
 	uids := []string{}
 	for _, a := range list {
@@ -96,13 +115,17 @@ func (r *Registry) alarmViews(ctx context.Context, tx pgx.Tx, tenant string, lis
 	if e != nil {
 		return nil, e
 	}
+	sites, e := alarmSites(ctx, tx, tenant, uids)
+	if e != nil {
+		return nil, e
+	}
 	out := make([]AlarmView, 0, len(list))
 	for _, a := range list {
 		s := systems[a.AssetUID]
 		if s == nil {
 			s = []AlarmSystem{}
 		}
-		out = append(out, AlarmView{Alarm: a, HostName: names[a.AssetUID], Systems: s})
+		out = append(out, AlarmView{Alarm: a, HostName: names[a.AssetUID], SiteName: sites[a.AssetUID], Systems: s})
 	}
 	return out, nil
 }
