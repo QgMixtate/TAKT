@@ -90,6 +90,9 @@ func (r *Registry) labelHandlers(h map[string]rsmRoute, read rsmRead, write rsmW
 			out.Labels, e = r.CMDB.SetObjectLabels(ctx, tx, id.TenantID, out.ObjectKind, out.ObjectID, id.UserID, ids)
 			return out.ObjectID, e
 		})
+		if e == nil && out.ObjectKind == "host" {
+			r.applyRSMRulesAfterIngest(ctx, id.TenantID, out.ObjectID) // правила по метке — сразу, не дожидаясь сбора
+		}
 		reply(w, req, out, e)
 	})
 }

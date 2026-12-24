@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {api,ApiError,type RSMEnvKind,type RSMRule,type RSMSystemDetail} from './api';
+import {api,ApiError,type Label,type RSMEnvKind,type RSMRule,type RSMSystemDetail} from './api';
 import {Err,classRuleOptions,useLoad} from './ui';
 import {Acts,Cb,Drop,n} from './mk';
 import {problemsText} from './systems';
@@ -8,11 +8,11 @@ import {problemsText} from './systems';
 // справа, «Распределить хосты» — применить правила ко всем. «Хосты и правила» — та же настройка у готового компонента.
 
 export const envNames:Record<RSMEnvKind,string>={prod:'Прод',dr:'DR',stage:'Предпрод',test:'Тест',dev:'Разработка',other:'Другая'};
-type RuleKind='hostname_glob'|'subnet'|'software'|'asset_class';
+type RuleKind='hostname_glob'|'subnet'|'software'|'asset_class'|'label';
 type RuleDraft={kind:RuleKind|'';pattern:string;mode:'auto'|'propose'};
-const kindName:Record<string,string>={hostname_glob:'по имени',subnet:'по подсети',software:'по установленному ПО',asset_class:'по виду и ОС',ad_ou:'по OU'};
-const patternOf=(r:{kind:string;pattern:string})=>r.kind==='asset_class'?classRuleOptions.find(x=>x[0]===r.pattern)?.[1]??r.pattern:r.pattern;
-export const ruleText=(r:RSMRule)=>(kindName[r.kind]??r.kind)+': '+patternOf(r)+(r.mode==='propose'?' (предлагать)':'');
+const kindName:Record<string,string>={hostname_glob:'по имени',subnet:'по подсети',software:'по установленному ПО',asset_class:'по виду и ОС',ad_ou:'по OU',label:'по метке'};
+const patternOf=(r:{kind:string;pattern:string},labels:Label[]=[])=>r.kind==='label'?labels.find(l=>l.label_id===r.pattern)?.name??'метка удалена':r.kind==='asset_class'?classRuleOptions.find(x=>x[0]===r.pattern)?.[1]??r.pattern:r.pattern;
+const ruleText=(r:RSMRule,labels?:Label[])=>(kindName[r.kind]??r.kind)+': '+patternOf(r,labels)+(r.mode==='propose'?' (предлагать)':'');
 const applied=(r:{assets:number;bound:number;proposed:number;conflicts:number})=>'Проверено хостов: '+n(r.assets)+' · привязано '+n(r.bound)+' · предложено '+n(r.proposed)+(r.conflicts?' · подошли сразу нескольким компонентам '+n(r.conflicts):'');
 const boundText=(r:{bound:number;existing:number;missing:number})=>'Привязано: '+r.bound+(r.existing?', уже были: '+r.existing:'')+(r.missing?', не найдено: '+r.missing:'');
 
@@ -21,17 +21,21 @@ function useRun(onExpired:()=>void):[boolean,unknown,(p:()=>Promise<void>)=>void
  return [busy,err,p=>{setBusy(true);setErr(null);p().catch(e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}).finally(()=>setBusy(false))}];
 }
 
-function RuleFields({v,onChange,manual}:{v:RuleDraft;onChange:(v:RuleDraft)=>void;manual?:boolean}){
- const kinds:[RuleDraft['kind'],string][]=[...(manual?[['','вручную — выбрать хосты'] as [RuleDraft['kind'],string]]:[]),['hostname_glob','по имени (маска)'],['asset_class','по виду и ОС'],['subnet','по подсети'],['software','по установленному ПО']];
+function RuleFields({v,onChange,manual,labels}:{labels:Label[];v:RuleDraft;onChange:(v:RuleDraft)=>void;manual?:boolean}){
+ const kinds:[RuleDraft['kind'],string][]=[...(manual?[['','вручную — выбрать хосты'] as [RuleDraft['kind'],string]]:[]),['hostname_glob','по имени (маска)'],['asset_class','по виду и ОС'],['subnet','по подсети'],['software','по установленному ПО'],...(labels.length?[['label','по метке'] as [RuleDraft['kind'],string]]:[])];
  return <>
-  <div><div className="lbl">{manual?'Как попадают хосты':'Условие'}</div><Drop variant="inp" block aria={manual?'Как попадают хосты':'Условие'} label={kinds.find(k=>k[0]===v.kind)?.[1]??''} value={v.kind} options={kinds} onChange={kind=>onChange({...v,kind,pattern:kind==='asset_class'?'server/windows':''})}/></div>
-  {v.kind==='asset_class'?<div><div className="lbl">Вид и ОС</div><Drop variant="inp" block aria="Вид и ОС" label={patternOf({kind:v.kind,pattern:v.pattern})} value={v.pattern} options={classRuleOptions} onChange={pattern=>onChange({...v,pattern})}/></div>
+  <div><div className="lbl">{manual?'Как попадают хосты':'Условие'}</div><Drop variant="inp" block aria={manual?'Как попадают хосты':'Условие'} label={kinds.find(k=>k[0]===v.kind)?.[1]??''} value={v.kind} options={kinds} onChange={kind=>onChange({...v,kind,pattern:kind==='asset_class'?'server/windows':kind==='label'?labels[0].label_id:''})}/></div>
+  {v.kind==='label'?<div><div className="lbl">Метка</div><Drop variant="inp" block aria="Метка" label={patternOf({kind:v.kind,pattern:v.pattern},labels)} value={v.pattern} options={labels.map(l=>[l.label_id,l.name] as [string,string])} onChange={pattern=>onChange({...v,pattern})}/></div>
+   :v.kind==='asset_class'?<div><div className="lbl">Вид и ОС</div><Drop variant="inp" block aria="Вид и ОС" label={patternOf({kind:v.kind,pattern:v.pattern})} value={v.pattern} options={classRuleOptions} onChange={pattern=>onChange({...v,pattern})}/></div>
    :v.kind?<div><div className="lbl">{v.kind==='subnet'?'Подсеть':v.kind==='software'?'Название ПО (часть)':'Маска имени: * — любые символы, ? — один'}</div><input className="inp" style={{width:'100%'}} aria-label="Образец" value={v.pattern} placeholder={v.kind==='subnet'?'10.20.0.0/24':v.kind==='software'?'1С:Предприятие':'msk1-app-*'} onChange={e=>onChange({...v,pattern:e.target.value})}/></div>:null}
   {v.kind?<div><div className="lbl">Подошедшие хосты</div><div className="seg" role="radiogroup" aria-label="Подошедшие хосты">{([['auto','привязывать сами'],['propose','предлагать мне']] as ['auto'|'propose',string][]).map(([k,l])=><button key={k} type="button" role="radio" aria-checked={v.mode===k} className={v.mode===k?'on':''} onClick={()=>onChange({...v,mode:k})}>{l}</button>)}</div></div>:null}
  </>;
 }
 
 // HostPicker — хосты по имени, адресу или ОС вместо списка UID
+// метки пользователя для правил «по метке»
+const useLabels=(onExpired:()=>void)=>(useLoad(()=>api.labels(),[],onExpired)[0]?.items??[]).filter(l=>l.kind==='user');
+
 function HostPicker({picked,onChange,onExpired}:{picked:Record<string,string>;onChange:(v:Record<string,string>)=>void;onExpired:()=>void}){
  const [q,setQ]=useState('');
  const [page,err]=useLoad(()=>api.hosts({q:q.trim()||undefined,limit:100}),[q.trim()],onExpired);
@@ -49,6 +53,7 @@ const emptyRule:RuleDraft={kind:'hostname_glob',pattern:'',mode:'auto'};
 
 export function SystemComposition({uid,csrf,canWrite,onComponent,onUnassigned,onSettings,onChanged,onExpired}:{uid:string;csrf:string;canWrite:boolean;onComponent:(id:string)=>void;onUnassigned:()=>void;onSettings:()=>void;onChanged:()=>void;onExpired:()=>void}){
  const [k,setK]=useState(0),[adding,setAdding]=useState<string|null>(null),[note,setNote]=useState('');
+ const labels=useLabels(onExpired);
  const [d,error]=useLoad<RSMSystemDetail>(()=>api.rsmSystem(uid),[uid,k],onExpired);
  const [busy,err,run]=useRun(onExpired);
  const refresh=()=>{setK(x=>x+1);onChanged()};
@@ -69,7 +74,7 @@ export function SystemComposition({uid,csrf,canWrite,onComponent,onUnassigned,on
     {!env.components.length?<tr className="empty-row"><td colSpan={4}>Компонентов нет</td></tr>:null}
     {env.components.map(c=><tr key={c.component_id} className="click" onClick={()=>onComponent(c.component_id)}>
      <td><button className="a" onClick={e=>{e.stopPropagation();onComponent(c.component_id)}}>{c.name}</button>{c.critical?<> <span className="tag m">критичный</span></>:null}</td>
-     <td className="wrap">{c.rules.length?c.rules.map(ruleText).join('; '):<span className="muted">вручную</span>}</td>
+     <td className="wrap">{c.rules.length?c.rules.map(r=>ruleText(r,labels)).join('; '):<span className="muted">вручную</span>}</td>
      <td className="num">{c.state?n(c.state.hosts):'—'}</td>
      <td>{c.state?<><span className={'hdot h-'+c.state.color}/> {problemsText(c.state)||(c.state.hosts?'норма':'нет хостов')}</>:<span className="muted">появится после пересчёта</span>}</td></tr>)}
    </tbody></table></section>)}
@@ -78,6 +83,7 @@ export function SystemComposition({uid,csrf,canWrite,onComponent,onUnassigned,on
 }
 
 function NewComponent({d,env,csrf,onClose,onDone,onExpired}:{d:RSMSystemDetail;env:string;csrf:string;onClose:()=>void;onDone:(msg:string)=>void;onExpired:()=>void}){
+ const labels=useLabels(onExpired);
  const kinds=(Object.keys(envNames) as RSMEnvKind[]).filter(k=>!d.environments.some(e=>e.kind===k));
  const [where,setWhere]=useState(env||d.environments[0]?.environment_id||'prod'),[name,setName]=useState(''),[critical,setCritical]=useState(false),[rule,setRule]=useState<RuleDraft>(emptyRule),[hosts,setHosts]=useState<Record<string,string>>({});
  // созданное запоминается: если правило не прошло проверку, повторное «Создать» не заводит второй компонент
@@ -104,7 +110,7 @@ function NewComponent({d,env,csrf,onClose,onDone,onExpired}:{d:RSMSystemDetail;e
    <div className="chk-line"><Cb on={critical} label="Критичный компонент" onChange={setCritical}/> Критичный: его авария красит всю систему</div>
   </div></div>
   <div className="card"><h3>Хосты</h3><div className="frm">
-   <RuleFields manual v={rule} onChange={setRule}/>
+   <RuleFields manual labels={labels} v={rule} onChange={setRule}/>
    {rule.kind?<p className="muted" style={{margin:0,fontSize:12.5}}>Правило сразу проверит все известные хосты, а потом — каждый новый.</p>:<HostPicker picked={hosts} onChange={setHosts} onExpired={onExpired}/>}
   </div></div>
   <Err e={err}/>{made.id?<p className="muted">Компонент уже создан, осталось добавить хосты: исправьте условие и нажмите «Создать» ещё раз.</p>:null}
@@ -114,6 +120,7 @@ function NewComponent({d,env,csrf,onClose,onDone,onExpired}:{d:RSMSystemDetail;e
 
 export function ComponentHosts({id,name,csrf,onClose,onChanged,onExpired}:{id:string;name:string;csrf:string;onClose:()=>void;onChanged:()=>void;onExpired:()=>void}){
  const [k,setK]=useState(0),[rule,setRule]=useState<RuleDraft>(emptyRule),[hosts,setHosts]=useState<Record<string,string>>({}),[note,setNote]=useState('');
+ const labels=useLabels(onExpired);
  const [d,error]=useLoad(()=>api.rsmComponent(id,0),[id,k],onExpired);
  const [busy,err,run]=useRun(onExpired);
  const done=(msg:string)=>{setNote(msg);setK(x=>x+1);onChanged()};
@@ -124,10 +131,10 @@ export function ComponentHosts({id,name,csrf,onClose,onChanged,onExpired}:{id:st
   <Err e={error}/><Err e={err}/>{note?<p className="ok-t" role="status">{note}</p>:null}
   <div className="card"><h3>Правила</h3><table className="panel-table"><tbody>
    {!d?<tr className="empty-row"><td>Загрузка…</td></tr>:!d.rules.length?<tr className="empty-row"><td>Правил нет: хосты добавляются только вручную</td></tr>:null}
-   {d?.rules.map(r=><tr key={r.rule_id}><td className="wrap">{ruleText(r)}</td><td style={{textAlign:'right'}}><button className="a" disabled={busy} aria-label={'Удалить правило '+ruleText(r)} onClick={()=>{if(window.confirm('Удалить правило? Уже привязанные хосты останутся.'))run(async()=>{await api.rsmRetireRule(r.rule_id,csrf);done('Правило удалено.')})}}>Удалить</button></td></tr>)}
+   {d?.rules.map(r=><tr key={r.rule_id}><td className="wrap">{ruleText(r,labels)}</td><td style={{textAlign:'right'}}><button className="a" disabled={busy} aria-label={'Удалить правило '+ruleText(r,labels)} onClick={()=>{if(window.confirm('Удалить правило? Уже привязанные хосты останутся.'))run(async()=>{await api.rsmRetireRule(r.rule_id,csrf);done('Правило удалено.')})}}>Удалить</button></td></tr>)}
   </tbody></table></div>
-  <div className="card"><h3>Новое правило</h3><div className="frm"><RuleFields v={rule} onChange={setRule}/>
-   <div><button className="btn p" disabled={busy||!rule.pattern.trim()} onClick={()=>run(async()=>{await api.rsmCreateRule(id,csrf,{...rule,pattern:rule.pattern.trim()});setRule({...rule,pattern:rule.kind==='asset_class'?rule.pattern:''});done('Правило добавлено. '+applied(await api.rsmApplyRules(csrf)))})}>Добавить правило</button></div></div></div>
+  <div className="card"><h3>Новое правило</h3><div className="frm"><RuleFields labels={labels} v={rule} onChange={setRule}/>
+   <div><button className="btn p" disabled={busy||!rule.pattern.trim()} onClick={()=>run(async()=>{await api.rsmCreateRule(id,csrf,{...rule,pattern:rule.pattern.trim()});setRule({...rule,pattern:rule.kind==='asset_class'||rule.kind==='label'?rule.pattern:''});done('Правило добавлено. '+applied(await api.rsmApplyRules(csrf)))})}>Добавить правило</button></div></div></div>
   <div className="card"><h3>Добавить вручную</h3><div className="frm"><HostPicker picked={hosts} onChange={setHosts} onExpired={onExpired}/>
    <div><button className="btn p" disabled={busy||!uids.length} onClick={()=>run(async()=>{const r=await api.rsmBind(id,csrf,uids);setHosts({});done(boundText(r))})}>Привязать{uids.length?' '+uids.length:''}</button></div></div></div>
  </div>;

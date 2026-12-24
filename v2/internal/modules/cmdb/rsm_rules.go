@@ -58,6 +58,9 @@ func NormalizeRulePattern(kind, pattern string) (string, bool) {
 		return p, true
 	case "software":
 		return p, true
+	case "label": // label_id: переименование метки правило не ломает
+		p = strings.ToLower(p)
+		return p, identifier.Valid(p)
 	case "asset_class": // «класс» или «класс/семейство ОС» (virtual_machine/windows)
 		p = strings.ToLower(p)
 		class, family, slash := strings.Cut(p, "/")
@@ -155,6 +158,21 @@ func (s Store) ApplyRuleMatch(ctx context.Context, tx pgx.Tx, tenant, actor stri
 	}
 	detail := map[string]any{"component_id": rule.ComponentID, "asset_uid": asset, "rule_id": rule.ID, "conflict": forcePropose}
 	return "proposed", s.change(ctx, tx, tenant, "binding", id, "proposed", actor, detail)
+}
+
+// Exclude — макет 65: хост подходит под условие, но оператор его снял. Запоминается как отклонённая пара — правила
+// компонента хост не вернут; привязать вручную по-прежнему можно. Действующие привязки не трогаются.
+func (s Store) Exclude(ctx context.Context, tx pgx.Tx, tenant, actor, component, asset string) error {
+	id := identifier.New()
+	tag, e := tx.Exec(ctx, `INSERT INTO cmdb.bindings(tenant_id,binding_id,component_id,asset_uid,status,is_primary,origin,actor_ref,valid_to)
+SELECT $1,$2,$3,$4,'rejected',false,'manual',$5,now() WHERE NOT EXISTS(SELECT 1 FROM cmdb.bindings WHERE tenant_id=$1 AND component_id=$3 AND asset_uid=$4 AND (valid_to IS NULL OR status='rejected'))`, tenant, id, component, asset, actor)
+	if e != nil {
+		return mapWrite(e)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	return s.change(ctx, tx, tenant, "binding", id, "rejected", actor, map[string]string{"component_id": component, "asset_uid": asset})
 }
 
 // Confirm подтверждает предложение правила: привязка становится действующей (основной — если у хоста основной нет).

@@ -699,10 +699,12 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 		reply(w, req, out, e)
 	})
 	type bulkInput struct {
-		Assets []string `json:"asset_uids"`
+		Assets   []string `json:"asset_uids"`
+		Excluded []string `json:"excluded_uids"`
 	}
 	h["POST /api/v1/rsm/components/{component_id}/bindings"] = write(func() any { return &bulkInput{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
-		out, e := r.BulkBind(ctx, id, req.PathValue("component_id"), body.(*bulkInput).Assets)
+		b := body.(*bulkInput)
+		out, e := r.BulkBind(ctx, id, req.PathValue("component_id"), b.Assets, b.Excluded)
 		reply(w, req, out, e)
 	})
 	h["POST /api/v1/rsm/bindings/{binding_id}/unbind"] = write(none, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, _ any) {

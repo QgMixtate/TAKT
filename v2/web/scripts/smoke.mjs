@@ -85,11 +85,12 @@ try{
  // №236: направление создаётся прямо из мастера; компоненты необязательны (добавляются кнопкой)
  await page.getByLabel('Направление').selectOption('+new');await page.getByLabel('Название направления').fill('Smoke направление');await page.getByRole('button',{name:'Создать',exact:true}).click();
  await expect(page.getByLabel('Направление')).toHaveValue(/[0-9a-f-]{36}/);checks.push('№236 направление из мастера системы');
- await page.getByRole('button',{name:/Далее: среды/}).click();await page.getByRole('button',{name:/Далее: компоненты/}).click();
+ // макет 65: хост по части имени; он уже в CRM Web — не отмечен, правило его не заберёт
+ await page.getByRole('button',{name:'Далее · хосты'}).click();await page.getByLabel('Имя хоста содержит').fill('pipeline');const wzHost=page.getByRole('row').filter({hasText:'pipeline-host'});await expect(wzHost).toContainText('имя «pipeline»');await expect(wzHost).toContainText('сейчас в «CRM Web»');await expect(wzHost.getByRole('checkbox')).toHaveAttribute('aria-checked','false');
+ await page.getByRole('button',{name:'Далее · ответственные'}).click();await page.getByRole('button',{name:'Добавить среды и компоненты'}).click();
  await expect(page.getByLabel('Имя компонента')).toHaveCount(0);await page.getByRole('button',{name:'+ Компонент'}).click();
  await page.getByLabel('Имя компонента').fill('Веб');await page.getByLabel('Вид правила').selectOption('hostname_glob');await page.getByLabel('Шаблон правила').fill('smoke-web*');
- for(const s of [/Далее: зависимости/,/Далее: ответственные/,/Далее: проверка/])await page.getByRole('button',{name:s}).click();
- await page.getByRole('button',{name:'Создать систему'}).click();await expect(page.getByText('Компонентов: 1, правил: 1')).toBeVisible();await expect(page.getByText('Направление: Smoke направление')).toBeVisible();await expect(page.getByText('Ответственные не заданы')).toBeVisible();await page.getByRole('button',{name:'Открыть карточку системы'}).click();await expect(page.getByRole('heading',{name:'Smoke мастер',level:1})).toBeVisible();
+ await page.getByRole('button',{name:'Создать систему'}).click();await expect(page.getByText('Компонентов: 1, правил: 1')).toBeVisible();await expect(page.getByText('Хостов: 0, новые по условию (имя «pipeline») — сами')).toBeVisible();await expect(page.getByText('Направление: Smoke направление')).toBeVisible();await expect(page.getByText('Ответственные не заданы')).toBeVisible();await page.getByRole('button',{name:'Открыть карточку системы'}).click();await expect(page.getByRole('heading',{name:'Smoke мастер',level:1})).toBeVisible();
  checks.push('C53.07 new-system wizard creates system, environments, component with role and rule through the real API');
  // C53.06: «Состояние» — дерево направление → система → среда → компонент → хост с причинами цвета; разрез по площадкам
  // итоговый макет 01: площадка → система → … → хост → метрика, одна колонка «Объект», справа — путь цвета и действия

@@ -788,7 +788,8 @@
       "hostname_glob",
       "ad_ou",
       "software",
-      "asset_class"
+      "asset_class",
+      "label"
      ]
     },
     "pattern": {

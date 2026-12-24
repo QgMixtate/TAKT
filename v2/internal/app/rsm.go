@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -31,6 +32,7 @@ type rsmFeatures struct {
 	Class     string
 	OSFamily  string
 	Software  []string
+	Labels    []string // label_id меток хоста
 }
 
 func (r *Registry) rsmFeatures(ctx context.Context, tx pgx.Tx, tenant, uid string) (rsmFeatures, error) {
@@ -90,7 +92,14 @@ COALESCE((SELECT h.os_family FROM cmdb.host_registry h WHERE h.tenant_id=$1 AND 
 		f.Software = append(f.Software, strings.ToLower(s))
 	}
 	rows.Close()
-	return f, rows.Err()
+	if e = rows.Err(); e != nil {
+		return f, e
+	}
+	labels, e := r.CMDB.ObjectLabels(ctx, tx, tenant, "host", []string{uid})
+	for _, l := range labels[uid] {
+		f.Labels = append(f.Labels, l.ID)
+	}
+	return f, e
 }
 
 // ruleMatches — совпадение признаков хоста с правилом. Маска имени сравнивается с коротким и полным именем.
@@ -123,6 +132,8 @@ func ruleMatches(rule cmdb.Rule, f rsmFeatures) bool {
 				return true
 			}
 		}
+	case "label":
+		return slices.Contains(f.Labels, rule.Pattern)
 	case "asset_class": // класс оператора, иначе наблюдаемый (реестр хостов) — ISSUES №76; «класс/семейство ОС» — №85
 		class, family, _ := strings.Cut(strings.TrimSpace(rule.Pattern), "/")
 		return strings.EqualFold(f.Class, class) && (family == "" || strings.EqualFold(f.OSFamily, family))
@@ -274,10 +285,11 @@ type BindResult struct {
 const rsmBulkMax = 10000
 
 // BulkBind привязывает к компоненту список хостов (Web: «все по фильтру» — список собирает клиент из выборки).
+// excluded — хосты, которые правила компонента не должны привязывать (макет 65).
 // Уже привязанные к этому компоненту пропускаются; несуществующие/поглощённые — считаются отдельно.
-func (r *Registry) BulkBind(ctx context.Context, id accessport.Identity, component string, assets []string) (BindResult, error) {
+func (r *Registry) BulkBind(ctx context.Context, id accessport.Identity, component string, assets, excluded []string) (BindResult, error) {
 	var out BindResult
-	if !identifier.Valid(component) || len(assets) == 0 || len(assets) > rsmBulkMax {
+	if !identifier.Valid(component) || len(assets)+len(excluded) == 0 || len(assets) > rsmBulkMax || len(excluded) > rsmBulkMax {
 		return out, domain.Invalid
 	}
 	tx, e := r.assetOperationTx(ctx, id)
@@ -285,7 +297,7 @@ func (r *Registry) BulkBind(ctx context.Context, id accessport.Identity, compone
 		return out, e
 	}
 	defer tx.Rollback(ctx)
-	seen := map[string]bool{}
+	seen, uids := map[string]bool{}, []string{}
 	for _, uid := range assets {
 		uid = strings.ToLower(strings.TrimSpace(uid))
 		if !identifier.Valid(uid) {
@@ -295,6 +307,7 @@ func (r *Registry) BulkBind(ctx context.Context, id accessport.Identity, compone
 			continue
 		}
 		seen[uid] = true
+		uids = append(uids, uid)
 		var alive bool
 		if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM assets.assets WHERE tenant_id=$1 AND asset_uid=$2 AND merged_into IS NULL AND retired_at IS NULL)", id.TenantID, uid).Scan(&alive); e != nil {
 			return out, e
@@ -316,12 +329,26 @@ func (r *Registry) BulkBind(ctx context.Context, id accessport.Identity, compone
 		}
 		out.Bound++
 	}
+	for _, uid := range excluded {
+		if uid = strings.ToLower(strings.TrimSpace(uid)); !identifier.Valid(uid) || seen[uid] {
+			return out, domain.Invalid
+		}
+		if e = r.CMDB.Exclude(ctx, tx, id.TenantID, id.UserID, component, uid); e != nil {
+			return out, e
+		}
+	}
 	if out.Bound > 0 { // ISSUES №84: ручная привязка — в журнал аудита (объект — компонент)
 		if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "cmdb.rsm_bound", "rsm_component", component); e != nil {
 			return out, e
 		}
 	}
-	return out, tx.Commit(ctx)
+	if e = tx.Commit(ctx); e != nil {
+		return out, e
+	}
+	for batch := range slices.Chunk(uids, 500) { // «Хосты» и мастер видят новую систему сразу, а не через 5 минут; сбой догонит фоновый пересчёт
+		_ = r.RefreshHostRegistry(ctx, id.TenantID, batch)
+	}
+	return out, nil
 }
 
 // RSMCSVFormat — первая строка файла импорта РСМ (версия формата).

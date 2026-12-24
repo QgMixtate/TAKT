@@ -70,7 +70,7 @@ export type RSMEnvKind='prod'|'test'|'dev'|'stage'|'dr'|'other';
 export type RSMEnvironment={environment_id:string;service_uid:string;kind:RSMEnvKind;name:string;revision:string};
 export type RSMComponent={component_id:string;environment_id:string;name:string;critical:boolean;baseline:Record<string,unknown>;revision:string;role:string|null};
 export type RSMSystemDetail={system:RSMSystem;state:RSMNodeState|null;environments:(RSMEnvironment&{state:RSMNodeState|null;components:(RSMComponent&{state:RSMNodeState|null;rules:RSMRule[]})[]})[]};
-export type RSMRule={rule_id:string;component_id:string;kind:'subnet'|'hostname_glob'|'ad_ou'|'software'|'asset_class';pattern:string;mode:'propose'|'auto';enabled:boolean;revision:string;created_at:string;retired_at:string|null};
+export type RSMRule={rule_id:string;component_id:string;kind:'subnet'|'hostname_glob'|'ad_ou'|'software'|'asset_class'|'label';pattern:string;mode:'propose'|'auto';enabled:boolean;revision:string;created_at:string;retired_at:string|null};
 export type RSMBinding={binding_id:string;component_id:string;asset_uid:string;status:'active'|'proposed'|'rejected';is_primary:boolean;origin:'manual'|'import'|'rule';rule_id:string|null;valid_from:string;valid_to:string|null;actor_ref:string};
 export type RSMHostRow={asset_uid:string;name:string;color:RSMColor;reasons:RSMReason[];last_inventory_at:string|null;binding_id:string;is_primary:boolean;origin:string};
 export type RSMComponentDetail={component:RSMComponent;environment:RSMEnvironment;system_name:string;state:RSMNodeState|null;rules:RSMRule[];hosts:RSMHostRow[];offset:number;next_offset:number|null};
@@ -405,7 +405,7 @@ export const api={
  rsmCreateEnvironment:(uid:string,csrf:string,body:{kind:RSMEnvKind;name:string})=>call<RSMEnvironment>('/api/v1/rsm/systems/'+encodeURIComponent(uid)+'/environments','RSMEnvironment',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  rsmCreateComponent:(env:string,csrf:string,body:{name:string;critical:boolean;baseline?:Record<string,unknown>})=>call<RSMComponent>('/api/v1/rsm/environments/'+encodeURIComponent(env)+'/components','RSMComponent',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),
  rsmComponent:(id:string,offset:number)=>call<RSMComponentDetail>('/api/v1/rsm/components/'+encodeURIComponent(id)+'?limit=100&offset='+offset,'RSMComponentDetail'),
- rsmBind:(id:string,csrf:string,asset_uids:string[])=>call<{bound:number;existing:number;missing:number}>('/api/v1/rsm/components/'+encodeURIComponent(id)+'/bindings','RSMBindResult',{method:'POST',body:JSON.stringify({asset_uids}),headers:{'X-CSRF-Token':csrf}}),
+ rsmBind:(id:string,csrf:string,asset_uids:string[],excluded_uids:string[]=[])=>call<{bound:number;existing:number;missing:number}>('/api/v1/rsm/components/'+encodeURIComponent(id)+'/bindings','RSMBindResult',{method:'POST',body:JSON.stringify({asset_uids,excluded_uids}),headers:{'X-CSRF-Token':csrf}}),
  rsmUnbind:(id:string,csrf:string)=>call<{binding_id:string}>('/api/v1/rsm/bindings/'+encodeURIComponent(id)+'/unbind','RSMDone',{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),
  rsmPrimary:(id:string,csrf:string)=>call<RSMBinding>('/api/v1/rsm/bindings/'+encodeURIComponent(id)+'/primary','RSMBinding',{method:'POST',body:'{}',headers:{'X-CSRF-Token':csrf}}),
  rsmCreateRule:(id:string,csrf:string,body:{kind:string;pattern:string;mode:string})=>call<RSMRule>('/api/v1/rsm/components/'+encodeURIComponent(id)+'/rules','RSMRule',{method:'POST',body:JSON.stringify(body),headers:{'X-CSRF-Token':csrf}}),

@@ -175,12 +175,45 @@ func TestC54RSMFilling(t *testing.T) {
 	}
 
 	// массовая привязка
-	bulk, err := f.registry.BulkBind(ctx, f.identity, db.ID, []string{db1, web1, identifier.New(), db1})
+	bulk, err := f.registry.BulkBind(ctx, f.identity, db.ID, []string{db1, web1, identifier.New(), db1}, nil)
 	if err != nil || bulk.Bound != 2 || bulk.Missing != 1 || bulk.Existing != 0 {
 		t.Fatalf("bulk bind: %+v %v", bulk, err)
 	}
-	if bulk, err = f.registry.BulkBind(ctx, f.identity, db.ID, []string{db1, web1}); err != nil || bulk.Existing != 2 || bulk.Bound != 0 {
+	if n := q("SELECT count(*) FROM cmdb.host_registry WHERE tenant_id=$1 AND asset_uid=$2 AND system_uid IS NOT NULL", tenant, db1); n != 1 {
+		t.Fatal("host registry must show the system right after bind")
+	}
+	if bulk, err = f.registry.BulkBind(ctx, f.identity, db.ID, []string{db1, web1}, nil); err != nil || bulk.Existing != 2 || bulk.Bound != 0 {
 		t.Fatalf("bulk bind repeat: %+v %v", bulk, err)
+	}
+
+	// макет 65: правило по метке; снятый в мастере хост правило не привязывает, вручную — можно
+	var label cmdb.Label
+	name, color := "казначейство", "blue"
+	inTx(func(tx pgx.Tx) error {
+		var e error
+		if label, e = store.CreateLabel(ctx, tx, tenant, "test", cmdb.LabelInput{Name: &name, Color: &color}); e != nil {
+			return e
+		}
+		for _, h := range []string{app2, webx} {
+			if _, e = store.SetObjectLabels(ctx, tx, tenant, "host", h, "test", []string{label.ID}); e != nil {
+				return e
+			}
+		}
+		_, e = store.CreateRule(ctx, tx, tenant, "test", db.ID, "label", label.ID, "auto")
+		return e
+	})
+	if _, err = f.registry.BulkBind(ctx, f.identity, db.ID, nil, []string{webx}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.registry.ApplyRSMRules(ctx, f.identity, nil); err != nil {
+		t.Fatal(err)
+	}
+	open := "SELECT count(*) FROM cmdb.bindings WHERE tenant_id=$1 AND component_id=$2 AND asset_uid=$3 AND valid_to IS NULL AND status='active'"
+	if a, b := q(open, tenant, db.ID, app2), q(open, tenant, db.ID, webx); a != 1 || b != 0 {
+		t.Fatalf("label rule: labelled host bound %d (want 1), excluded %d (want 0)", a, b)
+	}
+	if bulk, err = f.registry.BulkBind(ctx, f.identity, db.ID, []string{webx}, nil); err != nil || bulk.Bound != 1 {
+		t.Fatalf("excluded host must stay bindable by hand: %+v %v", bulk, err)
 	}
 
 	// импорт CSV: предпросмотр ничего не меняет
