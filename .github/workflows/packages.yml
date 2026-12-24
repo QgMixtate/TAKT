@@ -46,3 +46,10 @@ jobs:
             if docker pull -q "$i"; then python3 scripts/packages_os_smoke.py --no-verify --old .dist/center-old --new .dist/center-packages --image "$i" || true
             else echo "$i: недоступен"; fi
           done
+      - name: PostgreSQL and systemd in OS repositories (reconnaissance C56 §5.1, not blocking)
+        continue-on-error: true
+        run: |
+          deb='apt-get update -qq >/dev/null 2>&1; apt-cache policy systemd postgresql $(apt-cache search --names-only "^postgresql-[0-9]+$" | cut -d" " -f1) | grep -E "^[a-z]|Candidate"'
+          rpm='(dnf -q module list postgresql 2>/dev/null | grep -E "^postgresql"; dnf -q repoquery --latest-limit 1 systemd postgresql-server 2>/dev/null) || (apt-get update -q >/dev/null 2>&1; apt-cache search "^postgresql[0-9]+-server$"; apt-cache policy systemd | grep -i cand)'
+          for i in registry.astralinux.ru/library/astra/ubi17:latest registry.astralinux.ru/library/astra/ubi18:latest debian:12 ubuntu:22.04 ubuntu:24.04; do echo "== $i"; docker run --rm "$i" sh -c "$deb" || true; done
+          for i in rockylinux:8 rockylinux:9 alt:p10 alt:p11; do echo "== $i"; docker run --rm "$i" sh -c "$rpm" || true; done
