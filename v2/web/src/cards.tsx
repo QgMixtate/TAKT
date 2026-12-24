@@ -6,6 +6,7 @@ import {stateName} from './itsm';
 import {useEffect,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type RSMChange,type RSMComponentCard,type RSMEnvKind,type RSMOverview,type RSMProblems,type RSMSoftwarePage,type RSMSystemCard,type RSMSystemState,type RSMTicketList,type Subject,type TicketKind} from './api';
 import {critLabel,problemsText} from './systems';
+import {ComponentReserve,SystemDependencies,noReserve} from './reserve';
 import {SystemComposition,ComponentHosts} from './compose';
 
 // C53.03 — карточки системы (макет C53-mockups/7) и компонента (макет 8) — по макетам: шапка с кнопками «Экспорт»,
@@ -23,7 +24,7 @@ function useLive<T>(load:()=>Promise<T>,deps:unknown[],onExpired:()=>void):[T|nu
 }
 const Err=({e}:{e:unknown})=>e?<div className="error" role="alert">{errorMessage(e)}</div>:null;
 const reasonPhrase:Record<string,string>={INVENTORY_STALE:'данные устарели',INVENTORY_LOST:'данных нет больше недели',NO_INVENTORY:'нет инвентаризации',HOST_MISSING:'пропали из подсети',RECONCILIATION_CONFLICT:'расхождение сопоставления',BASELINE_OS:'ОС не по эталону',BASELINE_SOFTWARE_MISSING:'нет ПО из эталона',BASELINE_SOFTWARE_VERSION:'версия ПО не по эталону',ALARM_CRIT:'авария по тревоге',ALARM_WARN:'тревога «внимание»'};
-const changeName:Record<string,string>={'binding/created':'Хост привязан к компоненту','binding/closed':'Хост отвязан от компонента','binding/proposed':'Правило предложило привязку','binding/confirmed':'Привязка подтверждена','binding/rejected':'Предложение отклонено','binding/retargeted':'Привязка перенесена при слиянии','binding/updated':'Сменилась основная привязка','component/created':'Создан компонент','component/updated':'Изменён компонент','environment/created':'Создана среда','service/created':'Создана система','service/updated':'Изменены поля системы','service/retired':'Система выведена','binding_rule/created':'Добавлено правило автопривязки','binding_rule/retired':'Снято правило автопривязки','component_dependency/created':'Добавлена зависимость компонентов','relation/created':'Добавлена связь','relation/retired':'Снята связь'};
+const changeName:Record<string,string>={'binding/created':'Хост привязан к компоненту','binding/closed':'Хост отвязан от компонента','binding/proposed':'Правило предложило привязку','binding/confirmed':'Привязка подтверждена','binding/rejected':'Предложение отклонено','binding/retargeted':'Привязка перенесена при слиянии','binding/updated':'Сменилась основная привязка','component/created':'Создан компонент','component/updated':'Изменён компонент','environment/created':'Создана среда','service/created':'Создана система','service/updated':'Изменены поля системы','service/retired':'Система выведена','binding_rule/created':'Добавлено правило автопривязки','binding_rule/retired':'Снято правило автопривязки','component_dependency/created':'Добавлена зависимость компонентов','relation/created':'Добавлена связь','relation/updated':'Изменена зависимость','relation/retired':'Снята связь'};
 const assetChange:Record<string,string>={MANUAL_ASSIGNMENT:'Ответственный назначен вручную',ASSET_RESTORED:'Возвращён в учёт',SITE_FALLBACK:'Назначен ответственный площадки',MERGED_INTO_ASSET:'Поглощён другой карточкой',RELATION_CHANGED:'Изменены связи',HOSTNAME_CHANGED:'Сменилось имя ПК',ASSET_MERGE:'Слияние карточек',ASSET_SPLIT:'Разделение карточки',AUTO_STRONG_MATCH:'Автопривязка по сильному признаку',AUTO_DISCOVERED_MATCH:'Сбор дополнил найденный обнаружением узел',BUSINESS_FIELDS_CHANGED:'Изменены поля карточки',ASSET_CLASS_CHANGED:'Изменён класс',ASSET_RETIRED:'Выведен из учёта',MANUAL_RECONCILIATION:'Сверка',SOURCE_MAPPING:'Привязан источник',CSV_IMPORT:'Импорт CSV'};
 function changeText(c:RSMChange){
  if(c.source==='asset'){const base=assetChange[c.object_type]??c.object_type;const d=c.detail as {from?:string[];to?:string[]};return c.object_type==='HOSTNAME_CHANGED'&&d.from&&d.to?base+': '+d.from.join(', ')+' → '+d.to.join(', '):base}
@@ -101,7 +102,7 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onComponent,onOpenA
  // итоговый макет 05: шапка (критичность, состояние, «метки · N», «⋯»), 4 поля, плитки, «Состав», «Требует внимания»,
  // справа — «Зависимости» и «Последние изменения». «Зависимости», «ПО и версии», «Ответственные» — из меню «⋯».
  const dot=(c:string)=><span className={'hdot h-'+c}/>;
- const depLinks=(list:RSMSystemCard['depends_on'],dots:boolean)=>list.length?<span className="dep-links">{list.map((x,i)=><span key={x.service_uid}>{i?' · ':''}<button className="a" onClick={()=>onOpenSystem(x.service_uid)}>{x.name}</button>{dots?<> {dot(x.color)}</>:null}</span>)}</span>:<span className="muted">—</span>;
+ const depLinks=(list:RSMSystemCard['depends_on'],dots:boolean)=>list.length?<span className="dep-links">{list.map((x,i)=><span key={x.relation_id}>{i?' · ':''}<button className="a" onClick={()=>onOpenSystem(x.service_uid)}>{dots&&x.component_name?x.component_name:x.name}</button>{dots?<> {dot(x.color)}</>:null}</span>)}</span>:<span className="muted">—</span>;
  const depsPanel=<section className="card"><h3>Зависимости</h3><div className="kv2"><div><span className="muted">Зависит от</span>{depLinks(d.depends_on,true)}</div><div><span className="muted">От неё зависят</span>{depLinks(d.dependents,false)}</div></div></section>;
  const stateWord=!st?'нет данных':st.color==='red'?'авария':st.color==='yellow'?'внимание':st.color==='green'?'норма':'нет данных';
  const freshPct=hosts&&!pf?Math.round(fresh*100/hosts):null;
@@ -111,8 +112,8 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onComponent,onOpenA
  const rest=rowsAll.length-rowsShown.length,restGreen=rowsAll.slice(rowsShown.length).every(r=>r.color==='green');
  const reasons=[...new Set(d.attention.map(a=>a.code))],attComps=[...new Set(d.attention.map(a=>a.component_name))],attEnvs=[...new Set(d.attention.map(a=>a.environment_name))];
  const att=d.attention.filter(a=>(!reasonF||a.code===reasonF)&&(!compF||a.component_name===compF)&&(!aEnvF||a.environment_name===aEnvF));
- const more=[['deps','Зависимости'],['software','ПО и версии'],['people','Ответственные']] as [SysTab,string][];
- const tabList:[SysTab,string][]=[['overview','Обзор'],['composition','Состав · '+fmt(hosts)],['changes','Изменения'],['tickets','Обращения · '+fmt(d.tickets_total)],...more.filter(([k])=>k===tab)];
+ const more=[['software','ПО и версии'],['people','Ответственные']] as [SysTab,string][];
+ const tabList:[SysTab,string][]=[['overview','Обзор'],['composition','Состав · '+fmt(hosts)],['changes','Изменения'],['tickets','Обращения · '+fmt(d.tickets_total)],['deps','Зависимости · '+fmt(d.depends_on.length)],...more.filter(([k])=>k===tab)];
  return <div className="card-page syscard">
   <header className="card-header">
    <small className="kicker">Система{d.direction_name?' · направление «'+d.direction_name+'»':''}</small>
@@ -150,7 +151,7 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onComponent,onOpenA
    <section className="card"><h3>Последние изменения<span className="sp"/><button className="a" onClick={()=>setTab('changes')}>все →</button></h3>{d.changes.length===0?<p className="muted pad13">Изменений за 7 дней нет.</p>:<ul className="chg-list">{d.changes.slice(0,3).map((c,i)=><li key={i}><span className="muted">{new Date(c.occurred_at).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})}</span><span>{changeText(c)}{c.asset_name?' · '+c.asset_name:''}</span></li>)}</ul>}</section>
   </aside></div>:null}
   {tab==='composition'?<SystemComposition uid={uid} csrf={csrf} canWrite={canWrite} onComponent={id=>onComponent(id,uid)} onUnassigned={onUnassigned} onSettings={()=>setTab('people')} onChanged={()=>{reload();onChanged()}} onExpired={onExpired}/>:null}
-  {tab==='deps'?<div className="card-pad mk syscard-tab">{depsPanel}<p className="muted small">Связи «зависит от» между системами заводятся в «Действия → Новая система, связи систем».</p></div>:null}
+  {tab==='deps'?<SystemDependencies card={d} csrf={csrf} canWrite={canWrite} onOpenSystem={onOpenSystem} onComponent={id=>onComponent(id,uid)} onSaved={t=>{setNote(t);reload()}} onExpired={onExpired}/>:null}
   {tab==='software'?<div className="card-pad"><SoftwarePanel kind="systems" id={uid} onExpired={onExpired}/></div>:null}
   {tab==='changes'?<div className="card-pad"><ChangesPanel list={d.changes} total={d.changes_total} onOpenAsset={onOpenAsset}/></div>:null}
   {tab==='tickets'?<div className="card-pad"><TicketsPanel kind="systems" id={uid} onCreate={canWrite?()=>setTicket(true):undefined} onExpired={onExpired}/></div>:null}
@@ -184,7 +185,7 @@ type CompTab='hosts'|'baseline'|'software'|'changes'|'tickets';
 export function ComponentCardPage({id,csrf,canWrite,onOpenSystem,onOpenAsset,onExpired,onCrumbs}:{id:string;csrf:string;canWrite:boolean;onOpenSystem:(uid:string)=>void;onOpenAsset:(uid:string)=>void;onExpired:()=>void;onCrumbs:(c:string[])=>void}){
  const [tab,setTab]=useState<CompTab>('hosts'),[typed,setTyped]=useState(''),[q,setQ]=useState(''),[site,setSite]=useState(''),[color,setColor]=useState(''),[offset,setOffset]=useState(0);
  const [picked,setPicked]=useState<Set<string>>(new Set()),[busy,setBusy]=useState(false),[actError,setActError]=useState<unknown>(null),[note,setNote]=useState('');
- const [manage,setManage]=useState(false),[setup,setSetup]=useState(false),[view,setView]=useState<'all'|'stale'|'dev'>('all'),[addF,setAddF]=useState(false),[sort,setSort]=useState(''),[desc,setDesc]=useState(false);
+ const [manage,setManage]=useState(false),[setup,setSetup]=useState(false),[reserve,setReserve]=useState(false),[view,setView]=useState<'all'|'stale'|'dev'>('all'),[addF,setAddF]=useState(false),[sort,setSort]=useState(''),[desc,setDesc]=useState(false);
  useEffect(()=>{const t=setTimeout(()=>{setQ(typed.trim());setOffset(0)},300);return()=>clearTimeout(t)},[typed]);
  const [d,error,reload]=useLive<RSMComponentCard>(()=>api.rsmComponentCard(id,{q,site,color,offset}),[id,q,site,color,offset],onExpired);
  useEffect(()=>{if(d)onCrumbs([d.system_name,d.environment.name,d.component.name])},[d?.component.name,d?.system_name]);
@@ -210,10 +211,10 @@ export function ComponentCardPage({id,csrf,canWrite,onOpenSystem,onOpenAsset,onE
  return <div className="card-page syscard">
   <header className="card-header">
    <small className="kicker">Компонент · <button className="link plain" onClick={()=>onOpenSystem(d.service_uid)}>{d.system_name}</button> · среда {d.environment.name.toLowerCase()}</small>
-   <div className="card-title"><h1>{c.name}</h1>{stale?<span className="state-pill st-red">{fmt(stale)} {plural(stale,'устарел','устарели','устарели')}</span>:null}{dev?<span className="state-pill st-yellow">отклонение от эталона</span>:null}{!stale&&!dev&&st?<span className={'state-pill st-'+st.color}>{colorWord[st.color]}</span>:null}
+   <div className="card-title"><h1>{c.name}</h1>{stale?<span className="state-pill st-red">{fmt(stale)} {plural(stale,'устарел','устарели','устарели')}</span>:null}{dev?<span className="state-pill st-yellow">отклонение от эталона</span>:null}{noReserve(c.min_hosts,st)?<span className="state-pill st-yellow">резерва нет</span>:!stale&&!dev&&st?<span className={'state-pill st-'+st.color}>{colorWord[st.color]}</span>:null}
     {d.labels.length?<span className="lbl-count" tabIndex={0}>метки · {d.labels.length}<span className="lbl-pop" role="tooltip">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></span></span>:null}
     <span className="title-actions">{canWrite?<button className="button" onClick={()=>{setTab('hosts');setManage(true)}}>+ Хосты</button>:null}<button className="button" onClick={()=>setTab('baseline')}>Сравнить с эталоном</button>
-     <details className="more-menu"><summary className="button" aria-label="Ещё действия">⋯</summary><div className="popover right"><a className="menu-item" href={'/api/v1/rsm/components/'+encodeURIComponent(id)+'/hosts.csv'} download>Экспорт хостов (CSV)</a>{canWrite?<button className="menu-item" onClick={e=>{setTab('hosts');setManage(true);(e.currentTarget.closest('details') as HTMLDetailsElement).open=false}}>Хосты и правила</button>:null}{!d.labels.length&&canWrite?<div className="menu-item">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></div>:null}</div></details>
+     <details className="more-menu"><summary className="button" aria-label="Ещё действия">⋯</summary><div className="popover right"><a className="menu-item" href={'/api/v1/rsm/components/'+encodeURIComponent(id)+'/hosts.csv'} download>Экспорт хостов (CSV)</a>{canWrite?<button className="menu-item" onClick={e=>{setTab('hosts');setManage(true);(e.currentTarget.closest('details') as HTMLDetailsElement).open=false}}>Хосты и правила</button>:null}<button className="menu-item" onClick={e=>{setReserve(true);(e.currentTarget.closest('details') as HTMLDetailsElement).open=false}}>Резервирование</button>{!d.labels.length&&canWrite?<div className="menu-item">Метки: <LabelEditor kind="component" id={id} labels={d.labels} csrf={csrf} canWrite={canWrite} onChanged={()=>reload()}/></div>:null}</div></details>
      <CollectButton kind="components" id={id} label="Собрать по компоненту" csrf={csrf} canWrite={canWrite} onDone={setNote} onExpired={onExpired}/></span></div>
    <div className="kpis four"><Kpi label="Ответственная группа">{d.it_subject_name??<span className="muted">не задана</span>}</Kpi><Kpi label="Площадки">{d.sites.length?d.sites.map(x=>(x.name||'—')+' · '+x.count).join(', '):'—'}</Kpi><Kpi label="Актуальность">{hosts&&st?fmt(st.fresh)+' из '+fmt(hosts):'—'}</Kpi><Kpi label="Эталон">{baselineSummary||<span className="muted">не задан</span>}</Kpi></div>
   </header>
@@ -248,6 +249,7 @@ export function ComponentCardPage({id,csrf,canWrite,onOpenSystem,onOpenAsset,onE
   {tab==='software'?<div className="card-pad"><SoftwarePanel kind="components" id={id} onExpired={onExpired}/></div>:null}
   {tab==='changes'?<div className="card-pad"><ComponentChanges id={id} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div>:null}
   {tab==='tickets'?<div className="card-pad"><TicketsPanel kind="components" id={id} onExpired={onExpired}/></div>:null}
+  {reserve?<div className="mk"><ComponentReserve id={id} csrf={csrf} canWrite={canWrite} onClose={()=>setReserve(false)} onSaved={()=>{setReserve(false);setNote('Правило сохранено — состояние пересчитается в течение 5 минут');reload()}} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div>:null}
   {setup?<BaselineDialog d={d} csrf={csrf} onClose={()=>setSetup(false)} onSaved={()=>{setSetup(false);setNote('Эталон сохранён — отклонения пересчитаются при следующем пересчёте состояния');reload()}} onExpired={onExpired}/>:null}
   <Toast text={note} onClose={()=>setNote('')}/>
  </div>;

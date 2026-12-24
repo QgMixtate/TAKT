@@ -94,13 +94,21 @@ type TopologyComponent struct {
 	ID, Environment, Name string
 	Critical              bool
 	Baseline              json.RawMessage
+	MinHosts              *int
 }
 type TopologyEnvironment struct{ ID, Service, Kind, Name string }
 type TopologySystem struct {
 	UID, Name, Criticality string
 	Direction              *string
 }
+
+// TopologyDependency — S10: влияющая зависимость системы (required или reserve).
+type TopologyDependency struct {
+	ID, System, Target, Component, Name, Impact, Group string
+	Min                                                int
+}
 type Topology struct {
+	Dependencies []TopologyDependency
 	Components   []TopologyComponent
 	Environments []TopologyEnvironment
 	Systems      []TopologySystem
@@ -110,7 +118,7 @@ type Topology struct {
 
 func (Store) LoadTopology(ctx context.Context, tx pgx.Tx, tenant string) (Topology, error) {
 	t := Topology{Bindings: map[string][]string{}}
-	rows, e := tx.Query(ctx, `SELECT c.component_id::text,c.environment_id::text,c.name,c.critical,c.baseline FROM cmdb.components c
+	rows, e := tx.Query(ctx, `SELECT c.component_id::text,c.environment_id::text,c.name,c.critical,c.baseline,c.min_hosts FROM cmdb.components c
 JOIN cmdb.environments e ON e.tenant_id=c.tenant_id AND e.environment_id=c.environment_id AND e.retired_at IS NULL
 JOIN cmdb.services s ON s.tenant_id=e.tenant_id AND s.service_uid=e.service_uid AND s.retired_at IS NULL
 WHERE c.tenant_id=$1 AND c.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi WHERE pi.tenant_id=s.tenant_id AND pi.service_uid=s.service_uid)`, tenant)
@@ -119,7 +127,7 @@ WHERE c.tenant_id=$1 AND c.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.
 	}
 	for rows.Next() {
 		var c TopologyComponent
-		if e = rows.Scan(&c.ID, &c.Environment, &c.Name, &c.Critical, &c.Baseline); e != nil {
+		if e = rows.Scan(&c.ID, &c.Environment, &c.Name, &c.Critical, &c.Baseline, &c.MinHosts); e != nil {
 			rows.Close()
 			return t, e
 		}
@@ -172,6 +180,24 @@ WHERE c.tenant_id=$1 AND c.retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM cmdb.
 			return t, e
 		}
 		t.Directions = append(t.Directions, d)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return t, e
+	}
+	rows, e = tx.Query(ctx, `SELECT r.relation_id::text,r.from_service_uid::text,r.to_service_uid::text,COALESCE(r.to_component_id::text,''),COALESCE(c.name,s.name),r.impact,COALESCE(r.reserve_group,''),COALESCE(r.reserve_min,0)
+FROM cmdb.relations r JOIN cmdb.services s ON s.tenant_id=r.tenant_id AND s.service_uid=r.to_service_uid LEFT JOIN cmdb.components c ON c.tenant_id=r.tenant_id AND c.component_id=r.to_component_id
+WHERE r.tenant_id=$1 AND r.relation_type='depends_on' AND r.impact<>'info' AND r.valid_to IS NULL ORDER BY r.valid_from,r.relation_id`, tenant)
+	if e != nil {
+		return t, e
+	}
+	for rows.Next() {
+		var d TopologyDependency
+		if e = rows.Scan(&d.ID, &d.System, &d.Target, &d.Component, &d.Name, &d.Impact, &d.Group, &d.Min); e != nil {
+			rows.Close()
+			return t, e
+		}
+		t.Dependencies = append(t.Dependencies, d)
 	}
 	rows.Close()
 	if e = rows.Err(); e != nil {

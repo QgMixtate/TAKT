@@ -52,6 +52,14 @@ type RSMDependency struct {
 	Criticality string         `json:"criticality"`
 	Color       string         `json:"color"`
 	Problems    map[string]int `json:"problems"`
+	// S10: связь и её вид; effect — цвет влияния на систему ("" — не влияет сейчас)
+	RelationID    string  `json:"relation_id"`
+	ComponentID   *string `json:"component_id"`
+	ComponentName *string `json:"component_name"`
+	Impact        string  `json:"impact"`
+	ReserveGroup  *string `json:"reserve_group"`
+	ReserveMin    *int    `json:"reserve_min"`
+	Effect        string  `json:"effect"`
 }
 
 type RSMChange struct {
@@ -195,16 +203,40 @@ WHERE b.tenant_id=$1 AND b.component_id=ANY($2::uuid[]) AND b.valid_to IS NULL A
 		if rel.To.ID == uid {
 			other, mine = rel.From.ID, false
 		}
-		d := RSMDependency{UID: other, Color: "grey", Problems: map[string]int{}}
+		d := RSMDependency{UID: other, Color: "grey", Problems: map[string]int{}, RelationID: rel.ID, ComponentID: rel.ToComponent, Impact: rel.Impact, ReserveGroup: rel.ReserveGroup, ReserveMin: rel.ReserveMin}
 		if tx.QueryRow(ctx, `SELECT s.name,s.criticality,COALESCE(ns.color,'grey'),COALESCE(ns.problems,'{}'::jsonb) FROM cmdb.services s
 LEFT JOIN cmdb.node_states ns ON ns.tenant_id=s.tenant_id AND ns.node_kind='system' AND ns.node_id=s.service_uid WHERE s.tenant_id=$1 AND s.service_uid=$2 AND s.retired_at IS NULL`, id.TenantID, other).Scan(&d.Name, &d.Criticality, &d.Color, &d.Problems) != nil {
 			continue
+		}
+		if rel.ToComponent != nil {
+			var name, color string
+			var problems map[string]int
+			if e = tx.QueryRow(ctx, `SELECT c.name,COALESCE(ns.color,'grey'),COALESCE(ns.problems,'{}'::jsonb) FROM cmdb.components c
+LEFT JOIN cmdb.node_states ns ON ns.tenant_id=c.tenant_id AND ns.node_kind='component' AND ns.node_id=c.component_id WHERE c.tenant_id=$1 AND c.component_id=$2`, id.TenantID, *rel.ToComponent).Scan(&name, &color, &problems); e != nil {
+				return out, e
+			}
+			d.ComponentName = &name
+			if mine {
+				d.Color, d.Problems = color, problems
+			}
 		}
 		if mine {
 			out.DependsOn = append(out.DependsOn, d)
 		} else {
 			out.Dependents = append(out.Dependents, d)
 		}
+	}
+	links, colors := []cmdb.TopologyDependency{}, map[string]string{}
+	for _, d := range out.DependsOn {
+		x := cmdb.TopologyDependency{ID: d.RelationID, Impact: d.Impact}
+		if d.ReserveGroup != nil && d.ReserveMin != nil {
+			x.Group, x.Min = *d.ReserveGroup, *d.ReserveMin
+		}
+		links, colors[d.RelationID] = append(links, x), d.Color
+	}
+	_, _, effect := dependencyImpact(links, func(d cmdb.TopologyDependency) string { return colors[d.ID] })
+	for i := range out.DependsOn {
+		out.DependsOn[i].Effect = effect[out.DependsOn[i].RelationID]
 	}
 	if out.Changes, out.ChangesTotal, e = r.rsmChanges(ctx, tx, id.TenantID, uid, envIDs, compIDs, 7); e != nil {
 		return out, e

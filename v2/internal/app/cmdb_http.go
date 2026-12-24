@@ -454,6 +454,22 @@ func (r *Registry) CreateRelation(ctx context.Context, id accessport.Identity, i
 	return rel, tx.Commit(ctx)
 }
 
+func (r *Registry) UpdateDependency(ctx context.Context, id accessport.Identity, relation string, in cmdb.DependencyInput) (cmdb.Relation, error) {
+	tx, e := r.assetOperationTx(ctx, id)
+	if e != nil {
+		return cmdb.Relation{}, e
+	}
+	defer tx.Rollback(ctx)
+	rel, e := r.CMDB.UpdateDependency(ctx, tx, id.TenantID, relation, id.UserID, in)
+	if e != nil {
+		return rel, e
+	}
+	if e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "cmdb.relation_updated", "relation", rel.ID); e != nil {
+		return rel, e
+	}
+	return rel, tx.Commit(ctx)
+}
+
 func (r *Registry) RetireRelation(ctx context.Context, id accessport.Identity, relation string) (cmdb.Relation, error) {
 	tx, e := r.assetOperationTx(ctx, id)
 	if e != nil {
@@ -736,6 +752,20 @@ func (r *Registry) cmdbHandlers() map[string]http.Handler {
 			return
 		}
 		registryJSONStatus(w, http.StatusCreated, out)
+	})
+	h["PATCH /api/v1/relations/{relation_id}"] = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body cmdb.DependencyInput
+		if !readOperationBody(w, req, &body) {
+			return
+		}
+		ctx, cancel, id := cmdbContext(req)
+		defer cancel()
+		out, e := r.UpdateDependency(ctx, id, req.PathValue("relation_id"), body)
+		if e != nil {
+			cmdbError(w, req, e)
+			return
+		}
+		registryJSON(w, out)
 	})
 	h["DELETE /api/v1/relations/{relation_id}"] = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if _, ok := queryOnly(w, req); !ok {

@@ -131,6 +131,48 @@
     "actor_ref": {
      "type": "string",
      "maxLength": 256
+    },
+    "to_component_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "impact": {
+     "enum": [
+      "required",
+      "reserve",
+      "info"
+     ]
+    },
+    "reserve_group": {
+     "oneOf": [
+      {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "reserve_min": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -143,7 +185,11 @@
     "note",
     "valid_from",
     "valid_to",
-    "actor_ref"
+    "actor_ref",
+    "to_component_id",
+    "impact",
+    "reserve_group",
+    "reserve_min"
    ],
    "additionalProperties": false
   },

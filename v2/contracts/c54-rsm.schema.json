@@ -608,6 +608,18 @@
      ],
      "minLength": 0,
      "maxLength": 256
+    },
+    "min_hosts": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100000
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -617,7 +629,8 @@
     "critical",
     "baseline",
     "revision",
-    "role"
+    "role",
+    "min_hosts"
    ],
    "additionalProperties": false
   },
@@ -669,6 +682,18 @@
      "items": {
       "$ref": "#/$defs/Rule"
      }
+    },
+    "min_hosts": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100000
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -680,7 +705,8 @@
     "revision",
     "state",
     "role",
-    "rules"
+    "rules",
+    "min_hosts"
    ],
    "additionalProperties": false
   },
@@ -1857,6 +1883,71 @@
       "type": "integer",
       "minimum": 0
      }
+    },
+    "relation_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "component_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "component_name": {
+     "oneOf": [
+      {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 256
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "effect": {
+     "enum": [
+      "",
+      "yellow",
+      "red"
+     ]
+    },
+    "impact": {
+     "enum": [
+      "required",
+      "reserve",
+      "info"
+     ]
+    },
+    "reserve_group": {
+     "oneOf": [
+      {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "reserve_min": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -1864,7 +1955,14 @@
     "name",
     "criticality",
     "color",
-    "problems"
+    "problems",
+    "relation_id",
+    "component_id",
+    "component_name",
+    "effect",
+    "impact",
+    "reserve_group",
+    "reserve_min"
    ],
    "additionalProperties": false
   },

@@ -62,6 +62,37 @@ func TestRSMBaselineDeviations(t *testing.T) {
 	}
 }
 
+// Системы portal и crm — без своих хостов: до сбоя серые.
+// S10: резервирование компонента, обязательная и резервная зависимость, цепочка и взаимная зависимость.
+func TestRSMReserve(t *testing.T) {
+	one := 1
+	topo := cmdb.Topology{
+		Components:   []cmdb.TopologyComponent{{ID: "db", Environment: "e1", Name: "СУБД", Critical: true, MinHosts: &one}, {ID: "dc1", Environment: "e2", Name: "dc1"}, {ID: "dc2", Environment: "e2", Name: "dc2"}},
+		Environments: []cmdb.TopologyEnvironment{{ID: "e1", Service: "erp", Kind: "prod"}, {ID: "e2", Service: "ad", Kind: "prod"}},
+		Systems:      []cmdb.TopologySystem{{UID: "portal"}, {UID: "crm"}, {UID: "erp"}, {UID: "ad"}},
+		Bindings:     map[string][]string{"db": {"h1", "h2"}, "dc1": {"d1"}, "dc2": {"d2"}},
+		Dependencies: []cmdb.TopologyDependency{
+			{ID: "1", System: "portal", Target: "crm", Impact: "required"}, {ID: "2", System: "crm", Target: "erp", Impact: "required"}, {ID: "3", System: "crm", Target: "portal", Impact: "required"},
+			{ID: "4", System: "erp", Target: "ad", Component: "dc1", Impact: "reserve", Group: "AD", Min: 1}, {ID: "5", System: "erp", Target: "ad", Component: "dc2", Impact: "reserve", Group: "AD", Min: 1}},
+	}
+	for _, c := range []struct{ name, h1, h2, d1, d2, db, erp, portal string }{
+		{"норма", "green", "green", "green", "green", "green", "green", "grey"},
+		{"отказ одного хоста из двух", "red", "green", "green", "green", "yellow", "yellow", "yellow"},
+		{"отказ обоих хостов", "red", "red", "green", "green", "red", "red", "red"},
+		{"отказ одной цели из двух", "green", "green", "red", "green", "green", "yellow", "yellow"},
+		{"отказ обеих целей", "green", "green", "red", "red", "green", "red", "red"},
+		{"цель без данных — не отказ", "green", "green", "grey", "green", "green", "green", "grey"},
+	} {
+		got := map[string]string{}
+		for _, n := range rollupRSM(topo, map[string]string{"h1": c.h1, "h2": c.h2, "d1": c.d1, "d2": c.d2}, 0) {
+			got[n.ID] = n.Color
+		}
+		if got["db"] != c.db || got["erp"] != c.erp || got["portal"] != c.portal || got["crm"] != c.portal {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
 func TestRSMRollup(t *testing.T) {
 	dir := "d1"
 	topo := cmdb.Topology{

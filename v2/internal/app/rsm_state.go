@@ -171,6 +171,48 @@ func count(hosts map[string]bool, colors map[string]string) (n cmdb.NodeState) {
 	return n
 }
 
+// dependencyImpact — S10: влияние зависимостей на систему: общий цвет, причины и цвет влияния каждой связи. Обязательная
+// передаёт свой цвет; в резервной группе отказ одной цели — предупреждение, меньше минимума работающих — авария.
+// Цель без данных отказом не считается.
+func dependencyImpact(deps []cmdb.TopologyDependency, colorOf func(cmdb.TopologyDependency) string) (string, []RSMReason, map[string]string) {
+	color, reasons, effect := "grey", []RSMReason{}, map[string]string{}
+	groups, order := map[string][]cmdb.TopologyDependency{}, []string{}
+	for _, d := range deps {
+		if d.Impact == "reserve" {
+			if groups[d.Group] == nil {
+				order = append(order, d.Group)
+			}
+			groups[d.Group] = append(groups[d.Group], d)
+			continue
+		}
+		if c := colorOf(d); d.Impact == "required" && (c == "red" || c == "yellow") {
+			color, effect[d.ID] = worse(color, c), c
+			reasons = append(reasons, RSMReason{Code: map[string]string{"red": "DEPENDENCY_RED", "yellow": "DEPENDENCY_YELLOW"}[c], Ref: d.Target, Name: d.Name})
+		}
+	}
+	for _, g := range order {
+		members, failed := groups[g], []string{}
+		for _, d := range members {
+			if colorOf(d) == "red" {
+				failed = append(failed, d.ID)
+			}
+		}
+		if len(failed) == 0 {
+			continue
+		}
+		working, need, c, code := len(members)-len(failed), min(members[0].Min, len(members)), "yellow", "RESERVE_REDUCED"
+		if working < need {
+			c, code = "red", "RESERVE_LOST"
+		}
+		for _, id := range failed {
+			effect[id] = c
+		}
+		color = worse(color, c)
+		reasons = append(reasons, RSMReason{Code: code, Name: g, Count: working, Detail: fmt.Sprintf("работают %d из %d, минимум %d", working, len(members), need)})
+	}
+	return color, reasons, effect
+}
+
 // rollupRSM — подъём цвета по дереву. colors — цвет каждого привязанного хоста.
 func rollupRSM(t cmdb.Topology, colors map[string]string, unassigned int) []cmdb.NodeState {
 	out := []cmdb.NodeState{}
@@ -193,7 +235,9 @@ func rollupRSM(t cmdb.Topology, colors map[string]string, unassigned int) []cmdb
 			n.Color, reasons = "grey", append(reasons, RSMReason{Code: "NO_HOSTS"})
 		case n.Grey == n.Hosts:
 			n.Color, reasons = "grey", append(reasons, RSMReason{Code: "NO_DATA", Count: n.Grey})
-		case n.Red*2 >= n.Hosts:
+		case c.MinHosts != nil && n.Hosts-n.Red < *c.MinHosts:
+			n.Color, reasons = "red", append(reasons, RSMReason{Code: "HOSTS_BELOW_MIN", Count: n.Hosts - n.Red, Detail: fmt.Sprintf("работают %d, минимум %d", n.Hosts-n.Red, *c.MinHosts)})
+		case c.MinHosts == nil && n.Red*2 >= n.Hosts:
 			n.Color = "red"
 		case n.Red > 0 || n.Yellow > 0:
 			n.Color = "yellow"
@@ -244,6 +288,7 @@ func rollupRSM(t cmdb.Topology, colors map[string]string, unassigned int) []cmdb
 		out = append(out, n)
 	}
 	systemColor, systemHosts := map[string]string{}, map[string]map[string]bool{}
+	systemReasons := map[string][]RSMReason{}
 	for _, s := range t.Systems {
 		set, reasons, color := map[string]bool{}, []RSMReason{}, "grey"
 		for _, e := range systemEnvs[s.UID] {
@@ -266,9 +311,32 @@ func rollupRSM(t cmdb.Topology, colors map[string]string, unassigned int) []cmdb
 		if len(systemEnvs[s.UID]) == 0 {
 			reasons = append(reasons, RSMReason{Code: "NO_ENVIRONMENTS"})
 		}
-		n := count(set, colors)
-		n.Kind, n.ID, n.Color, n.Reasons = "system", s.UID, color, raw(reasons)
-		systemColor[s.UID], systemHosts[s.UID] = color, set
+		systemColor[s.UID], systemHosts[s.UID], systemReasons[s.UID] = color, set, reasons
+	}
+	// S10: зависимости. Цвет только ухудшается, поэтому проход до неподвижной точки конечен и при взаимных зависимостях
+	deps := map[string][]cmdb.TopologyDependency{}
+	for _, d := range t.Dependencies {
+		deps[d.System] = append(deps[d.System], d)
+	}
+	colorOf := func(d cmdb.TopologyDependency) string {
+		if d.Component != "" {
+			return componentColor[d.Component]
+		}
+		return systemColor[d.Target]
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, s := range t.Systems {
+			color, _, _ := dependencyImpact(deps[s.UID], colorOf)
+			if color = worse(systemColor[s.UID], color); color != systemColor[s.UID] {
+				systemColor[s.UID], changed = color, true
+			}
+		}
+	}
+	for _, s := range t.Systems {
+		_, reasons, _ := dependencyImpact(deps[s.UID], colorOf)
+		n := count(systemHosts[s.UID], colors)
+		n.Kind, n.ID, n.Color, n.Reasons = "system", s.UID, systemColor[s.UID], raw(append(systemReasons[s.UID], reasons...))
 		out = append(out, n)
 	}
 	// направление и компания: красная система высокой/критической важности — красный, иначе — жёлтый

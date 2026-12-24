@@ -458,22 +458,23 @@ function WindowPanel({w,csrf,onExpired,onClose,onDone}:{w:MonitoringWindow|null;
 }
 
 // ObjectPicker — выбор объекта окна: площадка, стойка, система, компонент, метка, хост.
-function ObjectPicker({onPick,onClose,onExpired,first='site'}:{first?:WindowObject['kind'];onPick:(o:WindowObject)=>void;onClose:()=>void;onExpired:()=>void}){
+type PickKind=WindowObject['kind'];
+export function ObjectPicker({onPick,onClose,onExpired,first='site',kinds=['site','rack','system','component','label','host']}:{first?:PickKind;kinds?:PickKind[];onPick:(o:WindowObject,system?:string)=>void;onClose:()=>void;onExpired:()=>void}){
  const [kind,setKind]=useState<WindowObject['kind']>(first),[q,setQ]=useState('');
  const ql=q.trim().toLowerCase(),has=(s:string)=>!ql||s.toLowerCase().includes(ql);
- const [opts,err]=useLoad<WindowObject[]>(async()=>{
+ const [opts,err]=useLoad<(WindowObject&{system?:string})[]>(async()=>{
   if(kind==='site')return (await c58.sites()).items.filter(x=>has(x.name)).map(x=>({kind,id:x.site_id,name:x.name}));
   if(kind==='rack')return (await api.infraTree('',false)).items.filter(x=>x.kind==='rack'&&x.object_id&&has(x.name)).map(x=>({kind,id:x.object_id!,name:x.name}));
   if(kind==='system')return (await api.rsmSystems({q:ql||undefined,limit:50})).items.map(x=>({kind,id:x.service_uid,name:x.name}));
-  if(kind==='component')return (await api.rsmComponents(ql,0)).items.map(x=>({kind,id:x.component_id,name:x.system_name+' › '+x.name+(x.environment_name?' ('+x.environment_name+')':'')}));
+  if(kind==='component')return (await api.rsmComponents(ql,0)).items.map(x=>({kind,id:x.component_id,system:x.service_uid,name:x.system_name+' › '+x.name+(x.environment_name?' ('+x.environment_name+')':'')}));
   if(kind==='label')return (await api.labels()).items.filter((x:Label)=>has(x.name)).map((x:Label)=>({kind,id:x.label_id,name:x.name}));
   return (await api.hosts({q:ql||undefined,limit:100})).items.map(x=>({kind,id:x.asset_uid,name:x.name}));
  },[kind,ql],onExpired);
  // №249: выбор объекта — в потоке панели, по её ширине (абсолютный выезжал вправо за край)
- return <div className="pop" role="dialog" aria-label="Объект окна" style={{position:'static',width:'100%',marginTop:8,boxSizing:'border-box'}}>
-  <div className="seg" role="radiogroup" aria-label="Вид объекта" style={{flexWrap:'wrap'}}>{(['site','rack','system','component','label','host'] as WindowObject['kind'][]).map(k=><button key={k} role="radio" aria-checked={kind===k} className={kind===k?'on':''} onClick={()=>setKind(k)}>{objKind[k]}</button>)}</div>
+ return <div className="pop" role="dialog" aria-label="Выбор объекта" style={{position:'static',width:'100%',marginTop:8,boxSizing:'border-box'}}>
+  <div className="seg" role="radiogroup" aria-label="Вид объекта" style={{flexWrap:'wrap'}}>{kinds.map(k=><button key={k} role="radio" aria-checked={kind===k} className={kind===k?'on':''} onClick={()=>setKind(k)}>{objKind[k]}</button>)}</div>
   <input className="inp" autoFocus style={{width:'100%',margin:'8px 0'}} aria-label="Поиск объекта" placeholder="Название" value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')onClose()}}/>
   <Err e={err}/>
-  <div className="pick-list">{!opts?<p className="muted">Загрузка…</p>:!opts.length?<p className="muted">Ничего не найдено</p>:opts.slice(0,30).map(o=><button key={o.id} className="menu-item" onClick={()=>onPick(o)}>{o.name}</button>)}</div>
+  <div className="pick-list">{!opts?<p className="muted">Загрузка…</p>:!opts.length?<p className="muted">Ничего не найдено</p>:opts.slice(0,30).map(o=><button key={o.id} className="menu-item" onClick={()=>onPick({kind:o.kind,id:o.id,name:o.name},o.system)}>{o.name}</button>)}</div>
  </div>;
 }

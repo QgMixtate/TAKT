@@ -223,6 +223,8 @@ type Component struct {
 	Baseline      json.RawMessage `json:"baseline"`
 	Revision      string          `json:"revision"`
 	Role          *string         `json:"role"`
+	// MinHosts — S10: минимум работающих хостов (null — по доле хостов в аварии)
+	MinHosts *int `json:"min_hosts"`
 }
 
 func validBaseline(raw json.RawMessage) bool {
@@ -480,18 +482,20 @@ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE NOT EXISTS(SELECT 1 FROM cmdb.bindings W
 	return moved, nil
 }
 
-// ComponentFields — правка компонента (nil — не менять): роль, критичность, эталон (объект; {} — снять).
+// ComponentFields — правка компонента (nil — не менять): роль, критичность, эталон (объект; {} — снять), минимум
+// работающих хостов (0 — снять).
 type ComponentFields struct {
 	Role     *string         `json:"role,omitempty"`
 	Critical *bool           `json:"critical,omitempty"`
 	Baseline json.RawMessage `json:"baseline,omitempty"`
+	MinHosts *int            `json:"min_hosts,omitempty"`
 }
 
 func (s Store) UpdateComponent(ctx context.Context, tx pgx.Tx, tenant, id, revision, actor string, in ComponentFields) (Component, error) {
 	if !identifier.Valid(id) {
 		return Component{}, domain.NotFound
 	}
-	if (in.Role != nil && len([]rune(*in.Role)) > 256) || (len(in.Baseline) > 0 && !validBaseline(in.Baseline)) {
+	if (in.Role != nil && len([]rune(*in.Role)) > 256) || (len(in.Baseline) > 0 && !validBaseline(in.Baseline)) || (in.MinHosts != nil && (*in.MinHosts < 0 || *in.MinHosts > 100000)) {
 		return Component{}, domain.Invalid
 	}
 	var baseline *string
@@ -499,8 +503,8 @@ func (s Store) UpdateComponent(ctx context.Context, tx pgx.Tx, tenant, id, revis
 		b := string(in.Baseline)
 		baseline = &b
 	}
-	tag, e := tx.Exec(ctx, `UPDATE cmdb.components SET role=COALESCE(NULLIF($4,''),CASE WHEN $4='' THEN NULL ELSE role END),critical=COALESCE($5,critical),baseline=COALESCE($6::jsonb,baseline),revision=revision+1
-WHERE tenant_id=$1 AND component_id=$2 AND retired_at IS NULL AND revision::text=$3`, tenant, id, revision, in.Role, in.Critical, baseline)
+	tag, e := tx.Exec(ctx, `UPDATE cmdb.components SET role=COALESCE(NULLIF($4,''),CASE WHEN $4='' THEN NULL ELSE role END),critical=COALESCE($5,critical),baseline=COALESCE($6::jsonb,baseline),min_hosts=NULLIF(COALESCE($7,min_hosts),0),revision=revision+1
+WHERE tenant_id=$1 AND component_id=$2 AND retired_at IS NULL AND revision::text=$3`, tenant, id, revision, in.Role, in.Critical, baseline, in.MinHosts)
 	if e != nil {
 		return Component{}, mapWrite(e)
 	}

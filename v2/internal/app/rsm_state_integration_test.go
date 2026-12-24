@@ -126,6 +126,68 @@ func TestC54RSMState(t *testing.T) {
 		t.Fatalf("loose host must be listed as unassigned: %v", err)
 	}
 	tx.Rollback(ctx)
+	// S10: вид зависимости, минимум группы один на всех, зависимость от компонента, карточка системы; прежняя связь — информационная
+	var portal cmdb.Service
+	depend := func(component *string, in cmdb.DependencyInput) (rel cmdb.Relation, err error) {
+		tx, e := f.pool.Begin(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Rollback(ctx)
+		if rel, err = store.CreateRelation(ctx, tx, tenant, "test", cmdb.RelationInput{Type: "depends_on", From: cmdb.End{Kind: "service", ID: portal.UID}, To: cmdb.End{Kind: "service", ID: erp.UID}, ToComponent: component, DependencyInput: in}); err == nil {
+			err = tx.Commit(ctx)
+		}
+		return rel, err
+	}
+	inTx(func(tx pgx.Tx) (e error) {
+		name := "Портал"
+		portal, e = store.CreateService(ctx, tx, tenant, "test", cmdb.ServiceInput{Name: &name})
+		return e
+	})
+	group, one, two := "ERP", 1, 2
+	if rel, e := depend(nil, cmdb.DependencyInput{}); e != nil || rel.Impact != "info" {
+		t.Fatalf("default dependency: %+v %v", rel, e)
+	}
+	first, err := depend(&app.ID, cmdb.DependencyInput{Impact: "reserve", ReserveGroup: &group, ReserveMin: &two})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = depend(&db.ID, cmdb.DependencyInput{Impact: "reserve", ReserveGroup: &group, ReserveMin: &one}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = depend(&portal.UID, cmdb.DependencyInput{Impact: "required"}); err == nil {
+		t.Fatal("foreign component must be rejected")
+	}
+	if _, err = depend(&db.ID, cmdb.DependencyInput{Impact: "reserve"}); err == nil {
+		t.Fatal("reserve without a group must be rejected")
+	}
+	inTx(func(tx pgx.Tx) error {
+		if rel, e := store.Relation(ctx, tx, tenant, first.ID); e != nil || rel.ReserveMin == nil || *rel.ReserveMin != 1 {
+			t.Fatalf("group minimum must be shared: %+v %v", rel, e)
+		}
+		if _, e := store.UpdateDependency(ctx, tx, tenant, first.ID, "test", cmdb.DependencyInput{Impact: "required"}); e != nil {
+			return e
+		}
+		zero := 0
+		c, e := store.UpdateComponent(ctx, tx, tenant, app.ID, app.Revision, "test", cmdb.ComponentFields{MinHosts: &two})
+		if e != nil || c.MinHosts == nil || *c.MinHosts != 2 {
+			t.Fatalf("min hosts: %+v %v", c, e)
+		}
+		if c, e = store.UpdateComponent(ctx, tx, tenant, app.ID, c.Revision, "test", cmdb.ComponentFields{MinHosts: &zero}); e != nil || c.MinHosts != nil {
+			t.Fatalf("min hosts reset: %+v %v", c, e)
+		}
+		_, e = tx.Exec(ctx, "UPDATE cmdb.node_states SET color='red' WHERE tenant_id=$1 AND node_kind='component' AND node_id=$2", tenant, app.ID)
+		return e
+	})
+	card, err := f.registry.RSMSystemCard(ctx, f.identity, portal.UID)
+	if err != nil || len(card.DependsOn) != 3 {
+		t.Fatalf("system card: %+v %v", card.DependsOn, err)
+	}
+	for _, d := range card.DependsOn {
+		if want := map[string]string{"required": "red"}[d.Impact]; d.Impact != "reserve" && d.Effect != want {
+			t.Fatalf("effect of %s: %+v", d.Impact, d)
+		}
+	}
 	// отвязка: состояние хоста убирается следующим проходом
 	inTx(func(tx pgx.Tx) error {
 		list, e := store.AssetBindings(ctx, tx, tenant, h2)

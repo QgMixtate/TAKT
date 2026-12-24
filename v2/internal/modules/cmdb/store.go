@@ -163,6 +163,29 @@ type End struct {
 	ID   string `json:"id"`
 }
 
+// DependencyInput — S10: вид зависимости «система зависит от системы или её компонента». required — состояние цели
+// переходит на систему; reserve — цели одной группы заменяют друг друга, пока работают не меньше reserve_min; info — не влияет.
+type DependencyInput struct {
+	Impact       string  `json:"impact,omitempty"`
+	ReserveGroup *string `json:"reserve_group,omitempty"`
+	ReserveMin   *int    `json:"reserve_min,omitempty"`
+}
+
+func (d *DependencyInput) valid() bool {
+	if d.Impact == "" {
+		d.Impact = "info"
+	}
+	if d.Impact != "reserve" {
+		return (d.Impact == "required" || d.Impact == "info") && d.ReserveGroup == nil && d.ReserveMin == nil
+	}
+	if d.ReserveGroup == nil || d.ReserveMin == nil || *d.ReserveMin < 1 || *d.ReserveMin > 100 {
+		return false
+	}
+	g := strings.TrimSpace(*d.ReserveGroup)
+	d.ReserveGroup = &g
+	return g != "" && len([]rune(g)) <= 128
+}
+
 type Relation struct {
 	ID         string     `json:"relation_id"`
 	Type       string     `json:"relation_type"`
@@ -174,6 +197,11 @@ type Relation struct {
 	ValidFrom  time.Time  `json:"valid_from"`
 	ValidTo    *time.Time `json:"valid_to"`
 	Actor      string     `json:"actor_ref"`
+	// S10: только у depends_on (у прочих связей — info и null)
+	Impact       string  `json:"impact"`
+	ToComponent  *string `json:"to_component_id"`
+	ReserveGroup *string `json:"reserve_group"`
+	ReserveMin   *int    `json:"reserve_min"`
 }
 
 // Допустимые сочетания концов по типу связи (ADR C26.01).
@@ -191,6 +219,9 @@ type RelationInput struct {
 	To         End     `json:"to"`
 	Confidence string  `json:"confidence,omitempty"`
 	Note       *string `json:"note,omitempty"`
+	// ToComponent — зависимость от компонента системы To (nil — от системы целиком)
+	ToComponent *string `json:"to_component_id,omitempty"`
+	DependencyInput
 }
 
 func ends(e End) (asset, service *string) {
@@ -205,6 +236,9 @@ func ends(e End) (asset, service *string) {
 // сервис — не выведенный); повтор активной связи того же типа между теми же концами — конфликт.
 func (s Store) CreateRelation(ctx context.Context, tx pgx.Tx, tenant, actor string, in RelationInput) (Relation, error) {
 	if !allowed[in.Type][[2]string{in.From.Kind, in.To.Kind}] || !identifier.Valid(in.From.ID) || !identifier.Valid(in.To.ID) || in.From == in.To || in.Note != nil && len([]rune(*in.Note)) > 1024 {
+		return Relation{}, domain.Invalid
+	}
+	if !in.DependencyInput.valid() || in.Type != "depends_on" && (in.Impact != "info" || in.ToComponent != nil) || in.ToComponent != nil && !identifier.Valid(*in.ToComponent) {
 		return Relation{}, domain.Invalid
 	}
 	if in.Confidence == "" {
@@ -228,14 +262,24 @@ func (s Store) CreateRelation(ctx context.Context, tx pgx.Tx, tenant, actor stri
 			return Relation{}, domain.NotFound
 		}
 	}
+	if in.ToComponent != nil {
+		if _, env, _, e := s.ComponentByID(ctx, tx, tenant, *in.ToComponent); e != nil {
+			return Relation{}, e
+		} else if env.ServiceUID != in.To.ID {
+			return Relation{}, domain.Invalid
+		}
+	}
 	id := identifier.New()
 	fa, fs := ends(in.From)
 	ta, ts := ends(in.To)
-	if _, e := tx.Exec(ctx, `INSERT INTO cmdb.relations(tenant_id,relation_id,relation_type,from_asset_uid,from_service_uid,to_asset_uid,to_service_uid,origin,confidence,note,actor_ref)
-VALUES($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9,$10)`, tenant, id, in.Type, fa, fs, ta, ts, in.Confidence, in.Note, actor); e != nil {
+	if _, e := tx.Exec(ctx, `INSERT INTO cmdb.relations(tenant_id,relation_id,relation_type,from_asset_uid,from_service_uid,to_asset_uid,to_service_uid,origin,confidence,note,actor_ref,impact,to_component_id,reserve_group,reserve_min)
+VALUES($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9,$10,$11,$12,$13,$14)`, tenant, id, in.Type, fa, fs, ta, ts, in.Confidence, in.Note, actor, in.Impact, in.ToComponent, in.ReserveGroup, in.ReserveMin); e != nil {
 		if uniqueViolation(e) {
 			return Relation{}, domain.Conflict
 		}
+		return Relation{}, e
+	}
+	if e := syncReserve(ctx, tx, tenant, id, in.DependencyInput); e != nil {
 		return Relation{}, e
 	}
 	if e := s.change(ctx, tx, tenant, "relation", id, "created", actor, in); e != nil {
@@ -244,10 +288,44 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9,$10)`, tenant, id, in.Type, fa, fs, t
 	return s.Relation(ctx, tx, tenant, id)
 }
 
+// syncReserve — минимум принадлежит группе: у всех действующих связей группы он одинаков.
+func syncReserve(ctx context.Context, tx pgx.Tx, tenant, id string, in DependencyInput) error {
+	if in.Impact != "reserve" {
+		return nil
+	}
+	_, e := tx.Exec(ctx, `UPDATE cmdb.relations r SET reserve_min=$4 FROM cmdb.relations me WHERE me.tenant_id=$1 AND me.relation_id=$2
+AND r.tenant_id=$1 AND r.from_service_uid=me.from_service_uid AND r.reserve_group=$3 AND r.valid_to IS NULL`, tenant, id, *in.ReserveGroup, *in.ReserveMin)
+	return e
+}
+
+// UpdateDependency меняет вид зависимости действующей связи depends_on.
+func (s Store) UpdateDependency(ctx context.Context, tx pgx.Tx, tenant, id, actor string, in DependencyInput) (Relation, error) {
+	if !identifier.Valid(id) {
+		return Relation{}, domain.NotFound
+	}
+	if in.Impact == "" || !in.valid() {
+		return Relation{}, domain.Invalid
+	}
+	tag, e := tx.Exec(ctx, "UPDATE cmdb.relations SET impact=$3,reserve_group=$4,reserve_min=$5 WHERE tenant_id=$1 AND relation_id=$2 AND relation_type='depends_on' AND valid_to IS NULL", tenant, id, in.Impact, in.ReserveGroup, in.ReserveMin)
+	if e != nil {
+		return Relation{}, e
+	}
+	if tag.RowsAffected() != 1 {
+		return Relation{}, domain.NotFound
+	}
+	if e = syncReserve(ctx, tx, tenant, id, in); e != nil {
+		return Relation{}, e
+	}
+	if e = s.change(ctx, tx, tenant, "relation", id, "updated", actor, in); e != nil {
+		return Relation{}, e
+	}
+	return s.Relation(ctx, tx, tenant, id)
+}
+
 func scanRelation(row pgx.Row) (Relation, error) {
 	var r Relation
 	var fa, fs, ta, ts *string
-	if e := row.Scan(&r.ID, &r.Type, &fa, &fs, &ta, &ts, &r.Origin, &r.Confidence, &r.Note, &r.ValidFrom, &r.ValidTo, &r.Actor); e != nil {
+	if e := row.Scan(&r.ID, &r.Type, &fa, &fs, &ta, &ts, &r.Origin, &r.Confidence, &r.Note, &r.ValidFrom, &r.ValidTo, &r.Actor, &r.Impact, &r.ToComponent, &r.ReserveGroup, &r.ReserveMin); e != nil {
 		return r, e
 	}
 	r.From, r.To = end(fa, fs), end(ta, ts)
@@ -265,7 +343,7 @@ func (Store) Relation(ctx context.Context, tx pgx.Tx, tenant, id string) (Relati
 	if !identifier.Valid(id) {
 		return Relation{}, domain.NotFound
 	}
-	r, e := scanRelation(tx.QueryRow(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref FROM cmdb.relations WHERE tenant_id=$1 AND relation_id=$2", tenant, id))
+	r, e := scanRelation(tx.QueryRow(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref,impact,to_component_id::text,reserve_group,reserve_min FROM cmdb.relations WHERE tenant_id=$1 AND relation_id=$2", tenant, id))
 	if errors.Is(e, pgx.ErrNoRows) {
 		e = domain.NotFound
 	}
@@ -298,9 +376,9 @@ func (Store) RelationsOf(ctx context.Context, tx pgx.Tx, tenant string, ci End) 
 	var rows pgx.Rows
 	var e error
 	if ci.Kind == "service" {
-		rows, e = tx.Query(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref FROM cmdb.relations WHERE tenant_id=$1 AND valid_to IS NULL AND (from_service_uid=$2 OR to_service_uid=$2) ORDER BY relation_type,valid_from,relation_id LIMIT 500", tenant, ci.ID)
+		rows, e = tx.Query(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref,impact,to_component_id::text,reserve_group,reserve_min FROM cmdb.relations WHERE tenant_id=$1 AND valid_to IS NULL AND (from_service_uid=$2 OR to_service_uid=$2) ORDER BY relation_type,valid_from,relation_id LIMIT 500", tenant, ci.ID)
 	} else {
-		rows, e = tx.Query(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref FROM cmdb.relations WHERE tenant_id=$1 AND valid_to IS NULL AND (from_asset_uid=$2 OR to_asset_uid=$2) ORDER BY relation_type,valid_from,relation_id LIMIT 500", tenant, ci.ID)
+		rows, e = tx.Query(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref,impact,to_component_id::text,reserve_group,reserve_min FROM cmdb.relations WHERE tenant_id=$1 AND valid_to IS NULL AND (from_asset_uid=$2 OR to_asset_uid=$2) ORDER BY relation_type,valid_from,relation_id LIMIT 500", tenant, ci.ID)
 	}
 	if e != nil {
 		return nil, e
@@ -320,7 +398,7 @@ func (Store) RelationsOf(ctx context.Context, tx pgx.Tx, tenant string, ci End) 
 // RetargetAsset переносит действующие связи поглощённого актива на канонический (C25.03 + C26): связь, которая
 // после переноса совпала бы с уже существующей или стала бы петлёй, закрывается; перенос — в истории.
 func (s Store) RetargetAsset(ctx context.Context, tx pgx.Tx, tenant, from, to, actor string) (int, error) {
-	rows, e := tx.Query(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref FROM cmdb.relations WHERE tenant_id=$1 AND valid_to IS NULL AND (from_asset_uid=$2 OR to_asset_uid=$2) FOR UPDATE", tenant, from)
+	rows, e := tx.Query(ctx, "SELECT relation_id::text,relation_type,from_asset_uid::text,from_service_uid::text,to_asset_uid::text,to_service_uid::text,origin,confidence,note,valid_from,valid_to,actor_ref,impact,to_component_id::text,reserve_group,reserve_min FROM cmdb.relations WHERE tenant_id=$1 AND valid_to IS NULL AND (from_asset_uid=$2 OR to_asset_uid=$2) FOR UPDATE", tenant, from)
 	if e != nil {
 		return 0, e
 	}

@@ -203,7 +203,13 @@ ORDER BY CASE COALESCE(h.color,'grey') WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 WH
 		}
 		return RSMRef{UID: other, Name: name}, true
 	}
+	seen := map[string]bool{} // S10: на одну систему может быть несколько зависимостей (по компонентам)
 	for _, rel := range rels {
+		if key := rel.From.ID + rel.To.ID; seen[key] {
+			continue
+		} else if rel.Type == "depends_on" {
+			seen[key] = true
+		}
 		if rel.Type != "depends_on" || rel.From.Kind != "service" || rel.To.Kind != "service" {
 			continue
 		}

@@ -36,12 +36,12 @@ def fixture(old_root):
         env = s['server_environment']
         binary = str(CURRENT / '.dist/surveyscan-server')
         result = subprocess.run([binary, 'migrate'], env=env, capture_output=True, timeout=30)
-        assert result.returncode == 0 and b'applied_migrations=84' in result.stdout
+        assert result.returncode == 0 and f'applied_migrations={118 - len(ledger)}'.encode() in result.stdout
         after = {table: fingerprint(table) for table in tables}
         assert after == before, 'previous data changed in: ' + ', '.join(t for t in tables if after[t] != before[t])  # только имена таблиц
-        assert len(sql('SELECT id FROM platform.schema_migrations').splitlines()) == 117
+        assert len(sql('SELECT id FROM platform.schema_migrations').splitlines()) == 118
         assert set(ledger) <= set(sql('SELECT id||owner||sha256 FROM platform.schema_migrations ORDER BY id').splitlines())
-        checks.append('current binary appends exactly55 migrations; every previous data table and all31 applied hashes preserved')
+        checks.append('current binary appends exactly 87 migrations; every previous data table and all31 applied hashes preserved')
         result = subprocess.run([binary, 'migrate'], env=env, capture_output=True, timeout=30)
         assert result.returncode == 0 and b'applied_migrations=0' in result.stdout
         checks.append('second current migrate is a verified no-op; no edited SQL or duplicate upgrade effects')
