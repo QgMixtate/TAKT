@@ -43,7 +43,7 @@ func c31Setup(t *testing.T) *c31Env {
 	f := registrySetup(t)
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
-	for file, urn := range map[string]string{"c27-ownership": "urn:surveyscan:c27:ownership:1:0", "c31-integrations": "urn:surveyscan:c31:integrations:1:0"} {
+	for file, urn := range map[string]string{"c27-ownership": "urn:surveyscan:c27:ownership:1:0", "c31-integrations": "urn:surveyscan:c31:integrations:1:0", "w3-itsm": "urn:surveyscan:w3:itsm:1:0"} {
 		raw, err := os.ReadFile("../../contracts/" + file + ".schema.json")
 		if err != nil {
 			t.Fatal(err)

@@ -430,7 +430,7 @@ function MonWindows({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  </>;
 }
 
-const localInput=(d:Date)=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'T'+p2(d.getHours())+':'+p2(d.getMinutes());
+export const localInput=(d:Date)=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'T'+p2(d.getHours())+':'+p2(d.getMinutes());
 function nextHour(h:number){const d=new Date();d.setMinutes(0,0,0);d.setHours(d.getHours()+h);return d}
 
 function WindowPanel({w,csrf,onExpired,onClose,onDone}:{w:MonitoringWindow|null;csrf:string;onExpired:()=>void;onClose:()=>void;onDone:(msg:string)=>void}){

@@ -109,6 +109,16 @@ func TestW3PortalDirectoryLogin(t *testing.T) {
 		}
 		return raw
 	}
+	// S6: заявитель видит только объявления для портала — без систем, тревоги и служебных
+	op := newBrowser(t, server)
+	opCSRF := op.login(t, "op1").CSRFToken
+	for _, x := range []string{`"title":"1С работает медленно","on_portal":true,"on_state":true`, `"title":"Служебное","on_portal":false,"on_state":true`} {
+		call(op, opCSRF, "POST", "/api/v1/announcements", `{"kind":"outage","text":"Чиним","systems":[],"alarm_id":null,"starts_at":"2026-12-24T08:41:00Z","ends_at":null,"by_mail":false,"revision":"",`+x+`}`, 201)
+	}
+	if raw := string(call(emp, csrf, "GET", "/api/v1/portal/announcements", "", 200)); !strings.Contains(raw, "1С работает медленно") || strings.Contains(raw, "Служебное") || strings.Contains(raw, "systems") {
+		t.Fatalf("portal announcements %s", raw)
+	}
+	call(emp, csrf, "GET", "/api/v1/announcements", "", 403)
 	// W3-01: реестр, склад, очередь операторов — закрыты для заявителя
 	for _, path := range []string{"/api/v1/assets", "/api/v1/warehouse/units", "/api/v1/itsm/tickets", "/api/v1/sources"} {
 		call(emp, csrf, "GET", path, "", 403)
@@ -119,8 +129,8 @@ func TestW3PortalDirectoryLogin(t *testing.T) {
 		t.Fatalf("portal ticket: %+v", mine)
 	}
 	// оператор видит обращение в очереди, пишет внутренний и публичный комментарии, решает
-	op := newBrowser(t, server)
-	opCSRF := op.login(t, "op1").CSRFToken
+	op = newBrowser(t, server)
+	opCSRF = op.login(t, "op1").CSRFToken
 	call(op, opCSRF, "POST", "/api/v1/itsm/tickets/"+mine.ID+"/comments", `{"text":"проверить сертификат VPN-шлюза","internal":true}`, 201)
 	call(op, opCSRF, "POST", "/api/v1/itsm/tickets/"+mine.ID+"/comments", `{"text":"Переподключитесь, пожалуйста"}`, 201)
 	var opView itsm.Detail

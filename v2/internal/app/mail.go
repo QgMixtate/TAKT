@@ -70,6 +70,7 @@ type MailTestResult struct {
 
 // mailItem — одно событие для письма. owner — ответственная группа (системы, иначе хоста), assets — для условий.
 type mailItem struct {
+	criticality        []string // объявление: критичность его систем; nil — системы берутся по хосту
 	asset, site, owner string
 	letter             MailLetter
 	row                MailLine
@@ -347,6 +348,9 @@ func matchItems(ctx context.Context, tx pgx.Tx, tenant string, rule messaging.Ma
 		if len(rule.Sites) > 0 && !slices.Contains(rule.Sites, x.site) {
 			return true
 		}
+		if x.criticality != nil {
+			return len(rule.Criticality) > 0 && !slices.ContainsFunc(x.criticality, func(c string) bool { return slices.Contains(rule.Criticality, c) })
+		}
 		return len(rule.Criticality) > 0 && !slices.ContainsFunc(systems[x.asset], func(s AlarmSystem) bool { return slices.Contains(rule.Criticality, s.Criticality) })
 	}), nil
 }
@@ -367,11 +371,9 @@ ORDER BY x.member,s.name`, tenant, subject)
 		if e = rows.Scan(&member, &contact, &mail); e != nil {
 			return nil, e
 		}
-		address := strings.TrimSpace(contact)
-		if !messaging.ValidMailAddress(address) {
-			if address = strings.TrimSpace(mail); !messaging.ValidMailAddress(address) {
-				continue
-			}
+		address := personMail(contact, mail)
+		if address == "" {
+			continue
 		}
 		if member {
 			members = append(members, address)
@@ -383,6 +385,37 @@ ORDER BY x.member,s.name`, tenant, subject)
 		return own, rows.Err()
 	}
 	return members, rows.Err()
+}
+
+// personMail — адрес из контакта, иначе из каталога AD; "" — адреса нет.
+func personMail(contact, directory string) string {
+	for _, v := range []string{contact, directory} {
+		if v = strings.TrimSpace(v); messaging.ValidMailAddress(v) {
+			return v
+		}
+	}
+	return ""
+}
+
+// staffMail — адреса всех действующих сотрудников.
+func staffMail(ctx context.Context, tx pgx.Tx, tenant string) ([]string, error) {
+	rows, e := tx.Query(ctx, `SELECT s.contact,COALESCE(p.mail,'') FROM responsibility.subjects s LEFT JOIN responsibility.directory_people p ON p.tenant_id=$1 AND p.external_id=s.external_id AND s.origin='ldap'
+WHERE s.tenant_id=$1 AND s.kind='person' AND s.active ORDER BY s.name`, tenant)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var contact, mail string
+		if e = rows.Scan(&contact, &mail); e != nil {
+			return nil, e
+		}
+		if a := personMail(contact, mail); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out, rows.Err()
 }
 
 // digestTitle — тема сводки.
@@ -401,6 +434,8 @@ func digestTitle(rule messaging.MailRule, n int) string {
 		title = "Тревоги" + period
 	case only("certificate"):
 		title = "Сертификаты истекают за 30 дн"
+	case only("announcement"):
+		title = "Объявления" + period
 	case only("source_lost"):
 		title = "Источники без связи"
 	}
@@ -414,7 +449,7 @@ func (r *Registry) planMail(ctx context.Context, tx pgx.Tx, p messaging.MailPlan
 		return time.Time{}, e
 	}
 	next, digest := nextMail(p.Rule.Frequency, p.Now, loc), p.Rule.Frequency != "now"
-	if !digest && !slices.ContainsFunc(p.Rule.Events, func(e string) bool { return strings.HasPrefix(e, "alarm_") }) {
+	if !digest && !slices.ContainsFunc(p.Rule.Events, func(e string) bool { return strings.HasPrefix(e, "alarm_") || e == "announcement" }) {
 		next = p.Now.Add(time.Minute)
 	}
 	if digest && p.Since == nil {
@@ -423,6 +458,15 @@ func (r *Registry) planMail(ctx context.Context, tx pgx.Tx, p messaging.MailPlan
 	items, e := r.alarmItems(ctx, tx, p.Tenant, p.Rule, p.Events)
 	if e != nil {
 		return next, e
+	}
+	if slices.Contains(p.Rule.Events, "announcement") {
+		list, e := (itsm.Store{}).MailAnnouncements(ctx, tx, p.Tenant, p.Seen, p.Upto)
+		if e != nil {
+			return next, e
+		}
+		for _, a := range list {
+			items = append(items, announcementItem(a, p.Now, loc))
+		}
 	}
 	if digest || p.Since != nil {
 		since := p.Since
@@ -445,13 +489,20 @@ func (r *Registry) planMail(ctx context.Context, tx pgx.Tx, p messaging.MailPlan
 	}
 	// общие получатели видят всё, ответственная группа — только своё
 	common, byOwner, order, inbox := []string{}, map[string][]string{}, []string{}, map[string][]mailItem{}
-	ownerRule := false
+	ownerRule, bulk := false, false
 	for _, x := range p.Rule.Recipients {
 		switch x.Kind {
 		case "address":
 			common = append(common, x.ID)
 		case "owner":
 			ownerRule = true
+		case "all":
+			bulk = true
+			list, e := staffMail(ctx, tx, p.Tenant)
+			if e != nil {
+				return next, e
+			}
+			common = append(common, list...)
 		default:
 			list, e := subjectMail(ctx, tx, p.Tenant, x.ID)
 			if e != nil {
@@ -504,6 +555,7 @@ func (r *Registry) planMail(ctx context.Context, tx pgx.Tx, p messaging.MailPlan
 			}
 		}
 		for _, l := range letters {
+			l.Bulk = bulk
 			raw, e := json.Marshal(l)
 			if e != nil {
 				return next, e
@@ -841,6 +893,15 @@ func (r *Registry) MailRulePreview(ctx context.Context, id accessport.Identity, 
 	if len(items) == 0 && slices.Contains(rule.Events, "source_lost") {
 		if items, e = r.lostItems(ctx, tx, id.TenantID, nil, now, loc); e != nil {
 			return out, e
+		}
+	}
+	if len(items) == 0 && slices.Contains(rule.Events, "announcement") {
+		list, e := (itsm.Store{}).Announcements(ctx, tx, id.TenantID)
+		if e != nil {
+			return out, e
+		}
+		for _, a := range list {
+			items = append(items, announcementItem(a, now, loc))
 		}
 	}
 	if items, e = matchItems(ctx, tx, id.TenantID, rule, items); e != nil || len(items) == 0 {

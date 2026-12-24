@@ -45,7 +45,7 @@ export function useRows<T>(rows:T[],fs:FState,views:FView<T>[],defs:FDef<T>[],te
  return {shown,fields,views:vs};
 }
 
-export function FilterBar({fs,views,fields,placeholder,aria,extra,total}:{fs:FState;views:FOpt[];fields:FField[];placeholder:string;aria:string;extra?:React.ReactNode;total?:number}){
+export function FilterBar({fs,views,fields,placeholder,aria,extra,action,total}:{fs:FState;views:FOpt[];fields:FField[];placeholder:string;aria:string;extra?:React.ReactNode;action?:React.ReactNode;total?:number}){
  const cur=views.find(v=>v[0]===fs.view)??views[0];
  const chips=fields.filter(f=>f.key in fs.vals).map(f=>[f,f.options.find(o=>o[0]===fs.vals[f.key])?.[1]??fs.vals[f.key]] as const);
  const n=(x:number)=>x.toLocaleString('ru-RU');
@@ -59,6 +59,7 @@ export function FilterBar({fs,views,fields,placeholder,aria,extra,total}:{fs:FSt
   <div className="toolbar">
    {chips.map(([f,l])=><span key={f.key} className="chip">{f.label}: {l} <button type="button" className="chip-x" aria-label={'Убрать фильтр «'+f.label+'»'} onClick={()=>fs.set(f.key)}>×</button></span>)}
    {fields.length?<AddFilter fields={fields} onPick={(k,v)=>fs.set(k,v)}/>:null}
+   {action}
    <button type="button" className="a" style={{fontSize:12,marginLeft:4,color:'var(--muted)'}} onClick={fs.reset}>Сбросить</button>
    {total!=null&&fs.active()?<span className="t2" style={{fontSize:12,marginLeft:'auto'}}>найдено {n(total)}</span>:null}
   </div>

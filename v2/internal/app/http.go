@@ -122,6 +122,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 		for route, handler := range registry[0].directorySettingsHandlers() {
 			mux.Handle(route, auth.Wrap("sources:admin", false, handler))
 		}
+		for route, d := range registry[0].announcementHandlers() {
+			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
+		}
 		for route, handler := range registry[0].mailHandlers() {
 			mux.Handle(route, auth.Wrap("sources:admin", false, handler))
 		}

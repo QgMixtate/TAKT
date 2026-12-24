@@ -21,10 +21,10 @@ import (
 const MailMaxAttempts = 28
 
 // MailEvents — события рассылок.
-var MailEvents = []string{"alarm_crit", "alarm_warn", "alarm_closed", "certificate", "source_lost"}
+var MailEvents = []string{"alarm_crit", "alarm_warn", "alarm_closed", "certificate", "source_lost", "announcement"}
 
 type MailRecipient struct {
-	Kind string `json:"kind"`           // subject — человек или команда; owner — ответственная группа; address — адрес
+	Kind string `json:"kind"`           // subject — человек или команда; owner — ответственная группа; all — все сотрудники; address — адрес
 	ID   string `json:"id,omitempty"`   // subject_id или адрес
 	Name string `json:"name,omitempty"` // только в ответах
 }
@@ -67,7 +67,7 @@ func (r *MailRule) valid() bool {
 		x := &r.Recipients[i]
 		x.Name = ""
 		switch x.Kind {
-		case "owner":
+		case "owner", "all":
 			if x.ID != "" {
 				return false
 			}
@@ -224,6 +224,12 @@ func (Mail) DeleteRule(ctx context.Context, tx pgx.Tx, tenant, id string) error 
 	return e
 }
 
+// Mails — настроена почта и включена рассылка с этим событием.
+func (Mail) Mails(ctx context.Context, tx pgx.Tx, tenant, event string) (ok bool, e error) {
+	e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM messaging.mail_rules r JOIN messaging.mail_settings s USING(tenant_id) WHERE r.tenant_id=$1 AND r.active AND $2=ANY(r.events))", tenant, event).Scan(&ok)
+	return ok, e
+}
+
 type MailLetterRow struct {
 	ID        string    `json:"letter_id"`
 	At        time.Time `json:"at"`
@@ -257,6 +263,8 @@ type MailPlan struct {
 	Since  *time.Time
 	Now    time.Time
 	Events []MailEvent
+	Seen   string // граница транзакций [Seen, Upto) — для объявлений
+	Upto   string
 }
 type MailEvent struct{ Type, AlarmID, Severity string }
 
@@ -297,6 +305,7 @@ WHERE tenant_id=$1 AND event_type IN ('alarm.opened.v1','alarm.escalated.v1','al
 	if e = rows.Err(); e != nil {
 		return false, e
 	}
+	p.Seen, p.Upto = seen, upto
 	next, e := build(ctx, tx, p)
 	if e != nil {
 		return false, e
@@ -328,12 +337,12 @@ type MailJob struct {
 	Attempts                       int
 }
 
-// ClaimLetters берёт созревшие письма одного тенанта и арендует их на lease.
+// ClaimLetters берёт созревшие письма одного тенанта и арендует их на lease. Массовые письма (bulk) уступают остальным.
 func ClaimLetters(ctx context.Context, pool *pgxpool.Pool, max int, lease time.Duration) ([]MailJob, error) {
 	rows, e := pool.Query(ctx, `UPDATE messaging.mail_letters l SET next_attempt_at=clock_timestamp()+$2*interval '1 second' FROM
 (SELECT tenant_id,letter_id FROM messaging.mail_letters WHERE state='pending' AND next_attempt_at<=clock_timestamp()
  AND tenant_id=(SELECT tenant_id FROM messaging.mail_letters WHERE state='pending' AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at LIMIT 1)
- ORDER BY next_attempt_at LIMIT $1 FOR UPDATE SKIP LOCKED) d
+ ORDER BY letter->'bulk' IS NOT NULL,next_attempt_at LIMIT $1 FOR UPDATE SKIP LOCKED) d
 WHERE l.tenant_id=d.tenant_id AND l.letter_id=d.letter_id RETURNING l.tenant_id::text,l.letter_id::text,l.recipient,l.subject,l.letter,l.created_at,l.attempts`, max, lease.Seconds())
 	if e != nil {
 		return nil, e

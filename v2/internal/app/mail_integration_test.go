@@ -14,11 +14,14 @@ import (
 	"net"
 	"net/http/httptest"
 	"net/mail"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/app"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/itsm"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/messaging"
 )
@@ -108,6 +111,46 @@ func (f *fakeSMTP) serve(conn net.Conn, conf *tls.Config) {
 	}
 }
 
+func (f *fakeSMTP) listen(t *testing.T, conf *tls.Config) net.Listener {
+	t.Helper()
+	listener, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			c, e := listener.Accept()
+			if e != nil {
+				return
+			}
+			go f.serve(c, conf)
+		}
+	}()
+	return listener
+}
+
+// settled ждёт, пока зафиксированное станет видно рассылкам: их граница — самая старая открытая транзакция всего сервера БД,
+// её могут держать соседние тесты.
+func settled(t *testing.T, f *registryFixture) {
+	t.Helper()
+	var xid string
+	if e := f.pool.QueryRow(f.ctx, "SELECT pg_current_xact_id()::text").Scan(&xid); e != nil {
+		t.Fatal(e)
+	}
+	for i := 0; i < 400; i++ {
+		var done bool
+		if e := f.pool.QueryRow(f.ctx, "SELECT pg_snapshot_xmin(pg_current_snapshot())>$1::text::xid8", xid).Scan(&done); e != nil {
+			t.Fatal(e)
+		}
+		if done {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("transactions did not settle")
+}
+
 func mailText(t *testing.T, raw string) (string, string) {
 	t.Helper()
 	m, e := mail.ReadMessage(strings.NewReader(raw))
@@ -142,20 +185,7 @@ func TestS3Mail(t *testing.T) {
 	defer certs.Close()
 	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certs.Certificate().Raw}))
 	smtpd := &fakeSMTP{}
-	listener, e := net.Listen("tcp", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer listener.Close()
-	go func() {
-		for {
-			c, e := listener.Accept()
-			if e != nil {
-				return
-			}
-			go smtpd.serve(c, &tls.Config{Certificates: certs.TLS.Certificates})
-		}
-	}()
+	listener := smtpd.listen(t, &tls.Config{Certificates: certs.TLS.Certificates})
 	port := listener.Addr().(*net.TCPAddr).Port
 	server := func(host, revision, password string) string {
 		body := map[string]any{"revision": revision, "settings": map[string]any{"host": host, "port": port, "security": "starttls", "from": "ТАКТ <takt@corp.example>", "username": "svc-mail", "ca_name": "ca.pem", "ca_pem": ca, "base_url": "https://takt.example/"}}
@@ -176,6 +206,7 @@ func TestS3Mail(t *testing.T) {
 	}
 	pass := func() {
 		t.Helper()
+		settled(t, f)
 		exec("UPDATE messaging.mail_rules SET next_at=now()-interval '1 second' WHERE frequency='now'")
 		if e := f.registry.MailPass(f.ctx); e != nil {
 			t.Fatal(e)
@@ -309,5 +340,100 @@ func TestS3Mail(t *testing.T) {
 	}
 	for _, r := range v.Rules {
 		view(call(env.admin, "DELETE", "/api/v1/mail/rules/"+r.ID, "", 200))
+	}
+}
+
+// S6: объявление публикует оператор, всем сотрудникам письмо уходит один раз (правка его не повторяет) и по условию
+// критичности; завершённое и просроченное не показываются; устаревшая правка отклоняется.
+func TestS6Announcements(t *testing.T) {
+	env := c31Setup(t)
+	f, call := env.f, env.call
+	const mailURN, urn = "urn:surveyscan:c31:integrations:1:0", "urn:surveyscan:w3:itsm:1:0"
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, e := f.pool.Exec(f.ctx, sql, args...); e != nil {
+			t.Fatal(sql, e)
+		}
+	}
+	type list struct {
+		Items []itsm.Announcement `json:"items"`
+		Ready bool                `json:"mail_ready"`
+	}
+	view := func(raw []byte) list {
+		t.Helper()
+		env.valid(urn, "AnnouncementList", raw)
+		var v list
+		if e := json.Unmarshal(raw, &v); e != nil {
+			t.Fatal(e)
+		}
+		return v
+	}
+	system := identifier.New()
+	exec("INSERT INTO cmdb.services(tenant_id,service_uid,name,criticality) VALUES($1,$2,'1С:ERP','high')", tenant, system)
+	exec("UPDATE responsibility.subjects SET contact='нет' WHERE tenant_id=$1", tenant)
+	exec("INSERT INTO responsibility.subjects(tenant_id,subject_id,kind,name,contact,active) VALUES($1,$2,'person','Аксенова','aks@corp.example',true),($1,$3,'person','Борисов','bor@corp.example',true),($1,$4,'person','Уволенный','old@corp.example',false),($1,$5,'team','Группа','team@corp.example',true)",
+		tenant, identifier.New(), identifier.New(), identifier.New(), identifier.New())
+	smtpd := &fakeSMTP{}
+	port := smtpd.listen(t, nil).Addr().(*net.TCPAddr).Port
+	body := func(title, revision, ends string, mail bool, systems string) string {
+		return fmt.Sprintf(`{"kind":"outage","title":%q,"text":"Отчёты до 10 минут","systems":[%s],"alarm_id":null,"starts_at":"2026-12-24T08:41:00Z","ends_at":%s,"on_portal":true,"on_state":true,"by_mail":%t,"revision":%q}`, title, systems, ends, mail, revision)
+	}
+	quoted := `"` + system + `"`
+	call(env.watcher, "POST", "/api/v1/announcements", body("x", "", "null", false, ""), 403)
+	for _, bad := range []string{body(" ", "", "null", false, ""), body("x", "", `"2026-12-24T08:00:00Z"`, false, ""), body("x", "", "null", false, `"`+identifier.New()+`"`), body("x", "", "null", false, quoted+","+quoted)} {
+		call(env.op, "POST", "/api/v1/announcements", bad, 422)
+	}
+	if v := view(call(env.op, "POST", "/api/v1/announcements", body("до рассылки", "", "null", true, ""), 201)); v.Ready || len(v.Items) != 1 {
+		t.Fatalf("list %+v", v)
+	}
+	call(env.admin, "PUT", "/api/v1/mail/server", fmt.Sprintf(`{"revision":"","settings":{"host":"127.0.0.1","port":%d,"security":"none","from":"takt@corp.example","username":"","ca_name":"","ca_pem":"","base_url":"https://takt.example"}}`, port), 200)
+	rule := func(criticality, recipients string) {
+		env.valid(mailURN, "MailView", call(env.admin, "PUT", "/api/v1/mail/rules", fmt.Sprintf(`{"rule_id":"","events":["announcement"],"criticality":[%s],"sites":[],"frequency":"now","recipients":[%s],"active":true,"revision":""}`, criticality, recipients), 200))
+	}
+	rule("", `{"kind":"all"}`)
+	rule(`"high"`, `{"kind":"address","id":"high@corp.example"}`)
+	pass := func(want ...string) []smtpLetter {
+		t.Helper()
+		settled(t, f)
+		exec("UPDATE messaging.mail_rules SET next_at=now()-interval '1 second'")
+		if e := f.registry.MailPass(f.ctx); e != nil {
+			t.Fatal(e)
+		}
+		got, to := smtpd.take(), []string{}
+		for _, l := range got {
+			to = append(to, l.to)
+		}
+		slices.Sort(to)
+		if !slices.Equal(to, want) {
+			t.Fatalf("letters to %v, want %v", to, want)
+		}
+		return got
+	}
+	pass()
+	v := view(call(env.op, "POST", "/api/v1/announcements", body("1С:ERP работает медленно", "", "null", true, quoted), 201))
+	if !v.Ready || len(v.Items) != 2 || len(v.Items[0].Systems)+len(v.Items[1].Systems) != 1 {
+		t.Fatalf("list %+v", v)
+	}
+	got := pass("aks@corp.example", "bor@corp.example", "high@corp.example")
+	if subject, text := mailText(t, got[0].text); subject == "" || !strings.Contains(text, "Сбой: 1С:ERP работает медленно") || !strings.Contains(text, "Отчёты до 10 минут") {
+		t.Fatalf("%s %s", subject, text)
+	}
+	a := v.Items[slices.IndexFunc(v.Items, func(a itsm.Announcement) bool { return len(a.Systems) == 1 })]
+	path := "/api/v1/announcements/" + a.ID
+	v = view(call(env.op, "PUT", path, body("1С:ERP восстановлена", a.Revision, "null", true, quoted), 200))
+	call(env.op, "PUT", path, body("поздно", a.Revision, "null", true, quoted), 412)
+	view(call(env.op, "POST", "/api/v1/announcements", body("без письма", "", "null", false, quoted), 201))
+	pass()
+	env.valid(mailURN, "MailPreview", call(env.admin, "POST", "/api/v1/mail/rules/preview", `{"rule_id":"","events":["announcement"],"criticality":[],"sites":[],"frequency":"now","recipients":[{"kind":"all"}],"active":true,"revision":""}`, 200))
+	a = v.Items[slices.IndexFunc(v.Items, func(x itsm.Announcement) bool { return x.ID == a.ID })]
+	if a.UpdatedAt == nil {
+		t.Fatal("no updated_at")
+	}
+	if v = view(call(env.op, "POST", path+"/close", fmt.Sprintf(`{"revision":%q}`, a.Revision), 200)); len(v.Items) != 2 {
+		t.Fatalf("closed is shown %+v", v)
+	}
+	exec("UPDATE itsm.announcements SET ends_at=now()-interval '1 second'")
+	if v = view(call(env.watcher, "GET", "/api/v1/announcements", "", 200)); len(v.Items) != 0 {
+		t.Fatalf("expired is shown %+v", v)
 	}
 }

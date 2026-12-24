@@ -1,4 +1,5 @@
 import {FilterBar,filterRows,useFilter,useRows,type FDef,type FField} from './filters';
+import {useAnnouncements} from './announce';
 import {createContext,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type Alarm,type HostMetrics,type InfraCard,type InfraNode,type RSMColor,type RSMNodeSummary,type RSMSummaryKind,type RSMOverview,type RSMReason,type RSMSystemDetail,type RSMSystemState} from './api';
 import {reasonText} from './rsm';
@@ -206,6 +207,7 @@ function Side({sel,company,csrf,canWrite,nav,onClose,onRules}:{sel:Sel;company:R
 type Slice='site'|'direction';
 export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenAsset,onExpired,onOpenRules,onOpenAlarms,onOpenReconcile,onOpenHosts}:{csrf:string;canWrite:boolean;onOpenRules?:()=>void;onOpenAlarms?:()=>void;onOpenReconcile?:()=>void;onOpenHosts?:(f:HostsInit)=>void}&Nav){
  const nav:Nav={onOpenSystem,onOpenComponent,onOpenAsset,onExpired};
+ const ann=useAnnouncements({csrf,canWrite,onExpired});
  const [axis,setAxis]=useState<'systems'|'infra'>('systems'),[sel,setSel]=useState<Sel|null>(null);
  // Шаблон 19: «Представление» — только не зелёные / все; чипы — разрез, критичность, направление, цвет.
  const fs=useFilter('state','bad'),onlyBad=fs.view!=='all',slice:Slice=fs.vals.slice==='direction'?'direction':'site',q=fs.q;
@@ -247,13 +249,14 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
  const head=company==='red'?'авария':company==='yellow'?'внимание':company==='green'?'всё в норме':'нет данных';
  const cnt={green:0,yellow:0,red:0,grey:0} as Counts;for(const s of systems??[])cnt[s.state.color]++;
  const axisSeg=<div className="seg dark" role="group" aria-label="Ось"><button className={axis==='systems'?'on':''} aria-pressed={axis==='systems'} onClick={()=>setAxis('systems')}>Ось: Системы</button><button className={axis==='infra'?'on':''} aria-pressed={axis==='infra'} onClick={()=>setAxis('infra')}>Ось: Инфраструктура</button></div>;
- return <Ctx.Provider value={{sel,pick:setSel,onlyBad,dirs:dirMap}}><div className="mk state">
+ return <Ctx.Provider value={{sel,pick:v=>{ann.close();setSel(v)},onlyBad,dirs:dirMap}}><div className="mk state">
   {axis==='systems'?<div className="hdr" style={{paddingBottom:12}}>
    <h1><span className="st-sun" style={{background:dotBg[company]}}/> Компания: {head} <span className="t2" style={{fontSize:14,fontWeight:400,fontFamily:'Inter,sans-serif'}}>не в норме: площадок {n(notOk)} из {n(siteRows.length)}, критичных систем {n(critBad)} из {n(critAll.length)}</span><span className="acts">{axisSeg}</span></h1>
   </div>:<div className="hdr" style={{paddingBottom:0}}><h1>Состояние<span className="acts">{axisSeg}</span></h1>
    <div className="kpis" style={{padding:'4px 0 0',border:0}}><span className="kpi"><b>{n(cnt.green)}</b>систем в норме</span><span className="kpi w"><b>{n(cnt.yellow)}</b>с предупреждением</span><span className="kpi m"><b>{n(cnt.red)}</b>в аварии</span></div></div>}
   {axis==='infra'?<InfraAxis csrf={csrf} canWrite={canWrite} nav={nav} onOpenSystems={()=>setAxis('systems')} onOpenAlarms={onOpenAlarms}/>:<div className="body"><div className="content">
-   <FilterBar fs={fs} views={sr.views} fields={fields} placeholder="Система, хост, метрика" aria="Поиск в дереве состояния"/>
+   {ann.strips}
+   <FilterBar fs={fs} views={sr.views} fields={fields} placeholder="Система, хост, метрика" aria="Поиск в дереве состояния" action={ann.button}/>
    {sitesErr?<div className="err" role="alert">{errorMessage(sitesErr)}</div>:null}
    <div className="card" style={{overflow:'hidden'}}><table className="st-table"><thead><tr><th>Объект</th></tr></thead><tbody>
     {slice==='site'?<>{(onlyBad?badSites:siteRows).map(siteNode)}{onlyBad?<GreenGroup depth={0} level="площадки" count={goodSites.length} names={goodSites.map(v=>v.st.name).join(', ')}>{goodSites.map(siteNode)}</GreenGroup>:null}</>
@@ -262,7 +265,7 @@ export function HealthScreen({csrf,canWrite,onOpenSystem,onOpenComponent,onOpenA
     {systems&&slice==='site'&&sites&&!siteRows.length&&systems.length?<tr className="empty-row"><td>{ql||crit?'По фильтру ничего нет':'Площадок с системами нет'}</td></tr>:null}
     {onlyBad&&slice==='site'&&sites&&siteRows.length&&!badSites.length?<tr className="empty-row"><td>Всё в норме — выберите «Представление: Все», чтобы раскрыть дерево</td></tr>:null}
    </tbody></table></div>
-  </div>{sel?.scope&&!sel.metric&&!sel.asset_uid?<SummarySide key={sel.key} sel={sel} scope={sel.scope} nav={nav} onClose={()=>setSel(null)} onOpenAlarms={onOpenAlarms} onOpenReconcile={onOpenReconcile} onOpenHosts={onOpenHosts}/>:sel?<Side sel={sel} company={company} csrf={csrf} canWrite={canWrite} nav={nav} onClose={()=>setSel(null)} onRules={onOpenRules}/>:null}</div>}
+  </div>{ann.panel??(sel?.scope&&!sel.metric&&!sel.asset_uid?<SummarySide key={sel.key} sel={sel} scope={sel.scope} nav={nav} onClose={()=>setSel(null)} onOpenAlarms={onOpenAlarms} onOpenReconcile={onOpenReconcile} onOpenHosts={onOpenHosts}/>:sel?<Side sel={sel} company={company} csrf={csrf} canWrite={canWrite} nav={nav} onClose={()=>setSel(null)} onRules={onOpenRules}/>:null)}</div>}
  </div></Ctx.Provider>;
 }
 

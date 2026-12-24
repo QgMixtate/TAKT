@@ -116,7 +116,7 @@ func TestC15PlatformMigrationPreservesExistingCatalogAndData(t *testing.T) {
 			old = append(old, m)
 		}
 	}
-	if len(old) != 35 || len(current) != 119 {
+	if len(old) != 35 || len(current) != 120 {
 		t.Fatal("unexpected catalogs")
 	}
 	apply(t, ctx, c, old)

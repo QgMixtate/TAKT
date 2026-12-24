@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
-import {api,ApiError,errorMessage,type CatalogItem,type Ticket,type TicketDetail} from './api';
+import {api,ApiError,errorMessage,type CatalogItem,type PortalAnnouncement,type Ticket,type TicketDetail} from './api';
+import {PortalAnnouncements} from './announce';
 
 // Портал заявителя (W3, вход учёткой AD): свои обращения — список, новое, карточка с перепиской и подтверждением
 // решения; каталог услуг с формой заявки (C48); заявки, ждущие решения сотрудника как согласующего. Реестр, склад и очереди операторов заявителю недоступны (проверяется на сервере).
@@ -12,8 +13,10 @@ export function PortalView({csrf,onLogout}:{csrf:string;onLogout:()=>void}){
  const [problem,setProblem]=useState(false),[find,setFind]=useState('');
  const [title,setTitle]=useState(''),[desc,setDesc]=useState(''),[urgency,setUrgency]=useState(2),[busy,setBusy]=useState(false),[text,setText]=useState('');
  const [catalog,setCatalog]=useState<CatalogItem[]>([]),[service,setService]=useState<CatalogItem|null>(null),[values,setValues]=useState<Record<string,string>>({}),[approvals,setApprovals]=useState<Ticket[]>([]);
+ const [news,setNews]=useState<PortalAnnouncement[]>([]);
  const fail=(e:unknown)=>{setError(e);if(e instanceof ApiError&&e.status===401)onLogout()};
  useEffect(()=>{api.portalTickets().then(p=>setItems(p.items)).catch(fail);api.portalApprovals().then(p=>setApprovals(p.items)).catch(fail)},[n]);
+ useEffect(()=>{const load=()=>{if(!document.hidden)api.portalAnnouncements().then(p=>setNews(p.items)).catch(fail)};load();const t=window.setInterval(load,60000);return()=>window.clearInterval(t)},[]);
  useEffect(()=>{api.portalCatalog().then(p=>setCatalog(p.items)).catch(fail)},[]);
  async function decide(t:Ticket,approve:boolean){let comment='';if(!approve){comment=(window.prompt('Причина отклонения (обязательно):')??'').trim();if(!comment)return}setBusy(true);setError(null);try{await api.portalApprove(csrf,t.ticket_id,{revision:t.revision,approve,comment});setN(x=>x+1)}catch(e){fail(e);setN(x=>x+1)}finally{setBusy(false)}}
  const missing=service?service.form.some(f=>f.required&&!(values[f.key]??'').trim()):true;
@@ -43,6 +46,7 @@ export function PortalView({csrf,onLogout}:{csrf:string;onLogout:()=>void}){
     <label>Насколько срочно<select aria-label="Срочность" value={urgency} onChange={e=>setUrgency(Number(e.target.value))}><option value={1}>не могу работать</option><option value={2}>мешает работе</option><option value={3}>не срочно</option></select></label>
     <div className="wh-submit"><button className="button" disabled={busy||!title.trim()} onClick={()=>void run(async()=>{const d=await api.portalCreate(csrf,{title:title.trim(),description:desc.trim(),urgency});setTitle('');setDesc('');setProblem(false);return d})}>Отправить в ИТ</button></div></div></section>:<>
    <h1 className="portal-h1">Портал сотрудника</h1>
+   <PortalAnnouncements items={news}/>
    <label className="portal-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск услуги" placeholder="Например: принтер, VPN, доступ к 1С" value={find} onChange={e=>setFind(e.target.value)}/></label>
    <div className="portal-tiles"><button className="tile" onClick={()=>{setProblem(true);setUrgency(2)}}><b>Сообщить о проблеме</b><span>Неисправность — опишите, мы разберёмся</span></button>
     {catalog.filter(c=>!find.trim()||(c.name+' '+(c.description??'')).toLowerCase().includes(find.trim().toLowerCase())).map(c=><button key={c.item_id} className="tile" onClick={()=>{setService(c);setValues({});setUrgency(3)}}><b>{c.name}</b><span>{c.description||'Заказать услугу'}</span></button>)}</div>

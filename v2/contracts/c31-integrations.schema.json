@@ -936,6 +936,7 @@
      "enum": [
       "subject",
       "owner",
+      "all",
       "address"
      ]
     },
@@ -966,7 +967,8 @@
        "alarm_warn",
        "alarm_closed",
        "certificate",
-       "source_lost"
+       "source_lost",
+       "announcement"
       ]
      },
      "minItems": 1

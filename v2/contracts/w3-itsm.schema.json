@@ -1275,6 +1275,183 @@
     "csrf_token"
    ],
    "additionalProperties": false
+  },
+  "Announcement": {
+   "type": "object",
+   "properties": {
+    "announcement_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "kind": {
+     "enum": [
+      "outage",
+      "work",
+      "info"
+     ]
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 256
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 4000
+    },
+    "systems": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "service_uid": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "service_uid",
+       "name"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "alarm_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "uuid"
+    },
+    "starts_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "ends_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "on_portal": {
+     "type": "boolean"
+    },
+    "on_state": {
+     "type": "boolean"
+    },
+    "by_mail": {
+     "type": "boolean"
+    },
+    "revision": {
+     "type": "string"
+    },
+    "updated_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "announcement_id",
+    "kind",
+    "title",
+    "text",
+    "systems",
+    "alarm_id",
+    "starts_at",
+    "ends_at",
+    "on_portal",
+    "on_state",
+    "by_mail",
+    "revision",
+    "updated_at"
+   ],
+   "additionalProperties": false
+  },
+  "AnnouncementList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Announcement"
+     }
+    },
+    "mail_ready": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "items",
+    "mail_ready"
+   ],
+   "additionalProperties": false
+  },
+  "PortalAnnouncementList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "enum": [
+         "outage",
+         "work",
+         "info"
+        ]
+       },
+       "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+       },
+       "text": {
+        "type": "string",
+        "maxLength": 4000
+       },
+       "starts_at": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "ends_at": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       },
+       "updated_at": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       }
+      },
+      "required": [
+       "kind",
+       "title",
+       "text",
+       "starts_at",
+       "ends_at",
+       "updated_at"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
   }
  }
 }

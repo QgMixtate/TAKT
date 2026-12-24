@@ -16,13 +16,13 @@ export function IntegrationsView({csrf,onExpired}:{csrf:string;onExpired:()=>voi
   {tab==='hooks'?<div style={{flex:1,minHeight:0,overflow:'auto',padding:'0 24px'}}><WebhooksView csrf={csrf} onExpired={onExpired}/></div>:null}</>;
 }
 
-const eventNames:Record<MailEvent,string>={alarm_crit:'Тревога: авария',alarm_warn:'Тревога: предупреждение',alarm_closed:'Тревога закрыта',certificate:'Сертификат истекает за 30 дн',source_lost:'Источник: нет связи'};
-const ruleNames:Record<MailEvent,string>={alarm_crit:'Тревоги: авария',alarm_warn:'Тревоги: предупреждение',alarm_closed:'Тревоги: закрыты',certificate:'Сертификаты: истекают за 30 дн',source_lost:'Источники: нет связи'};
+const eventNames:Record<MailEvent,string>={alarm_crit:'Тревога: авария',alarm_warn:'Тревога: предупреждение',alarm_closed:'Тревога закрыта',certificate:'Сертификат истекает за 30 дн',source_lost:'Источник: нет связи',announcement:'Объявление'};
+const ruleNames:Record<MailEvent,string>={alarm_crit:'Тревоги: авария',alarm_warn:'Тревоги: предупреждение',alarm_closed:'Тревоги: закрыты',certificate:'Сертификаты: истекают за 30 дн',source_lost:'Источники: нет связи',announcement:'Объявления'};
 const events=Object.keys(eventNames) as MailEvent[];
 const critNames:[Criticality,string][]=[['critical','критичная'],['high','высокая'],['medium','средняя'],['low','низкая'],['unknown','не задана']];
 const often={now:'сразу',daily:'раз в день · 09:00',weekly:'раз в неделю · пн 09:00'};
 const ruleName=(r:MailRule)=>{const e=events.find(x=>r.events.includes(x));return e?ruleNames[e]:'Новая рассылка'};
-const recipientName=(r:MailRecipient)=>r.kind==='owner'?'ответственная группа':r.name||r.id||'';
+const recipientName=(r:MailRecipient)=>r.kind==='owner'?'ответственная группа':r.kind==='all'?'все сотрудники':r.name||r.id||'';
 const cap=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
 const Dot=({c,children,cls}:{c:string;children:ReactNode;cls?:string})=><span className={cls} style={{display:'inline-flex',alignItems:'center',gap:7}}><i className={'hdot'+(c?' h-'+c:'')} style={c?undefined:{visibility:'hidden'}}/>{children}</span>;
 const today=(v:string)=>new Date(v).toDateString()===new Date().toDateString()?hm(v):when(v);
@@ -85,7 +85,7 @@ function ServerCard({view,csrf,onSaved,onExpired}:{view:MailView;csrf:string;onS
   </form></section>;
 }
 
-function Chips({items,add,open,onOpen,children}:{items:{key:string;text:string;remove:()=>void}[];add:string|null;open:boolean;onOpen:(v:boolean)=>void;children:ReactNode}){
+export function Chips({items,add,open,onOpen,children}:{items:{key:string;text:string;remove:()=>void}[];add:string|null;open:boolean;onOpen:(v:boolean)=>void;children:ReactNode}){
  const ref=useOutside(open,()=>onOpen(false));
  return <div className="toolbar" ref={ref}>{items.map(x=><span key={x.key} className="chip">{x.text} <button type="button" className="chip-x" aria-label={'Убрать: '+x.text} onClick={x.remove}>×</button></span>)}
   {add?<button type="button" className="chip d" aria-expanded={open} onClick={()=>onOpen(!open)}>+ {add}</button>:null}{open?children:null}</div>;
@@ -119,6 +119,7 @@ function RuleSide({rule,row,server,csrf,onClose,onSaved,onExpired}:{rule:MailRul
     <Pick label="Получатель"><input className="inp" autoFocus style={{width:'100%',marginBottom:8}} aria-label="Поиск получателя" placeholder="Сотрудник, группа, адрес" value={q} onChange={e=>setQ(e.target.value)}/><div className="pick-list">
      {address&&!has({kind:'address',id:address})?<button type="button" className="menu-item" onClick={()=>addTo({kind:'address',id:address})}>{address}</button>:null}
      {!q&&!has({kind:'owner'})?<button type="button" className="menu-item" onClick={()=>addTo({kind:'owner'})}>Ответственная группа</button>:null}
+     {!q&&!has({kind:'all'})?<button type="button" className="menu-item" onClick={()=>addTo({kind:'all'})}>Все сотрудники</button>:null}
      {(people?.items??[]).filter(x=>!has({kind:'subject',id:x.subject_id})).sort((a,b)=>a.name.localeCompare(b.name,'ru')).map(x=><button key={x.subject_id} type="button" className="menu-item" onClick={()=>addTo({kind:'subject',id:x.subject_id,name:x.name})}>{x.name}</button>)}</div></Pick></Chips></div>
   </div></section>
   <section className="card"><h3>Просмотр письма</h3><div className="pad13">{l?<div className="mail-view"><b>{l.subject}</b><div className="muted">ТАКТ · {when(l.at)}</div><br/>{l.lines.map((x,i)=><div key={i}>{x.label?x.label+': ':''}{x.url?<a className="a" href={x.url}>{x.text}</a>:x.text}{x.extra?' · '+x.extra:''}</div>)}{l.action?<><br/><a className="a" href={l.action.url}>{l.action.text}</a></>:null}</div>:<p className="muted" style={{margin:0}}>Событий нет</p>}</div></section>

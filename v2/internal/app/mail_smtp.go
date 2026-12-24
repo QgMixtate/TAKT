@@ -218,6 +218,7 @@ type MailLetter struct {
 	At      time.Time  `json:"at"`
 	Lines   []MailLine `json:"lines"`
 	Action  *MailLine  `json:"action"`
+	Bulk    bool       `json:"bulk,omitempty"` // массовое: в очереди уступает тревогам
 }
 
 // message — письмо в формате MIME: текст и HTML. Все данные экранируются.
