@@ -735,7 +735,7 @@
     "target"
    ],
    "additionalProperties": false,
-   "description": "POST /api/v1/discovery/scan (jobs:write): адрес «10.0.0.5», диапазон «10.0.0.10-10.0.0.50» или «10.0.0.10-50», подсеть «10.0.0.0/24»; не больше 1024 адресов (422 SCAN_TOO_WIDE), целиком внутри одного активного сегмента (422 OUTSIDE_SEGMENTS); у сегмента уже идёт обнаружение — 409 SEGMENT_DISCOVERY_RUNNING; collect=true — «собрать подробно»: после обследования найденным узлам цели сбора учёткой credential_id (без неё — подходящей по портам из области collector/сегмента); credential_id без collect — 422; collect требует sources:admin (цели сбора ставит администратор)"
+   "description": "POST /api/v1/discovery/scan (jobs:write): адрес «10.0.0.5», диапазон «10.0.0.10-10.0.0.50» или «10.0.0.10-50», подсеть «10.0.0.0/24»; не больше 1024 адресов (422 SCAN_TOO_WIDE), целиком внутри одного активного сегмента (422 OUTSIDE_SEGMENTS); без collector_id, если адрес есть в сегментах разных площадок, — 422 SCAN_SITE_AMBIGUOUS; у сегмента уже идёт обнаружение — 409 SEGMENT_DISCOVERY_RUNNING; collect=true — «собрать подробно»: после обследования найденным узлам цели сбора учёткой credential_id (без неё — подходящей по портам из области collector/сегмента); credential_id без collect — 422; collect требует sources:admin (цели сбора ставит администратор)"
   },
   "ScanResult": {
    "type": "object",

@@ -58,6 +58,10 @@ func (r *Registry) discoveryDo(w http.ResponseWriter, req *http.Request, status 
 		access.APIError(w, 422, "OUTSIDE_SEGMENTS")
 		return
 	}
+	if errors.Is(e, sources.ErrScanAmbiguous) { // №284: тот же адрес на нескольких площадках
+		access.APIError(w, 422, "SCAN_SITE_AMBIGUOUS")
+		return
+	}
 	if errors.Is(e, sources.ErrCollectTooSoon) {
 		access.APIError(w, 409, "COLLECT_TOO_SOON")
 		return

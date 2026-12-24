@@ -176,19 +176,19 @@ func (r *Registry) computeTopology(ctx context.Context, tenant string) (Topology
 		return out, e
 	}
 	out.Truncated, out.Hosts = truncated, len(hosts)
-	segments := []netip.Prefix{}
-	rows, e := tx.Query(ctx, `SELECT cidr::text FROM sources.discovery_networks WHERE tenant_id=$1 AND active ORDER BY masklen(cidr) DESC`, tenant)
+	segments := []topology.Segment{}
+	rows, e := tx.Query(ctx, `SELECT cidr::text,site_id::text FROM sources.discovery_networks WHERE tenant_id=$1 AND active ORDER BY created_at,network_id`, tenant)
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
-		var c string
-		if e = rows.Scan(&c); e != nil {
+		var c, site string
+		if e = rows.Scan(&c, &site); e != nil {
 			rows.Close()
 			return out, e
 		}
 		if p, err := netip.ParsePrefix(c); err == nil {
-			segments = append(segments, p)
+			segments = append(segments, topology.Segment{Prefix: p, Site: site})
 		}
 	}
 	rows.Close()
@@ -237,7 +237,7 @@ func (r *Registry) computeTopology(ctx context.Context, tenant string) (Topology
 func l3Hosts(hosts []inventory.NetworkHost) []topology.L3Host {
 	out := make([]topology.L3Host, 0, len(hosts))
 	for _, h := range hosts {
-		l := topology.L3Host{ID: h.Asset, Name: h.Hostname, OS: h.OS}
+		l := topology.L3Host{ID: h.Asset, Name: h.Hostname, OS: h.OS, Site: h.Site}
 		seen := map[netip.Addr]bool{}
 		who := h.Hostname
 		if who == "" {

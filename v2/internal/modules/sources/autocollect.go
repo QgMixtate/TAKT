@@ -83,15 +83,10 @@ func platformOf(ctx context.Context, tx pgx.Tx, tenant, network, ip string, port
 	return PlatformKind(ports, certs, name), nil
 }
 
-// assetByIP — актив реестра с этим адресом (как в «Взять в учёт»).
-func assetByIP(ctx context.Context, tx pgx.Tx, tenant, ip string) (*string, error) {
+// assetByIP — актив реестра с этим адресом на площадке сегмента (как в «Взять в учёт»).
+func assetByIP(ctx context.Context, tx pgx.Tx, tenant, network, ip string) (*string, error) {
 	var asset *string
-	e := tx.QueryRow(ctx, `SELECT COALESCE(
-  (SELECT f.asset_uid::text FROM inventory.record_facts12 f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE f.tenant_id=$1 AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',$2::text)) LIMIT 1),
-  (SELECT f.asset_uid::text FROM inventory.current_facts f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE f.tenant_id=$1 AND f.section_name='network' AND f.fact_key LIKE '%.addresses' AND f.value LIKE '[%' AND f.value::jsonb @> jsonb_build_array(jsonb_build_object('ip',$2::text)) LIMIT 1))`,
-		tenant, ip).Scan(&asset)
+	e := tx.QueryRow(ctx, `SELECT sources.asset_by_ip(tenant_id,$3::inet,site_id)::text FROM sources.discovery_networks WHERE tenant_id=$1 AND network_id=$2`, tenant, network, ip).Scan(&asset)
 	return asset, e
 }
 
@@ -212,7 +207,8 @@ func (st Store) AutoCollect(ctx context.Context, tx pgx.Tx, tenant, network stri
 		var tauto bool
 		var terr *string
 		e = tx.QueryRow(ctx, `SELECT target_id::text,kind,auto,last_error FROM sources.remote_targets WHERE tenant_id=$1 AND address=$2::inet AND state<>'disabled'
-ORDER BY kind IN ('vsphere','ovirt','proxmox','redfish','kubernetes') DESC,auto,created_at LIMIT 1`, tenant, ip).Scan(&tid, &tkind, &tauto, &terr)
+ AND sources.same_place(tenant_id,site_id,address,(SELECT n.site_id FROM sources.discovery_networks n WHERE n.tenant_id=$1 AND n.network_id=$3))
+ORDER BY kind IN ('vsphere','ovirt','proxmox','redfish','kubernetes') DESC,auto,created_at LIMIT 1`, tenant, ip, network).Scan(&tid, &tkind, &tauto, &terr)
 		if e == nil && !platformKindPort(tkind) && terr != nil && *terr != "" {
 			// №170: цель другого способа с отказом (например SSH auth_failed на ESXi) не мешает цели платформы
 			pk, err := platformOf(ctx, tx, tenant, network, ip, ports, ptr)
@@ -240,7 +236,7 @@ ORDER BY kind IN ('vsphere','ovirt','proxmox','redfish','kubernetes') DESC,auto,
 			return out, e
 		}
 		if state == "" {
-			asset, e := assetByIP(ctx, tx, tenant, ip)
+			asset, e := assetByIP(ctx, tx, tenant, network, ip)
 			if e != nil {
 				return out, e
 			}
@@ -364,9 +360,8 @@ JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.
 WHERE h.tenant_id=$1 AND h.state='present' AND h.disposition<>'ignored' AND h.auto_excluded_at IS NULL
  AND (h.auto_state IN ('no_credential','platform_no_credential','credentials_failed') OR ($2::uuid[] IS NOT NULL AND h.auto_state IS NULL)
   OR h.auto_state='agent' -- №210: агент мог замолчать — проверить и, если так, подобрать другой способ
-  OR (h.auto_state IN ('target','platform') AND NOT EXISTS(SELECT 1 FROM sources.remote_targets t WHERE t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled')))
- AND ($2::uuid[] IS NULL OR h.asset_uid=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM inventory.record_facts12 f WHERE f.tenant_id=h.tenant_id AND f.asset_uid=ANY($2::uuid[])
-   AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip)))))
+  OR (h.auto_state IN ('target','platform') AND NOT EXISTS(SELECT 1 FROM sources.remote_targets t WHERE t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled' AND sources.same_place(h.tenant_id,t.site_id,h.ip,n.site_id))))
+ AND ($2::uuid[] IS NULL OR h.asset_uid=ANY($2::uuid[]) OR sources.asset_by_ip(h.tenant_id,h.ip,n.site_id)=ANY($2::uuid[]))
 ORDER BY 1,2 LIMIT 2000`, tenant, assets)
 	if e != nil {
 		return out, e

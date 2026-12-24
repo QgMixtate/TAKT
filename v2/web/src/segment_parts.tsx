@@ -18,7 +18,7 @@ export const partWith=(parent:Net,addr:number,bits=24):Net=>{const b=Math.max(bi
 export function PartsDialog({p,onClose,onAccept}:{p:SegmentProposal;onClose:()=>void;onAccept:(parts:string[])=>Promise<void>}){
  const ref=useOutside(true,onClose);
  const parent=parseCIDR(p.cidr);
- const [segs]=useState(()=>c58.segments({}).catch(()=>({items:[],total:0})));
+ const [segs]=useState(()=>c58.segments({site:p.site_id}).catch(()=>({items:[],total:0})));
  const [existing,setExisting]=useState<{items:Segment[]}|null>(null);
  useEffect(()=>{let live=true;void segs.then(x=>{if(live)setExisting(x)});return ()=>{live=false}},[segs]);
  const [text,setText]=useState(''),[hint,setHint]=useState<string|null>(null),[busy,setBusy]=useState(false),[err,setErr]=useState<unknown>(null);

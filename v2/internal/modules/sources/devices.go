@@ -110,12 +110,8 @@ SELECT h.network_id::text AS network,n.name AS network_name,host(n.cidr)||'/'||m
  h.ip,h.mac,h.ptr_name,h.ports,h.icmp,
  CASE WHEN h.ports && ARRAY[135,445,3389,5985,5986] THEN 'windows' WHEN 22=ANY(h.ports) THEN 'linux' WHEN 161=ANY(h.ports) THEN 'network' WHEN h.ports && ARRAY[80,443] THEN 'web' ELSE 'unknown' END AS kind,
  h.state,h.first_seen,h.last_seen,h.disposition,h.disposition_reason,h.disposition_by,h.disposition_at,h.take_state,h.bind_component::text AS bind_component,h.auto_state,h.auto_kind,
- COALESCE(h.asset_uid::text,
-  (SELECT f.asset_uid::text FROM inventory.record_facts12 f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE f.tenant_id=h.tenant_id AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip))) LIMIT 1),
-  (SELECT f.asset_uid::text FROM inventory.current_facts f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE f.tenant_id=h.tenant_id AND f.section_name='network' AND f.fact_key LIKE '%.addresses' AND f.value LIKE '[%' AND f.value::jsonb @> jsonb_build_array(jsonb_build_object('ip',host(h.ip))) LIMIT 1)) AS asset,
- (SELECT count(*) FROM sources.remote_targets t WHERE t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled')::int AS targets
+ COALESCE(h.asset_uid,sources.asset_by_ip(h.tenant_id,h.ip,n.site_id))::text AS asset,
+ (SELECT count(*) FROM sources.remote_targets t WHERE t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled' AND sources.same_place(h.tenant_id,t.site_id,h.ip,n.site_id))::int AS targets
 FROM sources.discovery_hosts h JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.network_id
 LEFT JOIN scope.sites st ON st.tenant_id=n.tenant_id AND st.site_id=n.site_id
 WHERE h.tenant_id=$1 AND ($2='' OR n.site_id::text=$2) AND ($3='' OR n.collector_id::text=$3) AND ($4='' OR h.network_id::text=$4)
@@ -337,7 +333,7 @@ WHERE h.tenant_id=$1 AND h.network_id=$2 AND h.ip=$3::inet AND n.active`, tenant
 		kind := in.Kind
 		if kind == "" || kind == "auto" {
 			// №172: на узле с агентом цель не нужна; платформа (ESXi и т. п.) собирается целью платформы, а не SSH
-			if asset, e := assetByIP(ctx, tx, tenant, x.IP); e != nil {
+			if asset, e := assetByIP(ctx, tx, tenant, x.Network, x.IP); e != nil {
 				return nil, e
 			} else if asset != nil {
 				if agent, e := hasAgent(ctx, tx, tenant, *asset); e != nil {
@@ -483,9 +479,8 @@ func firstErr(e, fallback error) error {
 // переводятся в «в учёте» с этим активом: иначе «Не в учёте» и счётчики показывают узлы реестра (ISSUES №174).
 func LinkRegisteredHosts(ctx context.Context, tx pgx.Tx, tenant, network string) error {
 	_, e := tx.Exec(ctx, `UPDATE sources.discovery_hosts h SET disposition='taken',asset_uid=m.asset_uid,disposition_at=now(),disposition_by='registry'
-FROM (SELECT h2.network_id,h2.ip,(SELECT f.asset_uid FROM inventory.record_facts12 f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE f.tenant_id=h2.tenant_id AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h2.ip))) LIMIT 1) AS asset_uid
-  FROM sources.discovery_hosts h2 WHERE h2.tenant_id=$1 AND h2.network_id=$2 AND h2.disposition='new' AND h2.asset_uid IS NULL) m
+FROM (SELECT h2.network_id,h2.ip,sources.asset_by_ip(h2.tenant_id,h2.ip,n.site_id) AS asset_uid
+  FROM sources.discovery_hosts h2 JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h2.tenant_id=$1 AND h2.network_id=$2 AND h2.disposition='new' AND h2.asset_uid IS NULL) m
 WHERE h.tenant_id=$1 AND h.network_id=m.network_id AND h.ip=m.ip AND m.asset_uid IS NOT NULL`, tenant, network)
 	return e
 }

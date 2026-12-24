@@ -176,7 +176,7 @@ interfaces=EXCLUDED.interfaces,routes=EXCLUDED.routes,neighbors=EXCLUDED.neighbo
 }
 
 // lockSegments — сегменты организации меняются по одному (отчёты collector, решения администратора): CIDR активного
-// сегмента уникален, а решение «свой / чужой / новый» читает и пишет несколько строк.
+// сегмента уникален в пределах площадки (№284), а решение «свой / чужой / новый» читает и пишет несколько строк.
 func lockSegments(ctx context.Context, tx pgx.Tx, tenant string) error {
 	_, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "segments:"+tenant)
 	return e
@@ -190,7 +190,7 @@ func firstNonEmpty(a, b string) string {
 }
 
 // reportedSegment — сеть интерфейса: уже есть у этого collector — отметить, что сообщена (выключенную администратором
-// не включаем); у другого collector — предложение «передать»; иначе — новый активный сегмент. true — сегмент этого collector.
+// не включаем); у другого collector этой площадки — предложение «передать»; иначе — новый активный сегмент. true — сегмент этого collector.
 func reportedSegment(ctx context.Context, tx pgx.Tx, tenant, collector, site string, c SegmentCandidate, now time.Time) (bool, error) {
 	tag, e := tx.Exec(ctx, `UPDATE sources.discovery_networks SET reported_at=$4,interface=COALESCE(interface,$5) WHERE tenant_id=$1 AND collector_id=$2 AND cidr=$3::cidr`, tenant, collector, c.CIDR, now, c.Interface)
 	if e != nil {
@@ -200,11 +200,22 @@ func reportedSegment(ctx context.Context, tx pgx.Tx, tenant, collector, site str
 		return true, nil
 	}
 	var other bool
-	if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sources.discovery_networks WHERE tenant_id=$1 AND cidr=$2::cidr AND active AND collector_id<>$3)`, tenant, c.CIDR, collector).Scan(&other); e != nil {
+	if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sources.discovery_networks WHERE tenant_id=$1 AND site_id=$4 AND cidr=$2::cidr AND active AND collector_id<>$3)`, tenant, c.CIDR, collector, site).Scan(&other); e != nil {
 		return false, e
 	}
 	if other {
 		return false, propose(ctx, tx, tenant, collector, site, c.CIDR, "other_collector", c.Interface, now)
+	}
+	// «не включать» остаётся в силе; ждущее решения предложение больше не нужно — сеть включается сама
+	var rejected bool
+	if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sources.segment_proposals WHERE tenant_id=$1 AND collector_id=$2 AND cidr=$3::cidr AND state='rejected')`, tenant, collector, c.CIDR).Scan(&rejected); e != nil {
+		return false, e
+	}
+	if rejected {
+		return false, propose(ctx, tx, tenant, collector, site, c.CIDR, "other_collector", c.Interface, now)
+	}
+	if _, e = tx.Exec(ctx, `DELETE FROM sources.segment_proposals WHERE tenant_id=$1 AND collector_id=$2 AND cidr=$3::cidr AND state='proposed'`, tenant, collector, c.CIDR); e != nil {
+		return false, e
 	}
 	network := identifier.New()
 	if _, e = tx.Exec(ctx, `INSERT INTO sources.discovery_networks(tenant_id,network_id,site_id,collector_id,name,cidr,probes,origin,interface,reported_at)
@@ -400,7 +411,7 @@ func (Store) SegmentProposals(ctx context.Context, tx pgx.Tx, tenant string, q P
 	}
 	rows, e := tx.Query(ctx, `SELECT p.proposal_id::text,p.collector_id::text,p.site_id::text,COALESCE(st.name,''),host(p.cidr)||'/'||masklen(p.cidr),p.reason,p.via,p.state,
  p.first_reported,p.last_reported,p.decided_by,p.decided_at,p.network_ids::text[],
- (SELECT n.collector_id::text FROM sources.discovery_networks n WHERE n.tenant_id=p.tenant_id AND n.cidr=p.cidr AND n.active AND n.collector_id<>p.collector_id LIMIT 1),
+ (SELECT n.collector_id::text FROM sources.discovery_networks n WHERE n.tenant_id=p.tenant_id AND n.site_id=p.site_id AND n.cidr=p.cidr AND n.active AND n.collector_id<>p.collector_id LIMIT 1),
  p.revision::text,count(*) OVER()
 FROM sources.segment_proposals p LEFT JOIN scope.sites st ON st.tenant_id=p.tenant_id AND st.site_id=p.site_id
 WHERE p.tenant_id=$1 AND ($2='' OR p.site_id::text=$2) AND ($3='' OR p.collector_id::text=$3) AND ($4='' OR p.reason=$4) AND ($5='' OR p.state=$5)
@@ -481,7 +492,7 @@ func (st Store) AcceptProposal(ctx context.Context, tx pgx.Tx, tenant, actor, id
 		var nid string
 		var busy bool
 		e = tx.QueryRow(ctx, `SELECT n.network_id::text,EXISTS(SELECT 1 FROM sources.discovery_runs r WHERE r.tenant_id=n.tenant_id AND r.network_id=n.network_id AND r.state IN ('queued','running'))
-FROM sources.discovery_networks n WHERE n.tenant_id=$1 AND n.cidr=$2::cidr AND n.active FOR UPDATE OF n`, tenant, p.CIDR).Scan(&nid, &busy)
+FROM sources.discovery_networks n WHERE n.tenant_id=$1 AND n.cidr=$2::cidr AND n.site_id=$3 AND n.active FOR UPDATE OF n`, tenant, p.CIDR, p.Site).Scan(&nid, &busy)
 		if errors.Is(e, pgx.ErrNoRows) { // сегмент тем временем выключили — заводим как новый
 			p.Reason = "routed"
 		} else if e != nil {

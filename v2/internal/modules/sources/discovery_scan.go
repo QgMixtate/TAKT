@@ -24,6 +24,9 @@ const ScanMaxAddresses = 1024
 // ErrOutsideSegments — адреса не лежат целиком ни в одном активном сегменте (сначала включите сеть как сегмент).
 var ErrOutsideSegments = errors.New("scan target is outside the collector segments")
 
+// ErrScanAmbiguous — №284: адреса есть в сегментах разных площадок, collector не указан.
+var ErrScanAmbiguous = errors.New("scan target belongs to several sites")
+
 // ParseScanTarget — «10.0.0.5», «10.0.0.10-10.0.0.50», «10.0.0.10-50» (последний октет) или «10.0.0.0/24».
 // Возвращает первый и последний адрес (IPv4) и их число.
 func ParseScanTarget(raw string) (from, to netip.Addr, count int, err error) {
@@ -136,6 +139,15 @@ ORDER BY masklen(n.cidr) DESC, n.network_id LIMIT 1 FOR UPDATE`, tenant, from.St
 	}
 	if e != nil {
 		return out, e
+	}
+	if in.Collector == "" {
+		var ambiguous bool
+		if e = tx.QueryRow(ctx, `SELECT count(DISTINCT site_id)>1 FROM sources.discovery_networks WHERE tenant_id=$1 AND active AND cidr >>= $2::inet AND cidr >>= $3::inet`, tenant, from.String(), to.String()).Scan(&ambiguous); e != nil {
+			return out, e
+		}
+		if ambiguous {
+			return out, ErrScanAmbiguous
+		}
 	}
 	seg := netip.MustParsePrefix(out.CIDR)
 	first, last := netip.MustParseAddr(segFrom), netip.MustParseAddr(segTo)
@@ -366,7 +378,7 @@ func (Store) Runs(ctx context.Context, tx pgx.Tx, tenant string, q RunQuery) ([]
 	rows, e := tx.Query(ctx, `SELECT r.run_id::text,r.network_id::text,r.trigger,r.requested_by,r.requested_at,r.state,r.finished_at,r.addresses,r.found,r.new_hosts,r.missing,r.errors,
  n.name,host(n.cidr)||'/'||masklen(n.cidr),n.site_id::text,COALESCE(st.name,''),n.collector_id::text,host(r.range_from),host(r.range_to),
  r.claimed_at,COALESCE(r.probes,n.probes),r.progress_done,r.progress_found,r.progress_new,r.collect,cc.name,r.collect_credential::text,r.collected,
- COALESCE((SELECT array_agg(DISTINCT t.kind ORDER BY t.kind) FROM sources.discovery_hosts h JOIN sources.remote_targets t ON t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled'
+ COALESCE((SELECT array_agg(DISTINCT t.kind ORDER BY t.kind) FROM sources.discovery_hosts h JOIN sources.remote_targets t ON t.tenant_id=h.tenant_id AND t.address=h.ip AND t.state<>'disabled' AND sources.same_place(h.tenant_id,t.site_id,h.ip,n.site_id)
   WHERE r.collected>0 AND h.tenant_id=r.tenant_id AND h.network_id=r.network_id AND h.last_run_id=r.run_id),'{}'),count(*) OVER()
 FROM sources.discovery_runs r JOIN sources.discovery_networks n USING(tenant_id,network_id) LEFT JOIN scope.sites st ON st.tenant_id=n.tenant_id AND st.site_id=n.site_id
 LEFT JOIN sources.collect_credentials cc ON cc.tenant_id=r.tenant_id AND cc.credential_id=r.collect_credential

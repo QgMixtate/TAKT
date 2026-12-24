@@ -10,6 +10,7 @@ import (
 // L3Host — актив с наблюдаемыми интерфейсами (из инвентаризации агентов/SSH/WinRM/portable).
 type L3Host struct {
 	ID, Name, OS string
+	Site         string // площадка: одинаковые подсети разных площадок — разные узлы (№284)
 	Interfaces   []L3Interface
 	Gateways     []L3Gateway // шлюзы из маршрутов (0.0.0.0/0, ::/0) и настроек интерфейсов
 }
@@ -24,7 +25,13 @@ type L3Gateway struct {
 	Detail string // откуда известен шлюз
 }
 
-// Node — узел схемы: host:<asset>, subnet:<cidr>, gw:<ip>.
+// Segment — сеть обнаружения площадки.
+type Segment struct {
+	Prefix netip.Prefix
+	Site   string
+}
+
+// Node — узел схемы: host:<asset>, subnet:<cidr>, gw:<ip>; та же сеть на другой площадке — с «%<площадка>» в конце.
 type Node struct {
 	ID     string
 	Kind   string // host | subnet | gateway
@@ -74,7 +81,35 @@ func BuildL3(hosts []L3Host) L3Graph { return BuildL3Segments(hosts, nil) }
 // BuildL3Segments — как BuildL3, но адрес внутри известного сегмента (сеть обнаружения площадки) уже маски с
 // интерфейса относится к сегменту: «10.170.108.5/16» на хосте и сегмент 10.170.108.0/24 — одна подсеть /24, а не два
 // яруса «10.170.0.0/16» и «10.170.108.0/24» (ISSUES №199).
-func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
+// №284: сегменты — в порядке заведения; адрес, который есть у нескольких площадок, у первой из них сохраняет обычный
+// идентификатор узла (позиции на сохранённых схемах не сбиваются), у остальных получает площадку.
+func BuildL3Segments(hosts []L3Host, segments []Segment) L3Graph {
+	zone := func(h L3Host, a netip.Addr) string {
+		first := true
+		for _, sg := range segments {
+			if !sg.Prefix.Contains(a) {
+				continue
+			}
+			if sg.Site == h.Site {
+				if first {
+					return ""
+				}
+				return "%" + h.Site
+			}
+			first = false
+		}
+		return ""
+	}
+	// подсеть адреса: самый узкий сегмент своей площадки (без него — любой), но не шире маски интерфейса
+	subnetOf := func(h L3Host, p netip.Prefix) (string, string) {
+		subnet, own := p.Masked(), false
+		for _, sg := range segments {
+			if mine := sg.Site == h.Site; sg.Prefix.Contains(p.Addr()) && sg.Prefix.Bits() > p.Bits() && (mine && !own || mine == own && sg.Prefix.Bits() > subnet.Bits()) {
+				subnet, own = sg.Prefix.Masked(), mine
+			}
+		}
+		return "subnet:" + subnet.String() + zone(h, p.Addr()), subnet.String()
+	}
 	var g L3Graph
 	nodes := map[string]*Node{}
 	add := func(n Node) *Node {
@@ -84,7 +119,11 @@ func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
 		nodes[n.ID] = &n
 		return nodes[n.ID]
 	}
-	owners := map[netip.Addr][]string{} // IP → активы
+	type place struct {
+		ip   netip.Addr
+		zone string
+	}
+	owners := map[place][]string{} // IP на площадке → активы
 	type membership struct{ host, subnet, detail, source string }
 	var members []membership
 	for _, h := range hosts {
@@ -101,16 +140,11 @@ func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
 				if !usable(p) {
 					continue
 				}
-				subnet := p.Masked()
-				for _, sg := range segments {
-					if sg.Bits() > subnet.Bits() && sg.Contains(p.Addr()) {
-						subnet = sg.Masked()
-						break
-					}
-				}
-				add(Node{ID: "subnet:" + subnet.String(), Kind: "subnet", Label: subnet.String()})
-				owners[p.Addr()] = append(owners[p.Addr()], h.ID)
-				members = append(members, membership{h.ID, subnet.String(), fmt.Sprintf("%s %s", i.Name, p), i.Source})
+				id, label := subnetOf(h, p)
+				add(Node{ID: id, Kind: "subnet", Label: label})
+				at := place{p.Addr(), zone(h, p.Addr())}
+				owners[at] = append(owners[at], h.ID)
+				members = append(members, membership{h.ID, id, fmt.Sprintf("%s %s", i.Name, p), i.Source})
 			}
 		}
 	}
@@ -126,9 +160,9 @@ func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
 		return l
 	}
 	for _, m := range members {
-		link("L3", Endpoint{Node: "host:" + m.host}, Endpoint{Node: "subnet:" + m.subnet}, Evidence{Source: "interface-address", Device: m.source, Detail: m.detail}, Probable)
+		link("L3", Endpoint{Node: "host:" + m.host}, Endpoint{Node: m.subnet}, Evidence{Source: "interface-address", Device: m.source, Detail: m.detail}, Probable)
 	}
-	for ip, list := range owners {
+	for at, list := range owners {
 		uniq := map[string]bool{}
 		for _, id := range list {
 			uniq[id] = true
@@ -145,8 +179,8 @@ func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
 			for _, id := range ids {
 				if l.A.Node == "host:"+id {
 					for _, ev := range l.Evidence {
-						if p, err := netip.ParsePrefix(lastField(ev.Detail)); err == nil && p.Addr() == ip {
-							l.Conflicts = append(l.Conflicts, fmt.Sprintf("IP %s наблюдается у %d активов", ip, len(ids)))
+						if p, err := netip.ParsePrefix(lastField(ev.Detail)); err == nil && p.Addr() == at.ip {
+							l.Conflicts = append(l.Conflicts, fmt.Sprintf("IP %s наблюдается у %d активов", at.ip, len(ids)))
 						}
 					}
 				}
@@ -159,7 +193,7 @@ func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
 		for _, i := range h.Interfaces {
 			for _, p := range i.Addrs {
 				if usable(p) {
-					own = append(own, p.Masked())
+					own = append(own, p)
 				}
 			}
 		}
@@ -167,26 +201,27 @@ func BuildL3Segments(hosts []L3Host, segments []netip.Prefix) L3Graph {
 			if !gw.Addr.IsValid() || gw.Addr.IsUnspecified() {
 				continue
 			}
-			var subnet netip.Prefix
+			subnet := ""
 			for _, p := range own {
 				if p.Contains(gw.Addr) {
-					subnet = p
+					subnet, _ = subnetOf(h, p)
 					break
 				}
 			}
-			if !subnet.IsValid() {
+			if subnet == "" {
 				continue // шлюз вне известных подсетей хоста — связь не выводится
 			}
-			target := "gw:" + gw.Addr.String()
+			at := place{gw.Addr, zone(h, gw.Addr)}
+			target := "gw:" + gw.Addr.String() + at.zone
 			level := Weak
-			if ids := owners[gw.Addr]; len(ids) == 1 {
+			if ids := owners[at]; len(ids) == 1 {
 				target = "host:" + ids[0]
 				nodes[target].Router = true
 				level = Probable
 			} else {
 				add(Node{ID: target, Kind: "gateway", Label: gw.Addr.String(), Detail: "шлюз (устройство не инвентаризовано)"})
 			}
-			link("L3", Endpoint{Node: "subnet:" + subnet.String()}, Endpoint{Node: target, Port: "gateway"}, Evidence{Source: "route", Device: h.ID, Detail: gw.Detail}, level)
+			link("L3", Endpoint{Node: subnet}, Endpoint{Node: target, Port: "gateway"}, Evidence{Source: "route", Device: h.ID, Detail: gw.Detail}, level)
 		}
 	}
 	for _, n := range nodes {

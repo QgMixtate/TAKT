@@ -244,11 +244,12 @@ SELECT $1,$2,x.ref,x.kind,x.name,NULLIF(x.bios->>0,''),NULLIF(x.serial,''),NULLI
   -- №173: отдельный хост (в снимке один хост) — актив по адресу цели сбора: запись обнаружения или ipv4 реестра
   (SELECT COALESCE(
     (SELECT h.asset_uid FROM sources.remote_targets t JOIN sources.discovery_hosts h ON h.tenant_id=t.tenant_id AND h.ip=t.address
+     JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.network_id AND sources.same_place(t.tenant_id,t.site_id,h.ip,n.site_id)
      JOIN assets.assets a ON a.tenant_id=h.tenant_id AND a.asset_uid=h.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
      WHERE t.tenant_id=$1 AND t.target_id=$5::uuid ORDER BY h.last_seen DESC NULLS LAST LIMIT 1),
     (SELECT CASE WHEN count(DISTINCT i.asset_uid)=1 THEN (array_agg(i.asset_uid))[1] END FROM sources.remote_targets t JOIN assets.asset_identifiers i ON i.tenant_id=t.tenant_id
      AND i.kind='ipv4' AND i.valid_to IS NULL AND i.normalized_value=host(t.address)
-     JOIN assets.assets a ON a.tenant_id=i.tenant_id AND a.asset_uid=i.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
+     JOIN assets.assets a ON a.tenant_id=i.tenant_id AND a.asset_uid=i.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL AND sources.same_place(t.tenant_id,a.site_id,t.address,t.site_id)
      WHERE t.tenant_id=$1 AND t.target_id=$5::uuid))
    WHERE x.kind='host' AND $7::int=1)),
  $3,$3

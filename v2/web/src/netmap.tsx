@@ -1,4 +1,5 @@
 import {Fragment,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {inCidr} from './devices';
 import {api,ApiError,c58,type Alarm,type LinkKind,type MapDocument,type RegistryHost,type Segment,type Topology,type TopologyLink,type TopologyNode,type TopologySwitch,type TopologyUnlinked,type UnlinkedReason} from './api';
 import {collectorLabel,useLoad} from './ui';
 import {Drop,n as fmt,plural,since} from './mk';
@@ -210,7 +211,7 @@ function build(topo:Topology,hosts:Map<string,RegistryHost>,alarms:Map<string,Al
  const orphan=subnets.filter(s=>!subnetSwitch.has(s.s.id)||!access.some(a=>a.id===subnetSwitch.get(s.s.id)));
  let gx=110;
  const groupPlace=(s:typeof subnets[number],px:number):Place=>{
-  const seg=segments.find(g=>g.cidr===s.s.label);const kinds=new Map<string,number>();for(const h of s.hosts)kinds.set(h.device??'unknown',(kinds.get(h.device??'unknown')??0)+1);
+  const seg=segments.find(g=>g.cidr===s.s.label&&g.site_id===s.site)??segments.find(g=>g.cidr===s.s.label);const kinds=new Map<string,number>();for(const h of s.hosts)kinds.set(h.device??'unknown',(kinds.get(h.device??'unknown')??0)+1);
   const main=[...kinds].sort((a,b)=>b[1]-a[1])[0]?.[0]??'server';
   const icon:Icon=main==='hypervisor'?'grid':main==='workstation'?'desk':main==='switch'||main==='router'?'bolt':'rack';
   // №199: роль по большинству хостов вводила в заблуждение («Гипервизоры» у обычной сети) — имя только у сегмента площадки
@@ -269,7 +270,7 @@ export {Fragment};
 // Панель узла поверх схемы (макет 12): хост — тип, IP, порт подключения, путь, система, состояние; подсеть — состав
 // и хосты (выбор — панель хоста); устройство — порты связей с загрузкой. «Показать в «Хостах»», «Сканировать».
 const classText:Record<string,string>={server:'сервер',workstation:'АРМ',virtual_machine:'ВМ',hypervisor:'гипервизор',router:'маршрутизатор',switch:'коммутатор',unknown:'устройство'};
-export function NodePanel({csrf,place,topo,hosts,alarms,onClose,onOpenAsset,onOpenHosts,onPick}:{csrf:string;place:Place;topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onPick:(p:Place)=>void}){
+export function NodePanel({csrf,place,topo,hosts,alarms,segments,onClose,onOpenAsset,onOpenHosts,onPick}:{csrf:string;place:Place;topo:Topology;hosts:Map<string,RegistryHost>;alarms:Map<string,Alarm>;segments:Segment[];onClose:()=>void;onOpenAsset:(uid:string)=>void;onOpenHosts:()=>void;onPick:(p:Place)=>void}){
  const [note,setNote]=useState('');
  const byId=new Map(topo.nodes.map(n=>[n.id,n]));
  const linksOf=(id:string)=>topo.links.filter(l=>l.a===id||l.b===id);
@@ -295,6 +296,8 @@ export function NodePanel({csrf,place,topo,hosts,alarms,onClose,onOpenAsset,onOp
  const portText=access?[access.o!.label,access.l.a===n!.id?access.l.port_b:access.l.port_a,speedText(access.l.speed_mbps)].filter(Boolean).join(' · '):'—';
  const path=n?pathTo(topo,n.id):[];
  const ip=r?.ip??n?.detail??'';
+ // №284: тот же адрес бывает на другой площадке — сканирует коллектор площадки узла
+ const site=n?.site_id??r?.site_id;const scanner=segments.filter(g=>g.site_id===site&&inCidr(ip,g.cidr)).sort((x,y)=>Number(y.cidr.split('/')[1])-Number(x.cidr.split('/')[1]))[0]?.collector_id;
  return <div className="side-r slide net-panel" role="complementary" aria-label={place.label} style={{width:360}}>{close}
   <div style={{display:'flex',alignItems:'center',gap:8}}><h2 style={{fontFamily:'Manrope',fontSize:19,margin:0}}>{place.label}</h2>{tagOf(asset)}</div>
   <dl className="kv">
@@ -309,7 +312,7 @@ export function NodePanel({csrf,place,topo,hosts,alarms,onClose,onOpenAsset,onOp
    return <div key={i}>{(l.a===n.id?l.port_a:l.port_b)??''} → {o?.label??'?'}<b>{[speedText(l.speed_mbps),l.lacp?'LACP ×'+l.lacp:'',l.load?Math.round(l.load.pct)+' %':''].filter(Boolean).join(' · ')}</b></div>})}</div></div>:null}
   {note?<div className="note" role="status">{note}</div>:null}
   <div className="toolbar">{asset?<button className="btn s p" onClick={()=>onOpenAsset(asset)}>Показать в «Хостах»</button>:<button className="btn s p" onClick={onOpenHosts}>Показать в «Хостах»</button>}
-   {ip&&/^\d+\.\d+\.\d+\.\d+$/.test(ip)?<button className="btn s" onClick={()=>void c58.scan(csrf,ip).then(x=>setNote('Сканирование поставлено: '+x.network_name)).catch(e=>setNote(e instanceof Error?e.message:'Адрес вне сегментов'))}>Сканировать</button>:null}</div>
+   {ip&&/^\d+\.\d+\.\d+\.\d+$/.test(ip)?<button className="btn s" onClick={()=>void c58.scan(csrf,ip,scanner).then(x=>setNote('Сканирование поставлено: '+x.network_name)).catch(e=>setNote(e instanceof Error?e.message:'Адрес вне сегментов'))}>Сканировать</button>:null}</div>
  </div>;
 }
 

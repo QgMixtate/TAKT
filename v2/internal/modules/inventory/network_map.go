@@ -27,6 +27,7 @@ type NetworkInterface struct {
 // NetworkHost — сетевые факты одного актива для схемы сети.
 type NetworkHost struct {
 	Asset      string
+	Site       string
 	Hostname   string
 	OS         string
 	Interfaces []NetworkInterface
@@ -199,6 +200,22 @@ WHERE c.tenant_id=$1 AND c.section_name IN ('network','identity','os') AND c.ass
 	truncated := len(order) > limit
 	if truncated {
 		order = order[:limit]
+	}
+	rows, err = tx.Query(ctx, "SELECT asset_uid::text,site_id::text FROM assets.assets WHERE tenant_id=$1 AND asset_uid=ANY($2::uuid[])", tenant, order)
+	if err != nil {
+		return nil, false, err
+	}
+	for rows.Next() {
+		var asset, site string
+		if err = rows.Scan(&asset, &site); err != nil {
+			rows.Close()
+			return nil, false, err
+		}
+		hosts[asset].Site = site
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, false, err
 	}
 	out := make([]NetworkHost, 0, len(order))
 	for _, asset := range order {

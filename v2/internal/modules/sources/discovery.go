@@ -373,11 +373,8 @@ FROM sources.discovery_runs WHERE tenant_id=$1 AND network_id=$2 ORDER BY reques
 
 func (Store) DiscoveryHosts(ctx context.Context, tx pgx.Tx, tenant, network string) ([]DiscoveryHost, error) {
 	rows, e := tx.Query(ctx, `SELECT host(h.ip),h.mac,h.ports,h.icmp,h.first_seen,h.last_seen,h.state,h.misses,h.missing_since,h.ptr_name,
- COALESCE((SELECT f.asset_uid::text FROM inventory.record_facts12 f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-  WHERE f.tenant_id=h.tenant_id AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip))) LIMIT 1),
- (SELECT f.asset_uid::text FROM inventory.current_facts f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-  WHERE f.tenant_id=h.tenant_id AND f.section_name='network' AND f.fact_key LIKE '%.addresses' AND f.value LIKE '[%' AND f.value::jsonb @> jsonb_build_array(jsonb_build_object('ip',host(h.ip))) LIMIT 1))
-FROM sources.discovery_hosts h WHERE h.tenant_id=$1 AND h.network_id=$2 ORDER BY h.ip`, tenant, network)
+ sources.asset_by_ip(h.tenant_id,h.ip,n.site_id)::text
+FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=$1 AND h.network_id=$2 ORDER BY h.ip`, tenant, network)
 	if e != nil {
 		return nil, e
 	}

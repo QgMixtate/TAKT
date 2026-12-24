@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,6 +27,24 @@ type l2State struct {
 	known  map[string]int
 	ctx    sources.L2Context
 	hosts  []inventory.NetworkHost
+}
+
+// at — ключ адреса: сам адрес, а если он есть в сегментах ещё и другой площадки — вместе с площадкой (№284).
+func (s *l2State) at(site, ip string) string {
+	a, e := netip.ParseAddr(ip)
+	if e != nil {
+		return ip
+	}
+	own, other := false, false
+	for x, nets := range s.ctx.Networks {
+		if slices.ContainsFunc(nets, func(p netip.Prefix) bool { return p.Contains(a) }) {
+			own, other = own || x == site, other || x != site
+		}
+	}
+	if own && other {
+		return ip + "%" + site
+	}
+	return ip
 }
 
 func (s *l2State) addNode(n TopologyNode) {
@@ -54,7 +73,7 @@ func (s *l2State) switchNode(d *sources.L2Device) string {
 func (s *l2State) manual() {
 	names := map[string]string{}
 	for _, d := range s.ctx.Discovered {
-		names[d.IP] = d.Name
+		names[s.at(d.Site, d.IP)] = d.Name
 	}
 	for _, m := range s.ctx.Manual {
 		d := devByTarget(s.devs, m.Target)
@@ -70,8 +89,8 @@ func (s *l2State) manual() {
 				continue // актив вне схемы (нет сетевых фактов или усечено)
 			}
 		case m.IP != nil:
-			node = "ip:" + *m.IP
-			label := names[*m.IP]
+			node = "ip:" + s.at(d.Site, *m.IP)
+			label := names[s.at(d.Site, *m.IP)]
 			if label == "" {
 				label = *m.IP
 			}
@@ -138,7 +157,7 @@ func (s *l2State) unlinked() {
 			sites[t.Site] = true
 		}
 		if !t.Reported || t.LastError != "" {
-			snmpBad[t.Address] = t
+			snmpBad[s.at(t.Site, t.Address)] = t
 		}
 	}
 	for site := range s.ctx.Networks { // площадка со сбором (сегменты), но без L2 — схема тоже неполная (№180)
@@ -189,7 +208,7 @@ func (s *l2State) unlinked() {
 		switch {
 		case s.ctx.OfflineSites[site]:
 			return "collector_offline"
-		case snmpBad[ip].Target != "":
+		case snmpBad[s.at(site, ip)].Target != "":
 			return "snmp_down"
 		case pingOnly:
 			return "ping_only"
@@ -206,6 +225,7 @@ func (s *l2State) unlinked() {
 	}
 	items := []TopologyUnlinked{}
 	registryIP := map[string]bool{}
+	registered := func(site, ip string) bool { return registryIP[s.at(site, ip)] || registryIP[ip] }
 	for _, n := range s.out.Nodes {
 		if n.Kind != "host" || n.Asset == "" || strings.HasPrefix(n.ID, "ext:") {
 			continue
@@ -217,18 +237,18 @@ func (s *l2State) unlinked() {
 		if ip == "" {
 			ip = n.Detail
 		}
-		registryIP[ip] = true
 		site := s.ctx.HostSite[n.Asset]
 		if site == "" {
 			site = n.Site
 		}
+		registryIP[s.at(site, ip)] = true
 		if !sites[site] || linked[n.ID] {
 			continue
 		}
 		items = append(items, TopologyUnlinked{Node: n.ID, Label: n.Label, IP: ip, Site: site, Asset: n.Asset, Reason: reason(site, ip, macs[n.Asset], false, false)})
 	}
 	for _, t := range s.ctx.SNMP { // устройство SNMP без отчёта, не известное схеме как хост
-		if t.Site == "" || !sites[t.Site] || registryIP[t.Address] || t.Reported && t.LastError == "" {
+		if t.Site == "" || !sites[t.Site] || registered(t.Site, t.Address) || t.Reported && t.LastError == "" {
 			continue
 		}
 		if t.Reported {
@@ -236,7 +256,7 @@ func (s *l2State) unlinked() {
 				continue
 			}
 		}
-		registryIP[t.Address] = true
+		registryIP[s.at(t.Site, t.Address)] = true
 		label := t.Address
 		if d := devByTarget(s.devs, t.Target); d != nil && shortName(d.SysName) != "" {
 			label = shortName(d.SysName)
@@ -248,7 +268,7 @@ func (s *l2State) unlinked() {
 		items = append(items, TopologyUnlinked{Node: "target:" + t.Target, Label: label, IP: t.Address, Site: t.Site, Reason: r})
 	}
 	for _, d := range s.ctx.Discovered {
-		if !sites[d.Site] || registryIP[d.IP] || linked["ip:"+d.IP] {
+		if !sites[d.Site] || registered(d.Site, d.IP) || linked["ip:"+s.at(d.Site, d.IP)] {
 			continue
 		}
 		label := d.Name
@@ -259,7 +279,7 @@ func (s *l2State) unlinked() {
 		if d.MAC != "" {
 			mac = append(mac, strings.ToLower(d.MAC))
 		}
-		items = append(items, TopologyUnlinked{Node: "ip:" + d.IP, Label: label, IP: d.IP, Site: d.Site, Reason: reason(d.Site, d.IP, mac, d.Ports == 0 && d.ICMP, d.MAC == "")})
+		items = append(items, TopologyUnlinked{Node: "ip:" + s.at(d.Site, d.IP), Label: label, IP: d.IP, Site: d.Site, Reason: reason(d.Site, d.IP, mac, d.Ports == 0 && d.ICMP, d.MAC == "")})
 	}
 	sort.SliceStable(items, func(a, b int) bool {
 		if items[a].Reason != items[b].Reason {

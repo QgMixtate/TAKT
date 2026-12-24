@@ -261,10 +261,10 @@ func (s *MachineService) ClaimInstall(ctx context.Context, fp string) (*InstallJ
 	var j InstallJob
 	var site string
 	e = tx.QueryRow(ctx, `SELECT i.install_id::text,host(i.ip),i.kind,i.port,c.username,c.credential_id::text,n.site_id::text,
- COALESCE((SELECT t.host_key_sha256 FROM sources.remote_targets t WHERE t.tenant_id=i.tenant_id AND t.address=i.ip AND t.kind='ssh' AND t.host_key_sha256 IS NOT NULL LIMIT 1),
-  (SELECT p.host_key_sha256 FROM sources.agent_installs p WHERE p.tenant_id=i.tenant_id AND p.ip=i.ip AND p.host_key_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1)),
- COALESCE((SELECT t.tls_cert_sha256 FROM sources.remote_targets t WHERE t.tenant_id=i.tenant_id AND t.address=i.ip AND t.kind='winrm' AND t.tls_cert_sha256 IS NOT NULL LIMIT 1),
-  (SELECT p.tls_cert_sha256 FROM sources.agent_installs p WHERE p.tenant_id=i.tenant_id AND p.ip=i.ip AND p.tls_cert_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1))
+ COALESCE((SELECT t.host_key_sha256 FROM sources.remote_targets t WHERE t.tenant_id=i.tenant_id AND t.address=i.ip AND t.kind='ssh' AND t.host_key_sha256 IS NOT NULL AND sources.same_place(i.tenant_id,t.site_id,i.ip,n.site_id) LIMIT 1),
+  (SELECT p.host_key_sha256 FROM sources.agent_installs p JOIN sources.discovery_networks pn ON pn.tenant_id=p.tenant_id AND pn.network_id=p.network_id AND pn.site_id=n.site_id WHERE p.tenant_id=i.tenant_id AND p.ip=i.ip AND p.host_key_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1)),
+ COALESCE((SELECT t.tls_cert_sha256 FROM sources.remote_targets t WHERE t.tenant_id=i.tenant_id AND t.address=i.ip AND t.kind='winrm' AND t.tls_cert_sha256 IS NOT NULL AND sources.same_place(i.tenant_id,t.site_id,i.ip,n.site_id) LIMIT 1),
+  (SELECT p.tls_cert_sha256 FROM sources.agent_installs p JOIN sources.discovery_networks pn ON pn.tenant_id=p.tenant_id AND pn.network_id=p.network_id AND pn.site_id=n.site_id WHERE p.tenant_id=i.tenant_id AND p.ip=i.ip AND p.tls_cert_sha256 IS NOT NULL ORDER BY p.finished_at DESC NULLS LAST LIMIT 1))
 FROM sources.agent_installs i JOIN sources.collect_credentials c ON c.tenant_id=i.tenant_id AND c.credential_id=i.credential_id
 JOIN sources.discovery_networks n ON n.tenant_id=i.tenant_id AND n.network_id=i.network_id
 WHERE i.tenant_id=$1 AND i.collector_id=$2 AND i.state='queued' AND c.active AND c.purpose='install' AND (i.collector_id=ANY(c.scope_collectors) OR i.network_id=ANY(c.scope_networks))

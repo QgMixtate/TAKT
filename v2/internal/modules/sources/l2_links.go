@@ -63,7 +63,8 @@ func (Store) SetManualLink(ctx context.Context, tx pgx.Tx, tenant, actor string,
 			return out, domain.NotFound
 		}
 	}
-	if _, e := tx.Exec(ctx, `DELETE FROM sources.l2_manual_links WHERE tenant_id=$1 AND (asset_uid::text=$2 OR host(ip)=$3)`, tenant, in.Asset, in.IP); e != nil {
+	if _, e := tx.Exec(ctx, `DELETE FROM sources.l2_manual_links WHERE tenant_id=$1 AND (asset_uid::text=$2 OR host(ip)=$3
+ AND target_id IN (SELECT o.target_id FROM sources.remote_targets o JOIN sources.remote_targets t ON t.tenant_id=o.tenant_id AND t.site_id=o.site_id WHERE t.tenant_id=$1 AND t.target_id=$4))`, tenant, in.Asset, in.IP, in.Target); e != nil {
 		return out, e
 	}
 	out = ManualLink{ID: identifier.New(), Target: in.Target, Port: in.Port}
@@ -195,10 +196,10 @@ GROUP BY s.site_id HAVING bool_and(s.state<>'active' OR COALESCE(GREATEST(s.last
 	if e = rows.Err(); e != nil {
 		return out, e
 	}
-	rows, e = tx.Query(ctx, `SELECT DISTINCT ON (h.ip) host(h.ip),COALESCE(h.mac,''),COALESCE(h.ptr_name,''),COALESCE(n.site_id::text,''),cardinality(h.ports),h.icmp
+	rows, e = tx.Query(ctx, `SELECT DISTINCT ON (h.ip,n.site_id) host(h.ip),COALESCE(h.mac,''),COALESCE(h.ptr_name,''),COALESCE(n.site_id::text,''),cardinality(h.ports),h.icmp
 FROM sources.discovery_hosts h JOIN sources.discovery_networks n ON n.tenant_id=h.tenant_id AND n.network_id=h.network_id
 WHERE h.tenant_id=$1 AND n.active AND h.state='present' AND h.disposition='new' AND h.asset_uid IS NULL AND n.site_id IS NOT NULL
-ORDER BY h.ip,h.last_seen DESC LIMIT $2`, tenant, discoveredLimit)
+ORDER BY h.ip,n.site_id,h.last_seen DESC LIMIT $2`, tenant, discoveredLimit)
 	if e != nil {
 		return out, e
 	}

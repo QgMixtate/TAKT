@@ -262,7 +262,7 @@ SELECT t.target_id::text,
   (SELECT NULLIF(pi.name,'') FROM cmdb.platform_instances pi WHERE pi.tenant_id=t.tenant_id AND pi.target_id=t.target_id ORDER BY pi.last_snapshot_at DESC NULLS LAST LIMIT 1),
   -- хост реестра с этим адресом
   (SELECT h.name FROM assets.asset_identifiers i JOIN cmdb.host_registry h ON h.tenant_id=i.tenant_id AND h.asset_uid=i.asset_uid
-   WHERE i.tenant_id=t.tenant_id AND i.kind='ipv4' AND i.valid_to IS NULL AND i.normalized_value=host(t.address) ORDER BY h.name LIMIT 1)),
+   WHERE i.tenant_id=t.tenant_id AND i.kind='ipv4' AND i.valid_to IS NULL AND i.normalized_value=host(t.address) AND sources.same_place(t.tenant_id,h.site_id,t.address,t.site_id) ORDER BY h.name LIMIT 1)),
  COALESCE((SELECT c.name FROM sources.collect_credentials c WHERE c.tenant_id=t.tenant_id AND c.credential_id=t.credential_id),''),
  COALESCE((SELECT b.name FROM b WHERE b.source_id=t.collector_id),'коллектор '||left(t.collector_id::text,8))
 FROM sources.remote_targets t WHERE t.tenant_id=$1 ORDER BY t.address`, id.TenantID)

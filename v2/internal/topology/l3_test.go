@@ -57,7 +57,7 @@ func TestBuildL3SegmentNarrowsInterfaceMask(t *testing.T) {
 		{ID: "a", Name: "a", Interfaces: []L3Interface{{Name: "eth0", Addrs: []netip.Prefix{pfx("10.170.108.5/16")}}}},
 		{ID: "b", Name: "b", Interfaces: []L3Interface{{Name: "eth0", Addrs: []netip.Prefix{pfx("10.170.108.6/24")}}}},
 		{ID: "c", Name: "c", Interfaces: []L3Interface{{Name: "eth0", Addrs: []netip.Prefix{pfx("10.170.5.6/16")}}}},
-	}, []netip.Prefix{pfx("10.170.108.0/24")})
+	}, []Segment{{Prefix: pfx("10.170.108.0/24")}})
 	got := map[string]bool{}
 	for _, n := range g.Nodes {
 		if n.Kind == "subnet" {
@@ -71,5 +71,38 @@ func TestBuildL3SegmentNarrowsInterfaceMask(t *testing.T) {
 		if l.A.Node == "host:a" && l.B.Node != "subnet:10.170.108.0/24" {
 			t.Fatalf("host a in %s", l.B.Node)
 		}
+	}
+}
+
+// №284: одна и та же подсеть на двух площадках — две подсети с двумя шлюзами, одинаковый IP не конфликт.
+// Первая по времени площадка сохраняет обычные идентификаторы (позиции на схемах).
+func TestSameSubnetOnTwoSites(t *testing.T) {
+	host := func(id, site string) L3Host {
+		return L3Host{ID: id, Name: id, Site: site, Interfaces: []L3Interface{{Name: "eth0", Addrs: []netip.Prefix{pfx("192.168.1.10/24")}}}, Gateways: []L3Gateway{{Addr: netip.MustParseAddr("192.168.1.1")}}}
+	}
+	net := pfx("192.168.1.0/24")
+	g := BuildL3Segments([]L3Host{host("a", "s1"), host("b", "s2")}, []Segment{{net, "s1"}, {net, "s2"}})
+	got := map[string]bool{}
+	for _, n := range g.Nodes {
+		got[n.ID] = true
+	}
+	for _, id := range []string{"subnet:192.168.1.0/24", "subnet:192.168.1.0/24%s2", "gw:192.168.1.1", "gw:192.168.1.1%s2"} {
+		if !got[id] {
+			t.Fatalf("no node %s: %v", id, got)
+		}
+	}
+	for _, l := range g.Links {
+		if len(l.Conflicts) > 0 {
+			t.Fatalf("false conflict %+v", l)
+		}
+	}
+	// хост площадки без своего сегмента остаётся в общей подсети, и там повтор IP — конфликт
+	g = BuildL3Segments([]L3Host{host("a", "s1"), host("c", "s3")}, []Segment{{net, "s1"}, {net, "s2"}})
+	conflicts := 0
+	for _, l := range g.Links {
+		conflicts += len(l.Conflicts)
+	}
+	if conflicts != 2 {
+		t.Fatalf("real conflict lost: %+v", g.Links)
 	}
 }

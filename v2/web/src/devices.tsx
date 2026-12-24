@@ -22,7 +22,7 @@ const periods:[string,string][]=[['','вручную'],['60','каждый ча�
 const savedKey='takt.discovery.views';
 const loadSaved=():View[]=>{try{return JSON.parse(localStorage.getItem(savedKey)??'[]')}catch{return []}};
 const ip4=(s:string)=>s.split('.').reduce((x,o)=>x*256+Number(o),0);
-const inCidr=(a:string,cidr:string)=>{const [b,m]=cidr.split('/');const size=2**(32-Number(m));const x=ip4(a),base=ip4(b);return x>=base&&x<base+size};
+export const inCidr=(a:string,cidr:string)=>{const [b,m]=cidr.split('/');const size=2**(32-Number(m));const x=ip4(a),base=ip4(b);return x>=base&&x<base+size};
 const firstAddr=(t:string)=>{const m=t.trim().match(/^(\d+\.\d+\.\d+\.\d+)/);return m?m[1]:''};
 const utcAt=(at:number)=>{const d=new Date();d.setUTCHours(Math.floor(at/60),at%60,0,0);return d.toISOString()};
 const ALL_LIMIT=5000;

@@ -258,8 +258,9 @@ WHERE tenant_id=$1 AND target_id=$2 AND revision::text=$3`, tenant, id, revision
 		// иначе «Обнаружение» показывало бы сбор, которого нет (и повтор автосбора заводил бы цель снова без спроса). Ручную
 		// отключённую цель автосбор по-прежнему заменяет своей (тест autocollect)
 		if _, e = tx.Exec(ctx, `UPDATE sources.discovery_hosts h SET auto_state=NULL,auto_kind=NULL,auto_at=now()
-FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.target_id=$2 AND h.tenant_id=t.tenant_id AND h.ip=t.address AND t.auto AND h.auto_state IN ('target','platform')
- AND NOT EXISTS(SELECT 1 FROM sources.remote_targets o WHERE o.tenant_id=$1 AND o.address=t.address AND o.state<>'disabled')`, tenant, id); e != nil {
+FROM sources.remote_targets t, sources.discovery_networks n WHERE t.tenant_id=$1 AND t.target_id=$2 AND h.tenant_id=t.tenant_id AND h.ip=t.address AND t.auto
+ AND n.tenant_id=h.tenant_id AND n.network_id=h.network_id AND sources.same_place(t.tenant_id,t.site_id,h.ip,n.site_id) AND h.auto_state IN ('target','platform')
+ AND NOT EXISTS(SELECT 1 FROM sources.remote_targets o WHERE o.tenant_id=$1 AND o.address=t.address AND o.state<>'disabled' AND sources.same_place(o.tenant_id,o.site_id,h.ip,n.site_id))`, tenant, id); e != nil {
 			return RemoteTarget{}, e
 		}
 	}
@@ -309,12 +310,16 @@ func (Store) DeleteTarget(ctx context.Context, tx pgx.Tx, tenant, id, revision, 
 	if t.Revision != revision {
 		return t, 0, domain.Revision
 	}
-	if _, e = tx.Exec(ctx, "DELETE FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2 AND revision::text=$3", tenant, id, revision); e != nil {
+	var site string
+	if e = tx.QueryRow(ctx, "DELETE FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2 AND revision::text=$3 RETURNING site_id::text", tenant, id, revision).Scan(&site); errors.Is(e, pgx.ErrNoRows) {
+		return t, 0, domain.Revision // удалили или изменили одновременно
+	} else if e != nil {
 		return t, 0, e
 	}
-	tag, e := tx.Exec(ctx, `UPDATE sources.discovery_hosts SET auto_excluded_at=now(),auto_excluded_by=left($3,128),auto_state=NULL,auto_kind=NULL,auto_at=now()
-WHERE tenant_id=$1 AND ip=$2::inet AND auto_excluded_at IS NULL
- AND NOT EXISTS(SELECT 1 FROM sources.remote_targets r WHERE r.tenant_id=$1 AND r.address=$2::inet)`, tenant, t.Address, actor)
+	tag, e := tx.Exec(ctx, `UPDATE sources.discovery_hosts h SET auto_excluded_at=now(),auto_excluded_by=left($3,128),auto_state=NULL,auto_kind=NULL,auto_at=now()
+FROM sources.discovery_networks n WHERE h.tenant_id=$1 AND h.ip=$2::inet AND h.auto_excluded_at IS NULL AND n.tenant_id=h.tenant_id AND n.network_id=h.network_id
+ AND sources.same_place($1,$4::uuid,h.ip,n.site_id)
+ AND NOT EXISTS(SELECT 1 FROM sources.remote_targets r WHERE r.tenant_id=$1 AND r.address=$2::inet AND sources.same_place($1,r.site_id,h.ip,n.site_id))`, tenant, t.Address, actor, site)
 	if e != nil {
 		return t, 0, e
 	}

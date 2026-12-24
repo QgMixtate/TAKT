@@ -50,11 +50,7 @@ func (Store) TakeDevices(ctx context.Context, tx pgx.Tx, tenant, actor string, i
 		o := DeviceOutcome{Network: x.Network, IP: x.IP, Result: "skipped"}
 		var disposition string
 		var take, asset *string
-		e := tx.QueryRow(ctx, `SELECT h.disposition,h.take_state,COALESCE(h.asset_uid::text,
-  (SELECT f.asset_uid::text FROM inventory.record_facts12 f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE f.tenant_id=h.tenant_id AND f.section_name='network' AND f.field_name='addresses' AND jsonb_typeof(f.value)='array' AND f.value @> jsonb_build_array(jsonb_build_object('ip',host(h.ip))) LIMIT 1),
-  (SELECT f.asset_uid::text FROM inventory.current_facts f JOIN assets.assets a ON a.tenant_id=f.tenant_id AND a.asset_uid=f.asset_uid AND a.merged_into IS NULL AND a.retired_at IS NULL
-   WHERE f.tenant_id=h.tenant_id AND f.section_name='network' AND f.fact_key LIKE '%.addresses' AND f.value LIKE '[%' AND f.value::jsonb @> jsonb_build_array(jsonb_build_object('ip',host(h.ip))) LIMIT 1))
+		e := tx.QueryRow(ctx, `SELECT h.disposition,h.take_state,COALESCE(h.asset_uid,sources.asset_by_ip(h.tenant_id,h.ip,n.site_id))::text
 FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id) WHERE h.tenant_id=$1 AND h.network_id=$2 AND h.ip=$3::inet AND n.active FOR UPDATE OF h`,
 			tenant, x.Network, x.IP).Scan(&disposition, &take, &asset)
 		switch {

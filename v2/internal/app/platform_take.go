@@ -32,7 +32,10 @@ func (r *Registry) takePlatformVMs(ctx context.Context, tx pgx.Tx, id accessport
 	}
 	rows, e := tx.Query(ctx, `SELECT o.ref,o.name,COALESCE(o.attrs->>'ip',''),
  (SELECT h.network_id::text FROM sources.discovery_hosts h JOIN sources.discovery_networks n USING(tenant_id,network_id)
-  WHERE h.tenant_id=o.tenant_id AND n.active AND o.attrs->>'ip' ~ '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' AND h.ip=(o.attrs->>'ip')::inet ORDER BY h.last_seen DESC LIMIT 1)
+  WHERE h.tenant_id=o.tenant_id AND n.active AND o.attrs->>'ip' ~ '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' AND h.ip=(o.attrs->>'ip')::inet
+   AND NOT EXISTS(SELECT 1 FROM cmdb.platform_instances pi JOIN sources.remote_targets t ON t.tenant_id=pi.tenant_id AND t.target_id=pi.target_id
+    WHERE pi.tenant_id=o.tenant_id AND pi.instance_id=o.instance_id AND NOT sources.same_place(o.tenant_id,t.site_id,h.ip,n.site_id)) -- №284: ВМ чужой площадки с тем же адресом
+  ORDER BY h.last_seen DESC LIMIT 1)
 FROM cmdb.platform_objects o WHERE o.tenant_id=$1 AND o.instance_id=$2 AND o.kind='vm' AND o.asset_uid IS NULL AND o.removed_at IS NULL
  AND COALESCE(o.attrs->>'template','false')<>'true' AND ($3 OR o.ref=ANY($4::text[])) ORDER BY lower(o.name) LIMIT 500`, id.TenantID, instance, all, refs)
 	if e != nil {
