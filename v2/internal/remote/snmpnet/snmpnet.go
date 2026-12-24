@@ -1,5 +1,5 @@
 // Package snmpnet — безагентный сбор инвентаря сетевых устройств по SNMPv3 (C19.02/C19.03).
-// Только SNMPv3 authPriv (v1/v2c и community запрещены профилем), только GET/GETBULK (запись невозможна),
+// SNMPv3 authPriv или SNMPv2c (только если администратор завёл такую учётку: community идёт по сети открыто; v1 нет), только GET/GETBULK (запись невозможна),
 // ключи — из хранилища секретов по алиасу, лимиты частоты/времени/строк, статус на каждую таблицу.
 package snmpnet
 
@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	ErrProfile = errors.New("snmp: only SNMPv3 authPriv profiles are allowed")
+	ErrProfile = errors.New("snmp: SNMPv3 authPriv keys or an SNMPv2c community are required")
 	ErrAuth    = errors.New("snmp: authentication failed or device unreachable")
 )
 
@@ -30,9 +30,10 @@ type SecretReader interface {
 type Profile struct {
 	User        string
 	AuthProto   string // SHA | SHA256 | SHA512
-	PrivProto   string // AES | AES256
+	PrivProto   string // AES | AES256 (Reeder: net-snmp, Huawei…) | AES256C (Cisco)
 	AuthAlias   string
 	PrivAlias   string
+	Community   string        // алиас community: задан — SNMPv2c, остальные поля доступа не используются
 	Timeout     time.Duration // один запрос
 	Retries     int           // повторы запроса (0..3)
 	MaxReps     uint32        // GETBULK max-repetitions
@@ -42,13 +43,7 @@ type Profile struct {
 }
 
 func (p Profile) withDefaults() (Profile, error) {
-	if p.User == "" || p.AuthAlias == "" || p.PrivAlias == "" {
-		return p, ErrProfile
-	}
-	if _, ok := authProtos[strings.ToUpper(p.AuthProto)]; !ok {
-		return p, ErrProfile
-	}
-	if _, ok := privProtos[strings.ToUpper(p.PrivProto)]; !ok {
+	if p.Community == "" && !p.v3() {
 		return p, ErrProfile
 	}
 	if p.Timeout <= 0 {
@@ -69,8 +64,15 @@ func (p Profile) withDefaults() (Profile, error) {
 	return p, nil
 }
 
+// v3 — профиль SNMPv3 задан полностью и только стойкими алгоритмами.
+func (p Profile) v3() bool {
+	_, auth := authProtos[strings.ToUpper(p.AuthProto)]
+	_, priv := privProtos[strings.ToUpper(p.PrivProto)]
+	return p.User != "" && p.AuthAlias != "" && p.PrivAlias != "" && auth && priv
+}
+
 var authProtos = map[string]gosnmp.SnmpV3AuthProtocol{"SHA": gosnmp.SHA, "SHA256": gosnmp.SHA256, "SHA512": gosnmp.SHA512}
-var privProtos = map[string]gosnmp.SnmpV3PrivProtocol{"AES": gosnmp.AES, "AES256": gosnmp.AES256}
+var privProtos = map[string]gosnmp.SnmpV3PrivProtocol{"AES": gosnmp.AES, "AES256": gosnmp.AES256, "AES256C": gosnmp.AES256C}
 
 // Walker выполняет обход поддерева. Реализация для устройства — deviceWalker; в тестах — таблица фикстур.
 type Walker interface {
@@ -133,6 +135,8 @@ type Result struct {
 	FDB        []FDBEntry
 	Neighbors  []Neighbor
 	VLANs      []VLAN
+	Units      []Unit
+	Volumes    []Volume
 	Tables     map[string]Status
 }
 
@@ -567,5 +571,6 @@ func Gather(ctx context.Context, w Walker, maxRows int) Result {
 	r.FDB = parseFDB(walk("fdb", oidFDB), walk("bridge_ports", oidBasePort))
 	r.Neighbors = parseLLDP(walk("lldp", oidLLDPRem))
 	r.VLANs = parseVLANs(walk("vlan", oidVLANName))
+	r.Units, r.Volumes = profiles(walk)
 	return r
 }

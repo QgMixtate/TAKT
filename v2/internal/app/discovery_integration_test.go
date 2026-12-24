@@ -797,6 +797,10 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	_, snmpHash, _, _ := csrTLSMaterial(t)
 	snmpPub, _, _ := ed25519.GenerateKey(rand.Reader)
 	body, _ := json.Marshal(sources.TargetGrantRequest{Source: snmpSource, CSRHash: snmpHash, Public: base64.RawURLEncoding.EncodeToString(snmpPub)})
+	windows, _ := json.Marshal(sources.TargetGrantRequest{Source: snmpSource, CSRHash: snmpHash, Public: base64.RawURLEncoding.EncodeToString(snmpPub), Platform: "windows/amd64"})
+	if code, _ = post("/api/v1/machine/collect-targets/"+st.ID+"/grant", windows); code == 200 {
+		t.Fatal("only SSH targets may report the Windows platform")
+	}
 	if code, raw = post("/api/v1/machine/collect-targets/"+st.ID+"/grant", body); code != 200 {
 		t.Fatalf("snmp grant %d %s", code, raw)
 	}
@@ -1052,6 +1056,8 @@ func TestC51CollectCredentialsSecretNeverReturned(t *testing.T) {
 		`{"name":"x","kind":"ssh","username":"u","secret":{"password":"a","private_key":"-----BEGIN OPENSSH PRIVATE KEY-----"}}`,
 		`{"name":"x","kind":"winrm","username":"u","secret":{"private_key":"k"}}`,
 		`{"name":"x","kind":"snmp","username":"u","secret":{"auth_protocol":"MD5","auth_key":"12345678","priv_protocol":"AES","priv_key":"12345678"}}`,
+		`{"name":"x","kind":"snmp","username":"SNMPv2c","secret":{"community":"c","auth_key":"12345678"}}`,
+		`{"name":"x","kind":"ssh","username":"u","secret":{"community":"c"}}`,
 		`{"name":"x","kind":"telnet","username":"u","secret":{"password":"a"}}`,
 	} {
 		call("admin", "POST", "/api/v1/discovery/credentials", bad, 422)
@@ -1061,6 +1067,7 @@ func TestC51CollectCredentialsSecretNeverReturned(t *testing.T) {
 	_ = json.Unmarshal(created, &c)
 	call("admin", "POST", "/api/v1/discovery/credentials", ssh, 409) // то же название
 	call("admin", "POST", "/api/v1/discovery/credentials", `{"name":"SNMP ядро","kind":"snmp","username":"surveyscan","secret":{"auth_protocol":"SHA256","auth_key":"auth-key-123","priv_protocol":"AES","priv_key":"priv-key-123"}}`, 201)
+	call("admin", "POST", "/api/v1/discovery/credentials", `{"name":"SNMP старые","kind":"snmp","username":"SNMPv2c","secret":{"community":"priv-key-ro"}}`, 201)
 	list := call("admin", "GET", "/api/v1/discovery/credentials", "", 200)
 	changed := call("admin", "PATCH", "/api/v1/discovery/credentials/"+c.ID, `{"revision":"1","secret":{"password":"`+secret+`-2"}}`, 200)
 	call("admin", "PATCH", "/api/v1/discovery/credentials/"+c.ID, `{"revision":"1","name":"другое"}`, 412)
@@ -1079,7 +1086,7 @@ func TestC51CollectCredentialsSecretNeverReturned(t *testing.T) {
 	}
 	var audits int
 	_ = f.pool.QueryRow(f.ctx, "SELECT count(*) FROM audit.audit_events WHERE tenant_id=$1 AND action IN ('discovery.credential_created','discovery.credential_secret_changed')", tenant).Scan(&audits)
-	if audits != 3 {
+	if audits != 4 {
 		t.Fatal("credential creation and secret change audited", audits)
 	}
 }

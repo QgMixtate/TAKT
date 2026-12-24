@@ -77,6 +77,29 @@ func Sections12(r Result, at time.Time) []contracts.Section {
 		neigh = append(neigh, row)
 	}
 	have["neighbors"] = part("neighbors", neigh, r.Tables["arp"])
+	hardware := []map[string]any{}
+	for n, u := range r.Units {
+		row := map[string]any{"kind": "bios", "name": clip(unitName(u, n), 256)}
+		for field, v := range map[string]string{"vendor": u.Vendor, "model": u.Model, "serial": u.Serial} {
+			if v = clip(v, 256); v != "" {
+				row[field] = v
+			}
+		}
+		hardware = append(hardware, row)
+	}
+	if len(hardware) > 0 {
+		have["hardware"] = part("hardware", hardware, StatusOK)
+	}
+	volumes, seen := []map[string]any{}, map[string]bool{}
+	for _, v := range r.Volumes {
+		if name := clip(v.Name, 512); name != "" && !seen[name] {
+			seen[name] = true
+			volumes = append(volumes, map[string]any{"kind": "volume", "name": name, "total_bytes": v.Total, "free_bytes": v.Free})
+		}
+	}
+	if len(volumes) > 0 {
+		have["resources"] = part("resources", volumes, StatusOK)
+	}
 	out := make([]contracts.Section, 0, len(sectionOrder12))
 	for _, n := range sectionOrder12 {
 		if s, ok := have[n]; ok {
@@ -101,4 +124,15 @@ func Candidates12(sections []contracts.Section) []contracts.Candidate {
 		}
 	}
 	return []contracts.Candidate{}
+}
+
+// clip — строка без управляющих символов в пределах лимита контракта (в символах).
+func clip(s string, limit int) string {
+	r := []rune(strings.TrimSpace(strings.Map(func(c rune) rune {
+		if c < 0x20 || c == 0x7f || c == 0xfffd {
+			return -1
+		}
+		return c
+	}, strings.ToValidUTF8(s, ""))))
+	return string(r[:min(len(r), limit)])
 }

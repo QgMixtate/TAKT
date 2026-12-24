@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -174,6 +175,7 @@ type issuedSecret struct {
 		AuthKey      string `json:"auth_key"`
 		PrivProtocol string `json:"priv_protocol"`
 		PrivKey      string `json:"priv_key"`
+		Community    string `json:"community"`
 	} `json:"secret"`
 }
 
@@ -186,6 +188,15 @@ func (c *Manager) secret(ctx context.Context, target string) (issuedSecret, erro
 	return out, json.Unmarshal(raw, &out)
 }
 
+// grant — запрос личности цели; Windows через OpenSSH отмечается отдельно (центр прежней версии о платформе не знает).
+func grant(prep agent.Preparation, kind, platform string) map[string]string {
+	body := map[string]string{"source_id": prep.Source, "csr_sha256": prep.Hash, "signing_public_key": prep.Public}
+	if kind == "ssh" && platform != contracts.InventoryPlatformLinux12 {
+		body["inventory_platform"] = platform
+	}
+	return body
+}
+
 // enrollTarget — личность агента цели: подготовка (ключи и CSR в каталоге цели), grant центра, регистрация.
 func (c *Manager) enrollTarget(ctx context.Context, cfg agent.Config, t machineTarget) error {
 	if _, e := os.Stat(filepath.Join(cfg.State, "identity.json")); e == nil {
@@ -195,7 +206,7 @@ func (c *Manager) enrollTarget(ctx context.Context, cfg agent.Config, t machineT
 	if e != nil {
 		return e
 	}
-	code, raw, e := c.targetPost(ctx, "/api/v1/machine/collect-targets/"+t.ID+"/grant", map[string]string{"source_id": prep.Source, "csr_sha256": prep.Hash, "signing_public_key": prep.Public})
+	code, raw, e := c.targetPost(ctx, "/api/v1/machine/collect-targets/"+t.ID+"/grant", grant(prep, t.Kind, cfg.InventoryPlatform))
 	if e != nil || code != 200 {
 		return errors.New("target grant not issued")
 	}
@@ -204,6 +215,54 @@ func (c *Manager) enrollTarget(ctx context.Context, cfg agent.Config, t machineT
 		return e
 	}
 	return agent.Enroll(ctx, cfg, grant)
+}
+
+// pinHostKey — отпечаток ключа хоста: заданный в Web или прочитанный без входа и закреплённый на центре (как
+// known_hosts); при смене ключа центр отвечает Conflict, сбор останавливается до сброса в Web.
+func (c *Manager) pinHostKey(ctx context.Context, t machineTarget, addr string) (string, error) {
+	if t.HostKey != nil {
+		return *t.HostKey, nil
+	}
+	task, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	fp, err := sshlinux.FetchHostKey(task, addr, 15*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", sshlinux.ErrNetwork, err)
+	}
+	code, _, err := c.targetPost(task, "/api/v1/machine/collect-targets/"+t.ID+"/hostkey", map[string]string{"host_key_sha256": fp})
+	switch {
+	case err != nil:
+		return "", err
+	case code == 409:
+		return "", errHostKeyChanged
+	case code != 204:
+		return "", errors.New("host key not accepted")
+	}
+	return fp, nil
+}
+
+// sshPlatform — платформа узла за SSH. Определяется до регистрации и хранится рядом с личностью: у источника она не
+// меняется. Личность, выданная прежней версией, — Linux.
+func sshPlatform(ctx context.Context, t machineTarget, addr, hostKey, state string, fetch func(context.Context) (sshlinux.Secret, error)) (string, error) {
+	mark := filepath.Join(state, "windows-over-ssh")
+	if _, e := os.Stat(mark); e == nil {
+		return contracts.InventoryPlatform12, nil
+	}
+	if _, e := os.Stat(filepath.Join(state, "identity.json")); e == nil {
+		return contracts.InventoryPlatformLinux12, nil
+	}
+	secret, e := fetch(ctx)
+	if e != nil {
+		return "", e
+	}
+	kernel, e := sshlinux.Platform(ctx, sshlinux.Target{Addr: addr, User: t.Username, HostKeySHA256: hostKey}, secret, sshlinux.Policy{})
+	if e != nil {
+		return "", e
+	}
+	if kernel != "windows" {
+		return contracts.InventoryPlatformLinux12, nil
+	}
+	return contracts.InventoryPlatform12, os.WriteFile(mark, nil, 0o600)
 }
 
 func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
@@ -296,44 +355,39 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 			c.report(ctx, t.ID, false, s)
 		}
 	}
+	fetch := func(ctx context.Context) (sshlinux.Secret, error) {
+		s, err := c.secret(ctx, t.ID)
+		out := sshlinux.Secret{Password: s.Secret.Password, Passphrase: s.Secret.Passphrase}
+		if s.Secret.PrivateKey != "" {
+			out.PrivateKeyPEM = []byte(s.Secret.PrivateKey)
+		}
+		return out, err
+	}
 	for ctx.Err() == nil {
-		e := c.enrollTarget(ctx, cfg, t)
+		addr := net.JoinHostPort(t.Address, strconv.Itoa(t.Port))
+		hostKey, e := "", error(nil)
+		if t.Kind == "ssh" {
+			if hostKey, e = c.pinHostKey(ctx, t, addr); e == nil {
+				cfg.InventoryPlatform, e = sshPlatform(ctx, t, addr, hostKey, state, fetch)
+			}
+			if code := agent.SSHProblem(e); code != "" {
+				targetProblem.Store("ssh:" + code)
+			}
+		}
+		if e == nil {
+			e = c.enrollTarget(ctx, cfg, t)
+		}
 		if e == nil {
 			c.report(ctx, t.ID, false, "") // регистрация завершена: центр переводит цель в active
-			addr := net.JoinHostPort(t.Address, strconv.Itoa(t.Port))
 			switch t.Kind {
 			case "ssh":
-				fetch := func(ctx context.Context) (sshlinux.Secret, error) {
-					s, err := c.secret(ctx, t.ID)
-					out := sshlinux.Secret{Password: s.Secret.Password, Passphrase: s.Secret.Passphrase}
-					if s.Secret.PrivateKey != "" {
-						out.PrivateKeyPEM = []byte(s.Secret.PrivateKey)
-					}
-					return out, err
-				}
-				target := agent.SSHTarget{Addr: addr, User: t.Username, Secret: fetch, Problem: func(code string) { targetProblem.Store("ssh:" + code) }}
-				if t.HostKey != nil {
-					target.HostKeySHA256 = *t.HostKey
-				} else {
-					// отпечаток не задан: читаем ключ хоста без входа и закрепляем его на центре (как known_hosts);
-					// при смене ключа центр отвечает Conflict, сбор останавливается до сброса в Web
-					task, cancel := context.WithTimeout(ctx, 20*time.Second)
-					fp, err := sshlinux.FetchHostKey(task, addr, 15*time.Second)
-					if err == nil {
-						var code int
-						code, _, err = c.targetPost(task, "/api/v1/machine/collect-targets/"+t.ID+"/hostkey", map[string]string{"host_key_sha256": fp})
-						if err == nil && code == 409 {
-							err = errHostKeyChanged
-						} else if err == nil && code != 204 {
-							err = errors.New("host key not accepted")
-						}
-					}
-					cancel()
-					if err != nil {
-						e = err
-						break
-					}
-					target.HostKeySHA256 = fp
+				target := agent.SSHTarget{Addr: addr, User: t.Username, HostKeySHA256: hostKey, Secret: fetch, Problem: func(code string) { targetProblem.Store("ssh:" + code) }}
+				if cfg.InventoryPlatform == contracts.InventoryPlatform12 {
+					hv, stopHV := context.WithCancel(ctx)
+					go c.hypervLoop(hv, t, "ssh:"+addr, func(ctx context.Context) (*winrminv.HyperVHost, error) { return agent.HyperVOverSSH(ctx, target) })
+					e = agent.RunSSHWindows12(ctx, cfg, target, report)
+					stopHV()
+					break
 				}
 				kvm, stopKVM := context.WithCancel(ctx)
 				go c.kvmLoop(kvm, t, target.HostKeySHA256, fetch)
@@ -359,7 +413,7 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 					}
 					target.Kerberos = true
 					hv, stopHV := context.WithCancel(ctx)
-					go c.hypervLoop(hv, t, target)
+					go c.hypervLoop(hv, t, "winrm:"+addr, func(ctx context.Context) (*winrminv.HyperVHost, error) { return agent.HyperVOnce(ctx, target) })
 					e = agent.RunWinRM12(ctx, cfg, target, report)
 					stopHV()
 					break
@@ -391,7 +445,7 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 					pinned = fp
 				}
 				hv, stopHV := context.WithCancel(ctx)
-				go c.hypervLoop(hv, t, target)
+				go c.hypervLoop(hv, t, "winrm:"+addr, func(ctx context.Context) (*winrminv.HyperVHost, error) { return agent.HyperVOnce(ctx, target) })
 				e = agent.RunWinRM12(ctx, cfg, target, report)
 				stopHV()
 			case "snmp":
@@ -403,6 +457,9 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 				}
 				keys := func(ctx context.Context) ([]byte, []byte, error) {
 					s, err := c.secret(ctx, t.ID)
+					if first.Secret.Community != "" {
+						return []byte(s.Secret.Community), nil, err
+					}
 					return []byte(s.Secret.AuthKey), []byte(s.Secret.PrivKey), err
 				}
 				var onL2 func(contracts.L2Report)
@@ -416,7 +473,7 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 						}
 					}
 				}
-				e = agent.RunSNMP12(ctx, cfg, agent.SNMPTarget{Addr: addr, User: t.Username, AuthProto: first.Secret.AuthProtocol, PrivProto: first.Secret.PrivProtocol, Keys: keys, OnL2: onL2}, report)
+				e = agent.RunSNMP12(ctx, cfg, agent.SNMPTarget{Addr: addr, User: t.Username, AuthProto: first.Secret.AuthProtocol, PrivProto: first.Secret.PrivProtocol, Community: first.Secret.Community != "", Keys: keys, OnL2: onL2}, report)
 			}
 		}
 		if ctx.Err() != nil {
@@ -495,9 +552,9 @@ func (c *Manager) kvmLoop(ctx context.Context, t machineTarget, hostKey string, 
 	}
 }
 
-// hypervLoop — C57.02: на WinRM-цели раз в период (не чаще 15 мин) пробует CIM Hyper-V; роль есть и права на чтение —
+// hypervLoop — C57.02: на Windows-цели (WinRM или SSH) раз в период (не чаще 15 мин) пробует CIM Hyper-V; роль есть и права на чтение —
 // снимок платформы Hyper-V уходит центру с подписью collector. Нет роли — тихо, повтор через 6 ч.
-func (c *Manager) hypervLoop(ctx context.Context, t machineTarget, target agent.WinRMTarget) {
+func (c *Manager) hypervLoop(ctx context.Context, t machineTarget, via string, once func(context.Context) (*winrminv.HyperVHost, error)) {
 	if c.Platform == nil {
 		return
 	}
@@ -510,7 +567,7 @@ func (c *Manager) hypervLoop(ctx context.Context, t machineTarget, target agent.
 		case <-time.After(wait):
 		}
 		wait = period
-		host, e := agent.HyperVOnce(ctx, target)
+		host, e := once(ctx)
 		if errors.Is(e, winrminv.ErrNoHyperV) {
 			wait = 6 * time.Hour
 			continue
@@ -520,7 +577,7 @@ func (c *Manager) hypervLoop(ctx context.Context, t machineTarget, target agent.
 			continue
 		}
 		id := t.ID
-		snap := winrminv.HyperVSnapshot(host, "winrm:"+net.JoinHostPort(t.Address, strconv.Itoa(t.Port)), &id, time.Now())
+		snap := winrminv.HyperVSnapshot(host, via, &id, time.Now())
 		send, done := context.WithTimeout(ctx, time.Minute)
 		if e = c.Platform(send, snap); e != nil {
 			telemetry.Log(os.Stderr, "collector", "target_"+t.ID[:8]+"_hyperv_snapshot_rejected")

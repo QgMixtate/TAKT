@@ -148,6 +148,17 @@ func checkSections12(t *testing.T, r Result) {
 		by["neighbors"]["address"] != "10.0.0.9" || by["neighbors"]["mac"] != "aa:bb:cc:00:00:01" || by["neighbors"]["interface_index"] != 1 {
 		t.Fatalf("rows %+v", by)
 	}
+	for name, row := range by {
+		checkRow12(t, name, row)
+	}
+	if c := Candidates12(secs); len(c) != 1 || c[0].Value != "sw1" {
+		t.Fatal("candidates", c)
+	}
+}
+
+// checkRow12 — строка раздела соответствует контракту C15.
+func checkRow12(t *testing.T, name string, row map[string]any) {
+	t.Helper()
 	raw, _ := os.ReadFile("../../../contracts/c15.schema.json")
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
@@ -155,19 +166,63 @@ func checkSections12(t *testing.T, r Result) {
 	if err := compiler.AddResource("c15.json", doc); err != nil {
 		t.Fatal(err)
 	}
-	for name, row := range by {
-		schema, err := compiler.Compile("c15.json#/$defs/" + name + "Row")
-		if err != nil {
-			t.Fatal(err)
-		}
-		inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(mustJSON(row)))
-		if err = schema.Validate(inst); err != nil {
-			t.Fatalf("%s row violates C15: %v", name, err)
-		}
+	schema, err := compiler.Compile("c15.json#/$defs/" + name + "Row")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if c := Candidates12(secs); len(c) != 1 || c[0].Value != "sw1" {
-		t.Fatal("candidates", c)
+	inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(mustJSON(row)))
+	if err = schema.Validate(inst); err != nil {
+		t.Fatalf("%s row violates C15: %v", name, err)
+	}
+}
+
+// checkDevice — разделы hardware и resources: число строк и соответствие контракту.
+func checkDevice(t *testing.T, r Result, hardware, resources int) {
+	t.Helper()
+	for _, s := range Sections12(r, time.Now()) {
+		if want, ok := map[string]int{"hardware": hardware, "resources": resources}[s.Name]; ok {
+			if len(s.Records) != want {
+				t.Errorf("%s: %+v", s.Name, s)
+			}
+			for _, row := range s.Records {
+				checkRow12(t, s.Name, row)
+			}
+		}
 	}
 }
 
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// Паспорта и тома по MIB: стек коммутаторов, принтер, ИБП, СХД (строки по описаниям MIB, не с устройств).
+func TestDeviceProfiles(t *testing.T) {
+	oid := func(name, v string) gosnmp.SnmpPDU {
+		return gosnmp.SnmpPDU{Name: name, Value: v, Type: gosnmp.ObjectIdentifier}
+	}
+	hostname, port := oc(oidSystem+".5.0", []byte("dev1")), []gosnmp.SnmpPDU{oc(oidIfTable+".2.1", []byte("eth0"))}
+	for name, c := range map[string]struct {
+		w    fakeWalker
+		want []Unit
+	}{
+		"stack": {fakeWalker{oidEntity: {oc(oidEntity+".2.1", []byte("Chassis")), oc(oidEntity+".2.2", []byte("Port")), in(oidEntity+".5.1", 3), in(oidEntity+".5.2", 10),
+			oc(oidEntity+".11.1", []byte("FOC1")), oc(oidEntity+".11.2", []byte("SFP1")), oc(oidEntity+".12.1", []byte("Cisco")), oc(oidEntity+".13.1", []byte("C9300 "))}},
+			[]Unit{{"Chassis", "Cisco", "C9300", "FOC1"}}},
+		"printer": {fakeWalker{oidHrDevType: {oid(oidHrDevType+".1", ".1.3.6.1.2.1.25.3.1.3"), oid(oidHrDevType+".4", oidHrPrinter)},
+			oidHrDevDescr: {oc(oidHrDevDescr+".1", []byte("CPU")), oc(oidHrDevDescr+".4", []byte("HP LaserJet M404"))}, oidPrtSerial: {oc(oidPrtSerial+".1", []byte("PHB1"))}},
+			[]Unit{{"printer", "", "HP LaserJet M404", "PHB1"}}},
+		"ups":  {fakeWalker{oidUPS: {oc(oidUPS+".1.0", []byte("Eaton")), oc(oidUPS+".2.0", []byte("9PX"))}}, []Unit{{"ups", "Eaton", "9PX", ""}}},
+		"none": {fakeWalker{}, nil},
+	} {
+		c.w[oidSystem], c.w[oidIfTable] = []gosnmp.SnmpPDU{hostname}, port
+		r := Gather(context.Background(), c.w, 1000)
+		if len(r.Units) != len(c.want) || len(c.want) > 0 && r.Units[0] != c.want[0] {
+			t.Errorf("%s: %+v", name, r.Units)
+		}
+		checkDevice(t, r, len(c.want), 0)
+	}
+	r := Gather(context.Background(), fakeWalker{oidSystem: {hostname}, oidIfTable: port, oidStorage: {oid(oidStorage+".2.1", oidHrFixed), oid(oidStorage+".2.2", ".1.3.6.1.2.1.25.2.1.2"),
+		oc(oidStorage+".3.1", []byte("/volume1")), in(oidStorage+".4.1", 4096), in(oidStorage+".5.1", -1294967296), in(oidStorage+".6.1", 1000000000)}}, 1000)
+	if len(r.Volumes) != 1 || r.Volumes[0].Total != 3000000000*4096 || r.Volumes[0].Free != 2000000000*4096 {
+		t.Errorf("volumes: %+v", r.Volumes)
+	}
+	checkDevice(t, r, 0, 1)
+}

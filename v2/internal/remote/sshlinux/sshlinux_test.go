@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -88,6 +89,11 @@ func (s *fakeServer) serve(nc net.Conn, cfg *ssh.ServerConfig) {
 					return
 				}
 				code := uint32(1)
+				if p.Command == "loader" { // сценарий приходит через stdin
+					script, _ := io.ReadAll(c)
+					_, _ = c.Write(append([]byte("ran: "), script...))
+					code = 0
+				}
 				if out, ok := s.outputs[p.Command]; ok {
 					_, _ = c.Write([]byte(out))
 					code = 0
@@ -404,5 +410,38 @@ func TestPAMPasswordRepromptIsAuthFailure(t *testing.T) {
 	_, err = Collect(context.Background(), target, Secret{PrivateKeyPEM: pem.EncodeToMemory(pemKey)}, Policy{ConnectRetries: 3})
 	if !errors.Is(err, ErrAuth) || conns.Load() != 2 {
 		t.Fatalf("key: want ErrAuth after one more connection, got %v (conns %d)", err, conns.Load())
+	}
+}
+
+// Windows через OpenSSH: платформа определяется до регистрации, сценарий уходит через stdin.
+func TestWindowsOverSSH(t *testing.T) {
+	ctx := context.Background()
+	for want, out := range map[string]map[string]string{
+		"windows": {"cmd /c ver": "\r\nMicrosoft Windows [Version 10.0.20348.1]\r\n"},
+		"linux":   {"uname -s": "Linux\n"},
+		"":        {},
+	} {
+		s := startServer(t, "pw", out)
+		if got, err := Platform(ctx, Target{Addr: s.addr, User: "scan", HostKeySHA256: s.hostFP}, Secret{Password: "pw"}, Policy{}); err != nil || got != want {
+			t.Errorf("platform %q, want %q: %v", got, want, err)
+		}
+	}
+	s := startServer(t, "pw", nil)
+	run := func(loader string, limit int) (string, error) {
+		c, err := Connect(ctx, Target{Addr: s.addr, User: "scan", HostKeySHA256: s.hostFP}, Secret{Password: "pw"}, Policy{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		return PowerShell{Client: c, Loader: loader}.RunPowerShell(ctx, "Get-Date", limit)
+	}
+	if out, err := run("loader", 100); err != nil || out != "ran: Get-Date" {
+		t.Errorf("%q %v", out, err)
+	}
+	if _, err := run("missing", 100); !errors.Is(err, ErrPowerShell) {
+		t.Errorf("failed script must be an error: %v", err)
+	}
+	if _, err := run("loader", 3); !errors.Is(err, ErrPowerShell) {
+		t.Errorf("output over the limit must be an error: %v", err)
 	}
 }

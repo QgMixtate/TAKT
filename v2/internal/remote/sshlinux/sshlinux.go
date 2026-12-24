@@ -396,6 +396,63 @@ func sanitize(err error) error {
 	return errors.New("network error")
 }
 
+// kernel — платформа узла: linux, windows, имя ядра uname или "" (не определилась: узел собирается как Linux).
+func (s session) kernel(ctx context.Context) string {
+	if k, ok := s.run(ctx, "uname -s"); ok {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if strings.HasPrefix(k, "mingw") || strings.HasPrefix(k, "msys") || strings.HasPrefix(k, "cygwin") { // uname из Git for Windows в PATH
+			return "windows"
+		}
+		return k
+	}
+	if v, ok := s.run(ctx, "cmd /c ver"); ok && strings.Contains(strings.ToLower(v), "windows") {
+		return "windows"
+	}
+	return ""
+}
+
+// Platform — вход и определение платформы узла (см. kernel) до регистрации цели.
+func Platform(ctx context.Context, t Target, secret Secret, p Policy) (string, error) {
+	p = p.withDefaults()
+	ctx, cancel := context.WithTimeout(ctx, p.TotalDeadline)
+	defer cancel()
+	client, err := Connect(ctx, t, secret, p)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	return session{client: client, policy: p}.kernel(ctx), nil
+}
+
+// PowerShell — выполнение сценария PowerShell через OpenSSH на Windows: Loader (командная строка) читает сценарий из
+// stdin, на диск узла ничего не пишется. Та же доставка, что у WinRM, поэтому подходит его сборщикам.
+type PowerShell struct {
+	Client *ssh.Client
+	Loader string
+}
+
+// ErrPowerShell — сценарий на узле завершился ошибкой (текст узла наружу не отдаём).
+var ErrPowerShell = errors.New("ssh: remote PowerShell failed")
+
+func (r PowerShell) RunPowerShell(ctx context.Context, script string, maxOut int) (string, error) {
+	stop := context.AfterFunc(ctx, func() { _ = r.Client.Close() }) // срок и отмена закрывают соединение
+	defer stop()
+	sess, err := r.Client.NewSession()
+	if err != nil {
+		return "", ErrPowerShell
+	}
+	defer sess.Close()
+	out := &limited{left: maxOut}
+	sess.Stdin, sess.Stdout = strings.NewReader(script), out
+	if err = sess.Run(r.Loader); ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil || out.over {
+		return "", ErrPowerShell
+	}
+	return out.buf.String(), nil
+}
+
 // Collect собирает секции одним SSH-соединением. Секции независимы; сбой команды не отбрасывает остальные.
 // Отмена ctx и TotalDeadline закрывают соединение: выданные к этому моменту секции остаются частичным результатом.
 func Collect(ctx context.Context, t Target, secret Secret, p Policy) ([]contracts.Section, error) {
@@ -414,13 +471,9 @@ func Collect(ctx context.Context, t Target, secret Secret, p Policy) ([]contract
 	var timedOut string
 	s := session{client: client, policy: p, timedOut: &timedOut}
 	var out []contracts.Section
-	// платформа: команды сбора — для Linux; OpenSSH на Windows (DC стенда) давал «успешный» пустой сбор
-	if kernel, ok := s.run(ctx, "uname -s"); ok {
-		if k := strings.TrimSpace(kernel); k != "" && k != "Linux" {
-			return nil, &UnsupportedPlatform{OS: strings.ToLower(k)}
-		}
-	} else if ver, ok := s.run(ctx, "cmd /c ver"); ok && strings.Contains(strings.ToLower(ver), "windows") {
-		return nil, &UnsupportedPlatform{OS: "windows"}
+	// платформа: команды этой функции — для Linux; OpenSSH на Windows (DC стенда) давал «успешный» пустой сбор
+	if k := s.kernel(ctx); k != "" && k != "linux" {
+		return nil, &UnsupportedPlatform{OS: k}
 	}
 
 	host, okHost := s.run(ctx, cmdHostname)

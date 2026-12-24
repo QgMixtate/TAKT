@@ -35,8 +35,9 @@ type CollectSecret struct {
 	Passphrase   string `json:"passphrase,omitempty"`    // ssh, к ключу
 	AuthProtocol string `json:"auth_protocol,omitempty"` // snmp: SHA|SHA256|SHA512
 	AuthKey      string `json:"auth_key,omitempty"`
-	PrivProtocol string `json:"priv_protocol,omitempty"` // snmp: AES|AES256
+	PrivProtocol string `json:"priv_protocol,omitempty"` // snmp: AES|AES256|AES256C (Cisco)
 	PrivKey      string `json:"priv_key,omitempty"`
+	Community    string `json:"community,omitempty"` // snmp: SNMPv2c вместо ключей; идёт по сети открыто
 	// Generate — ssh: центр сам создаёт пару ed25519; закрытый ключ не покидает центр, открытый показывается в Web
 	Generate bool `json:"generate,omitempty"`
 }
@@ -45,6 +46,10 @@ func (s CollectSecret) valid(kind string) bool {
 	short := func(v string, max int) bool { return len(v) <= max }
 	if !short(s.Password, 1024) || !short(s.PrivateKey, 16384) || !short(s.Passphrase, 1024) || !short(s.AuthKey, 256) || !short(s.PrivKey, 256) {
 		return false
+	}
+	if s.Community != "" { // SNMPv2c: только community, без остальных полей
+		only := CollectSecret{Community: s.Community}
+		return kind == "snmp" && s == only && len(s.Community) <= 256
 	}
 	switch kind {
 	case "ssh":
@@ -61,7 +66,7 @@ func (s CollectSecret) valid(kind string) bool {
 		return s.Password != "" && s.PrivateKey == "" && s.AuthKey == "" && s.PrivKey == ""
 	case "snmp":
 		auth := s.AuthProtocol == "SHA" || s.AuthProtocol == "SHA256" || s.AuthProtocol == "SHA512"
-		priv := s.PrivProtocol == "AES" || s.PrivProtocol == "AES256"
+		priv := s.PrivProtocol == "AES" || s.PrivProtocol == "AES256" || s.PrivProtocol == "AES256C"
 		return auth && priv && len(s.AuthKey) >= 8 && len(s.PrivKey) >= 8 && s.Password == "" && s.PrivateKey == ""
 	}
 	return false

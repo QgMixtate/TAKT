@@ -152,7 +152,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
 }
 
 // C58.15: почему автосбор не собирает узел подробно (учёт — минимальной записью)
-const methodName:Record<string,string>={ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'};
+const methodName:Record<string,string>={ssh:'SSH',winrm:'WinRM',snmp:'SNMP',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'};
 export const autoNote=(d:Device)=>{const k=d.auto_kind?methodName[d.auto_kind]??d.auto_kind:'';const silent=d.agent_silent_since?'агент не отвечает с '+new Date(d.agent_silent_since).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}):'';return [silent,autoReason(d,k)].filter(Boolean).join(' · ')};
 const autoReason=(d:Device,k:string)=>d.auto_state==='no_credential'||d.auto_state==='platform_no_credential'?'нет учётки '+k:d.auto_state==='credentials_failed'?'учётки '+k+' не подошли':d.auto_state==='no_method'?'нет способа сбора':'';
 // needsCredential — сбор ждёт учётку: её можно добавить прямо отсюда

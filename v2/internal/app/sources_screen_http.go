@@ -329,6 +329,8 @@ func secretForm(kind string, raw []byte) *string {
 		}
 	case s.AuthKey != "":
 		v = "SHA"
+	case s.Community != "":
+		v = "SNMPv2c"
 	}
 	if v == "" {
 		return nil

@@ -19,6 +19,11 @@ func RunSSH12(ctx context.Context, c Config, target SSHTarget, report func(strin
 	return runVirtual12(ctx, c, NewSSHCollect12(target, sshlinux.Policy{}), report)
 }
 
+// RunSSHWindows12 — то же для Windows через OpenSSH (личность выдана с платформой windows/amd64).
+func RunSSHWindows12(ctx context.Context, c Config, target SSHTarget, report func(string)) error {
+	return runVirtual12(ctx, c, NewSSHWindowsCollect12(target), report)
+}
+
 // runVirtual12 — общий цикл «виртуальной агентской личности» с подменённой функцией удалённого сбора.
 func runVirtual12(ctx context.Context, c Config, collect func(context.Context) (Snapshot, error), report func(string)) error {
 	unlock, e := lockState(c.State)

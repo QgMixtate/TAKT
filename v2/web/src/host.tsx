@@ -14,7 +14,7 @@ import {useLoad} from './ui';
 import {autoNote,needsCredential} from './devices';
 import {Drop} from './mk';
 import {stateName} from './itsm';
-const kindRu=(k:string)=>({ssh:'SSH',winrm:'WinRM',snmp:'SNMPv3',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'} as Record<string,string>)[k]||k;
+const kindRu=(k:string)=>({ssh:'SSH',winrm:'WinRM',snmp:'SNMP',vsphere:'vSphere',ovirt:'zVirt',proxmox:'Proxmox',redfish:'BMC',kubernetes:'Kubernetes'} as Record<string,string>)[k]||k;
 
 // C53.03 — карточка хоста по макету C53-mockups/9: шапка (состояние данных, «в сети», разделы), кнопки «Создать
 // обращение», «Собрать сейчас» и «⋯» (там «Открыть на схеме»: не больше двух кнопок, №196), показатели, вкладки Обзор / Разделы / ПО / Сеть / Пользователи /

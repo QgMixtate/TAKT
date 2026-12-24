@@ -159,7 +159,7 @@ function overviewRows(o:MonitoringOverview):SrcRow[]{
   targetRow(o,'platforms','vCenter / zVirt',['vsphere','ovirt','proxmox','kubernetes'],'все платформы'),
   targetRow(o,'remote','SSH / WinRM без агента',['ssh','winrm'],'цели сбора SSH и WinRM'),
   targetRow(o,'redfish','Redfish (BMC)',['redfish'],'все цели Redfish'),
-  targetRow(o,'snmp','SNMPv3',['snmp'],'сетевые устройства и ИБП'),
+  targetRow(o,'snmp','SNMP',['snmp'],'сетевые устройства и ИБП'),
   {key:'external',title:'Внешний источник · metrics_url',state:o.metrics_configured?'g':'off',text:o.metrics_configured?'подключён':'не настроен',objects:null,scope:o.metrics_host??'—'}];
 }
 const gb=(b:number)=>b>=1e9?n(Math.round(b/1e9))+' ГБ':b>=1e6?n(Math.round(b/1e6))+' МБ':n(Math.round(b/1e3))+' КБ';

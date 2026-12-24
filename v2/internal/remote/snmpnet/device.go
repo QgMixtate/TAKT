@@ -65,7 +65,38 @@ func (d *deviceWalker) Walk(ctx context.Context, oid string) ([]gosnmp.SnmpPDU, 
 	return out, nil
 }
 
-// Collect открывает SNMPv3-сессию authPriv (ключи читаются непосредственно перед сессией) и собирает таблицы.
+// access — версия протокола и секреты сессии из хранилища.
+func (p Profile) access(ctx context.Context, r SecretReader, g *gosnmp.GoSNMP) error {
+	read := func(alias string) string {
+		b, err := r.Read(ctx, alias)
+		if err != nil {
+			return ""
+		}
+		v := string(b)
+		clear(b)
+		return v
+	}
+	unavailable := errors.New("snmp: credential store unavailable")
+	if p.Community != "" {
+		g.Version, g.Community = gosnmp.Version2c, read(p.Community)
+		if g.Community == "" {
+			return unavailable
+		}
+		return nil
+	}
+	auth, priv := read(p.AuthAlias), read(p.PrivAlias)
+	if auth == "" || priv == "" {
+		return unavailable
+	}
+	g.Version, g.SecurityModel, g.MsgFlags = gosnmp.Version3, gosnmp.UserSecurityModel, gosnmp.AuthPriv
+	g.SecurityParameters = &gosnmp.UsmSecurityParameters{
+		UserName: p.User, AuthenticationProtocol: authProtos[strings.ToUpper(p.AuthProto)], AuthenticationPassphrase: auth,
+		PrivacyProtocol: privProtos[strings.ToUpper(p.PrivProto)], PrivacyPassphrase: priv,
+	}
+	return nil
+}
+
+// Collect открывает сессию SNMPv3 authPriv или SNMPv2c (секреты читаются непосредственно перед сессией) и собирает таблицы.
 func Collect(ctx context.Context, r SecretReader, addr string, p Profile) (Result, error) {
 	p, err := p.withDefaults()
 	if err != nil {
@@ -76,27 +107,11 @@ func Collect(ctx context.Context, r SecretReader, addr string, p Profile) (Resul
 	if err != nil || perr != nil || port < 1 || port > 65535 {
 		return Result{}, errors.New("snmp: address must be host:port")
 	}
-	authKey, e1 := r.Read(ctx, p.AuthAlias)
-	privKey, e2 := r.Read(ctx, p.PrivAlias)
-	defer func() {
-		for _, b := range [][]byte{authKey, privKey} {
-			for i := range b {
-				b[i] = 0
-			}
-		}
-	}()
-	if e1 != nil || e2 != nil {
-		return Result{}, errors.New("snmp: credential store unavailable")
-	}
 	ctx, cancel := context.WithTimeout(ctx, p.Deadline)
 	defer cancel()
-	g := &gosnmp.GoSNMP{
-		Target: host, Port: uint16(port), Version: gosnmp.Version3, Timeout: p.Timeout, Retries: p.Retries,
-		MaxRepetitions: p.MaxReps, SecurityModel: gosnmp.UserSecurityModel, MsgFlags: gosnmp.AuthPriv, Context: ctx,
-		SecurityParameters: &gosnmp.UsmSecurityParameters{
-			UserName: p.User, AuthenticationProtocol: authProtos[strings.ToUpper(p.AuthProto)], AuthenticationPassphrase: string(authKey),
-			PrivacyProtocol: privProtos[strings.ToUpper(p.PrivProto)], PrivacyPassphrase: string(privKey),
-		},
+	g := &gosnmp.GoSNMP{Target: host, Port: uint16(port), Timeout: p.Timeout, Retries: p.Retries, MaxRepetitions: p.MaxReps, Context: ctx}
+	if err = p.access(ctx, r, g); err != nil {
+		return Result{}, err
 	}
 	if err = g.Connect(); err != nil {
 		return Result{}, errors.New("snmp: connect failed")

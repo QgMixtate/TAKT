@@ -98,7 +98,7 @@ function CredentialSide({c,s,csrf,onError,onClose,onChanged,onRemoved}:{c:Collec
   <div className="sub">{[way(c,s),c.purpose==='install'?'установка агента':n(c.targets)+' '+plural(c.targets,'цель','цели','целей')+' сбора'].join(' · ')}</div>
   <form className="card" onSubmit={e=>{e.preventDefault();void run(()=>api.patchCollectCredential(c.credential_id,csrf,{revision:c.revision,username:user.trim()}),'Пользователь учётных данных «'+c.name+'» сохранён')}}><div className="lst">
    <div>Пользователь<input className="inp" aria-label="Пользователь" value={user} onChange={e=>setUser(e.target.value)} maxLength={256} required style={{width:200}}/></div>
-   <div>{c.kind==='snmp'?'Ключи SNMP':c.public_key||s?.secret_form==='ключ'?'Закрытый ключ':'Пароль'}<b>сохранён</b></div>
+   <div>{s?.secret_form==='SNMPv2c'?'Community SNMP':c.kind==='snmp'?'Ключи SNMP':c.public_key||s?.secret_form==='ключ'?'Закрытый ключ':'Пароль'}<b>сохранён</b></div>
    {c.public_key?<div>Открытый ключ<b className="mono" title={c.public_key} style={{maxWidth:220,overflow:'hidden',textOverflow:'ellipsis'}}>{c.public_key}</b></div>:null}
    <div>Область<b>{c.scope.all?'все коллекторы':[c.scope.collector_ids.length?c.scope.collector_ids.length+' колл.':'',c.scope.network_ids.length?c.scope.network_ids.length+' сегм.':''].filter(Boolean).join(', ')}</b></div>
    {s?.last_ok_at?<div>Успешный сбор<b>{checked(s.last_ok_at).replace('проверено ','')}</b></div>:null}
@@ -128,16 +128,16 @@ function CredentialSide({c,s,csrf,onError,onClose,onChanged,onRemoved}:{c:Collec
 
 function SecretDialog({c,form,busy,err,onCancel,onSave}:{c:CollectCredential;form:string|null;busy:boolean;err:unknown;onCancel:()=>void;onSave:(s:CollectSecret)=>void}){
  const [fa,fp]=(form??'SHA256/AES').split('/');
- const [a,setA]=useState(''),[b,setB]=useState(''),[ap,setAp]=useState(['SHA','SHA256','SHA512'].includes(fa)?fa:'SHA256'),[pp,setPp]=useState(fp==='AES256'?'AES256':'AES');
- const snmp=c.kind==='snmp',key=!!c.public_key||c.kind==='yandex_cloud'||(c.kind==='ssh'&&form==='ключ');
- return <div className="modal-back" role="presentation"><form className="modal mk-modal" role="dialog" aria-modal="true" aria-label={'Заменить секрет '+c.name} autoComplete="off" onSubmit={e=>{e.preventDefault();onSave(snmp?{auth_protocol:ap,auth_key:a,priv_protocol:pp,priv_key:b}:c.public_key?{generate:true}:key?{private_key:a}:{password:a})}}>
-  <h2>{snmp?'Заменить ключи':c.public_key?'Заменить ключ':key?'Заменить ключ':'Сменить пароль'} — {c.name}</h2>
+ const [a,setA]=useState(''),[b,setB]=useState(''),[ap,setAp]=useState(['SHA','SHA256','SHA512'].includes(fa)?fa:'SHA256'),[pp,setPp]=useState(['AES256','AES256C'].includes(fp)?fp:'AES');
+ const v2c=form==='SNMPv2c',snmp=c.kind==='snmp'&&!v2c,key=!!c.public_key||c.kind==='yandex_cloud'||(c.kind==='ssh'&&form==='ключ');
+ return <div className="modal-back" role="presentation"><form className="modal mk-modal" role="dialog" aria-modal="true" aria-label={'Заменить секрет '+c.name} autoComplete="off" onSubmit={e=>{e.preventDefault();onSave(snmp?{auth_protocol:ap,auth_key:a,priv_protocol:pp,priv_key:b}:v2c?{community:a}:c.public_key?{generate:true}:key?{private_key:a}:{password:a})}}>
+  <h2>{snmp?'Заменить ключи':c.public_key?'Заменить ключ':key?'Заменить ключ':v2c?'Заменить community':'Сменить пароль'} — {c.name}</h2>
   {c.public_key?<ul className="risk"><li>центр создаст новую пару ключей ed25519</li><li>новый открытый ключ нужно добавить в authorized_keys на узлах</li></ul>:snmp?<>
-   <div className="lst"><div>Аутентификация<select className="inp" aria-label="Аутентификация" value={ap} onChange={e=>setAp(e.target.value)}><option>SHA</option><option>SHA256</option><option>SHA512</option></select></div><div>Шифрование<select className="inp" aria-label="Шифрование" value={pp} onChange={e=>setPp(e.target.value)}><option>AES</option><option>AES256</option></select></div></div>
+   <div className="lst"><div>Аутентификация<select className="inp" aria-label="Аутентификация" value={ap} onChange={e=>setAp(e.target.value)}><option>SHA</option><option>SHA256</option><option>SHA512</option></select></div><div>Шифрование<select className="inp" aria-label="Шифрование" value={pp} onChange={e=>setPp(e.target.value)}><option>AES</option><option>AES256</option><option value="AES256C">AES256 (Cisco)</option></select></div></div>
    <label className="lst"><div>Ключ аутентификации<input className="inp" type="password" aria-label="Ключ аутентификации" value={a} onChange={e=>setA(e.target.value)} minLength={8} required autoComplete="new-password"/></div></label>
    <label className="lst"><div>Ключ шифрования<input className="inp" type="password" aria-label="Ключ шифрования" value={b} onChange={e=>setB(e.target.value)} minLength={8} required autoComplete="new-password"/></div></label>
   </>:key?<textarea className="inp mono" rows={6} aria-label="Закрытый ключ" value={a} onChange={e=>setA(e.target.value)} required/>:
-   <label className="lst"><div>Новый пароль<input className="inp" type="password" aria-label="Новый пароль" value={a} onChange={e=>setA(e.target.value)} required autoComplete="new-password"/></div></label>}
+   <label className="lst"><div>{v2c?'Community':'Новый пароль'}<input className="inp" type="password" aria-label={v2c?'Community':'Новый пароль'} value={a} onChange={e=>setA(e.target.value)} required autoComplete="new-password"/></div></label>}
   {err?<div className="err" role="alert">{errorMessage(err)}</div>:null}
   <div className="modal-btns end"><button type="button" className="btn" onClick={onCancel}>Отмена</button><button className="btn p" disabled={busy}>Сохранить</button></div>
  </form></div>;

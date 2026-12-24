@@ -398,6 +398,8 @@ type TargetGrantRequest struct {
 	Source  string `json:"source_id"`
 	CSRHash string `json:"csr_sha256"`
 	Public  string `json:"signing_public_key"`
+	// Platform — только windows/amd64 у цели SSH: collector увидел OpenSSH на Windows; пусто — платформа по способу
+	Platform string `json:"inventory_platform,omitempty"`
 }
 
 // TargetGrant выдаёт collector grant на источник-агент его цели (один раз; повтор — Conflict). Регистрация далее —
@@ -441,6 +443,12 @@ func (s *MachineService) TargetGrant(ctx context.Context, fp, target string, req
 		return contracts.EnrollmentGrant{}, domain.Conflict
 	}
 	platform := map[string]string{"ssh": contracts.InventoryPlatformLinux12, "winrm": contracts.InventoryPlatform12, "snmp": contracts.InventoryPlatformNetwork12}[kind]
+	if req.Platform != "" {
+		if kind != "ssh" || req.Platform != contracts.InventoryPlatform12 {
+			return contracts.EnrollmentGrant{}, domain.Invalid
+		}
+		platform = req.Platform
+	}
 	grant, e := s.grantTx(ctx, tx, contracts.EnrollmentGrantRequest{TenantID: actor.Tenant, SourceID: req.Source, Kind: "agent", SiteID: actor.Site, TTL: 900, CSRHash: req.CSRHash, PublicKey: req.Public, CollectorID: &collectorID, InventoryPlatform: platform, Acquisition: kind}, platform, kind, "collector:"+actor.Source)
 	if e != nil {
 		return grant, e

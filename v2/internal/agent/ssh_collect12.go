@@ -9,6 +9,7 @@ import (
 
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/privatefile"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/sshlinux"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrminv"
 )
 
 // SSHTarget — безагентная цель, которую обслуживает эта «виртуальная» агентская личность (collector-host).
@@ -48,7 +49,7 @@ func SSHProblem(err error) string {
 		return "host_key_changed"
 	case errors.Is(err, sshlinux.ErrNetwork):
 		return "host_unreachable"
-	case errors.Is(err, sshlinux.ErrNoIdentity):
+	case errors.Is(err, sshlinux.ErrNoIdentity), errors.Is(err, sshlinux.ErrPowerShell):
 		return "command_failed"
 	}
 	return ""
@@ -139,4 +140,39 @@ func NewSSHCollect12(t SSHTarget, policy sshlinux.Policy) func(context.Context) 
 		}
 		return sshSnapshot(sections)
 	}
+}
+
+// windows — вход по SSH на узел Windows и исполнитель PowerShell поверх него.
+func (t SSHTarget) windows(ctx context.Context) (sshlinux.PowerShell, error) {
+	secret, err := t.Secret(ctx)
+	if err != nil {
+		return sshlinux.PowerShell{}, errors.New("ssh credential unavailable from the center")
+	}
+	client, err := sshlinux.Connect(ctx, sshlinux.Target{Addr: t.Addr, User: t.User, HostKeySHA256: t.HostKeySHA256}, secret, sshlinux.Policy{})
+	return sshlinux.PowerShell{Client: client, Loader: winrminv.StdinLoader}, err
+}
+
+// NewSSHWindowsCollect12 — Windows через OpenSSH: тот же сценарий и разбор, что у WinRM, другая доставка.
+func NewSSHWindowsCollect12(t SSHTarget) func(context.Context) (Snapshot, error) {
+	return func(ctx context.Context) (Snapshot, error) {
+		run, err := t.windows(ctx)
+		if err != nil {
+			t.problem(err)
+			return Snapshot{}, err
+		}
+		defer run.Client.Close()
+		sections, cands, err := winrminv.CollectWith(ctx, run, winrminv.Policy{})
+		t.problem(err)
+		return Snapshot{Candidates: cands, Sections: sections}, err
+	}
+}
+
+// HyperVOverSSH — как HyperVOnce, но через OpenSSH на Windows.
+func HyperVOverSSH(ctx context.Context, t SSHTarget) (*winrminv.HyperVHost, error) {
+	run, err := t.windows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer run.Client.Close()
+	return winrminv.CollectHyperV(ctx, run)
 }
