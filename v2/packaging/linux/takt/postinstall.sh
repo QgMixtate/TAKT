@@ -14,6 +14,12 @@ if [ -n "${USER}" ]; then
   install -d -m 0700 /etc/${USER}
   install -d -m 0700 -o ${USER} -g ${USER} /var/lib/${USER}
 fi
+# systemd 241–246 (Astra 1.7): службы без LoadCredential из /usr/share/takt/systemd-legacy — заменяют пакетные через /etc
+v=$(systemctl --version 2>/dev/null | awk 'NR==1{print $2}' | tr -dc 0-9)
+for u in ${LEGACY}; do
+  if [ -n "$v" ] && [ "$v" -lt 247 ]; then install -d /etc/systemd/system; ln -sfn /usr/share/takt/systemd-legacy/$u /etc/systemd/system/$u
+  elif [ "$(readlink /etc/systemd/system/$u 2>/dev/null)" = /usr/share/takt/systemd-legacy/$u ]; then rm -f /etc/systemd/system/$u; fi
+done
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
   [ -z "${UNITS}" ] || systemctl enable ${UNITS} >/dev/null 2>&1 || true

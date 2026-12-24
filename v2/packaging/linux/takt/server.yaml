@@ -28,6 +28,12 @@ contents:
   - src: ${PACKAGING}/takt/takt-migrate.service
     dst: /usr/lib/systemd/system/takt-migrate.service
     file_info: {mode: 0644}
+  - src: ${PACKAGING}/takt/legacy/takt-server.service
+    dst: /usr/share/takt/systemd-legacy/takt-server.service
+    file_info: {mode: 0644}
+  - src: ${PACKAGING}/takt/legacy/takt-migrate.service
+    dst: /usr/share/takt/systemd-legacy/takt-migrate.service
+    file_info: {mode: 0644}
   - src: ${PACKAGING}/takt/nginx-takt.conf
     dst: /usr/share/takt/nginx/takt.conf
     file_info: {mode: 0644}

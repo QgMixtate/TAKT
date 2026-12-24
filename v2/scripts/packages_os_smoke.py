@@ -5,7 +5,9 @@
 
 Контейнер без сети и без systemd PID1: проверяются файлы, пользователи служб, права каталогов, запуск бинарников,
 сохранение настроек при обновлении и удалении, purge (deb). Запуск служб под systemd — отдельно (QEMU, стенд).
-На systemd < 247 (Rocky 8) пакеты центра должны отказать с понятным сообщением, takt-cli — ставиться (решение 24.12).
+На systemd < 241 (Rocky 8) пакеты центра должны отказать с понятным сообщением, takt-cli — ставиться; на 241–246
+(Astra 1.7) — включиться вариант служб без LoadCredential (решения 24.12). Образ с systemd — --image <образ> после
+`apt-get install systemd` (так в CI для Astra 1.7).
 Образы Astra и РЕД ОС — из их реестров (--image registry.astralinux.ru/…), если доступны."""
 import argparse, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -22,10 +24,10 @@ inst() { if [ $KIND = deb ]; then dpkg -i "$@"; else rpm -U "$@"; fi; }
 sd=$(systemctl --version 2>/dev/null | awk 'NR==1{print $2}' | tr -dc 0-9 || true)
 inst $(pk old takt-cli) >/dev/null
 taktctl version | grep -q '"OLD"' || fail "taktctl old version"
-if [ -n "$sd" ] && [ "$sd" -lt 247 ]; then
+if [ -n "$sd" ] && [ "$sd" -lt 241 ]; then
   for p in takt-server takt-openbao takt-victoriametrics; do
     if inst $(pk old $p) >/tmp/out 2>&1; then fail "$p installed on systemd $sd"; fi
-    grep -q 'systemd 247' /tmp/out || fail "$p: no clear message"
+    grep -q 'systemd 241' /tmp/out || fail "$p: no clear message"
   done
   echo "OK refused-center systemd=$sd"; exit 0
 fi
@@ -40,6 +42,17 @@ for u in takt-server takt-bao takt-victoriametrics; do
   [ "$(stat -c %U:%a /var/lib/$u)" = "$u:700" ] || fail "/var/lib/$u owner/mode"
 done
 test -f /usr/lib/systemd/system/takt-server.service -a -f /usr/lib/systemd/system/takt-migrate.service || fail units
+legacy() { [ -n "$sd" ] && [ "$sd" -lt 247 ]; }
+if legacy; then  # Astra 1.7: службы без LoadCredential подменяют пакетные
+  for u in takt-server takt-migrate; do
+    [ "$(readlink /etc/systemd/system/$u.service)" = /usr/share/takt/systemd-legacy/$u.service ] || fail "legacy $u not linked"
+  done
+  ! grep -q '^LoadCredential' /etc/systemd/system/takt-server.service || fail "legacy unit has LoadCredential"
+  out=$(systemd-analyze verify takt-server.service takt-migrate.service 2>&1 | grep -v -e 'Cannot add dependency' -e 'postgresql.service' || true)
+  [ -z "$out" ] || fail "systemd-analyze $sd: $out"
+else
+  test ! -e /etc/systemd/system/takt-server.service || fail "legacy linked on systemd ${sd:-none}"
+fi
 echo marker > /etc/takt-server/server.env
 inst $(pk new takt-cli) $(pk new takt-server) $(pk new takt-openbao) $(pk new takt-victoriametrics) >/dev/null
 /opt/takt/bin/takt-server version | grep -q '"NEW"' || fail "server new version"
@@ -50,6 +63,7 @@ if [ $KIND = deb ]; then
   test ! -e /opt/takt/bin/takt-server || fail "binary left after remove"
   grep -q marker /etc/takt-server/server.env || fail "config lost on remove"
   dpkg -P takt-server takt-openbao takt-victoriametrics takt-cli >/dev/null
+  test ! -L /etc/systemd/system/takt-server.service || fail "legacy link left after purge"
   test ! -e /etc/takt-server || fail "purge left /etc/takt-server"
   ! id takt-server >/dev/null 2>&1 || fail "purge left user"
 else

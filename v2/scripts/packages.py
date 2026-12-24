@@ -109,9 +109,10 @@ def windows(kind, dist, version, out):
 # C56.01: пакеты центра (один deb + один rpm на все ОС, /opt/takt). Переменные скриптов packaging/linux/takt/*.sh:
 # NAME — пакет, USER — пользователь службы, UNITS — службы по порядку запуска, READY — файл настройки, без которого не стартуют.
 CENTER = {
-    'server': {'NAME': 'takt-server', 'USER': 'takt-server', 'UNITS': 'takt-migrate.service takt-server.service', 'READY': '/etc/takt-server/server.env'},
-    'openbao': {'NAME': 'takt-openbao', 'USER': 'takt-bao', 'UNITS': 'takt-bao.service', 'READY': '/etc/takt-bao/bao.hcl'},
-    'victoriametrics': {'NAME': 'takt-victoriametrics', 'USER': 'takt-victoriametrics', 'UNITS': 'takt-victoriametrics.service', 'READY': ''},
+    'server': {'NAME': 'takt-server', 'USER': 'takt-server', 'UNITS': 'takt-migrate.service takt-server.service', 'READY': '/etc/takt-server/server.env',
+               'LEGACY': 'takt-migrate.service takt-server.service'},
+    'openbao': {'NAME': 'takt-openbao', 'USER': 'takt-bao', 'UNITS': 'takt-bao.service', 'READY': '/etc/takt-bao/bao.hcl', 'LEGACY': ''},
+    'victoriametrics': {'NAME': 'takt-victoriametrics', 'USER': 'takt-victoriametrics', 'UNITS': 'takt-victoriametrics.service', 'READY': '', 'LEGACY': ''},
     'cli': None,
 }
 # Сторонние статические бинарники — из закреплённых образов (те же, что в compose.yaml и CI).
@@ -119,6 +120,20 @@ THIRDPARTY = {
     'bao': ('openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f', '/usr/bin/bao'),
     'victoria-metrics-prod': ('victoriametrics/victoria-metrics:v1.106.1@sha256:54b283129634239db62798fd8d92e8d8d4372a0b114e72967eb233dbb264ff53', '/victoria-metrics-prod'),
 }
+
+
+# LoadCredential=имя:файл → прямой путь к файлу вместо %d/имя (systemd 241–246 не знает ни LoadCredential, ни %d).
+def legacy_unit(text, user):
+    creds = dict(re.findall(r'^LoadCredential=([^:]+):(.+)$', text, re.M))
+    text = re.sub(r'^LoadCredential=.*\n', '', text, flags=re.M)
+    for name, path in creds.items():
+        text = text.replace(f'%d/{name}', path)
+    if '%d' in text:
+        raise SystemExit('legacy unit: остался %d')
+    # файлы настройки 0600 у root → читает пользователь службы (как в пакете коллектора)
+    text = text.replace('\nExecStart=', f'\nExecStartPre=+/bin/chown -R {user}:{user} /etc/{user}\nExecStart=', 1)
+    return ('# C56.01: вариант для systemd 241–246 (Astra 1.7) — без LoadCredential; включается postinstall ссылкой в /etc/systemd/system.\n'
+            '# В machine.json и bao.json — прямые пути /etc/takt-server/… (takt-install).\n' + text)
 
 
 def require_static(binary):
@@ -184,6 +199,10 @@ def center(version, dist, web, third, out):
         scripts = out / '.packaging' / 'takt'
         shutil.rmtree(scripts, ignore_errors=True)
         shutil.copytree(PACKAGING / 'takt', scripts)
+        legacy = scripts / 'legacy'
+        legacy.mkdir()
+        for unit in (vars_ or {}).get('LEGACY', '').split():
+            (legacy / unit).write_text(legacy_unit((PACKAGING / 'takt' / unit).read_text(), vars_['USER']))
         for f in scripts.glob('*.sh'):
             text = f.read_text()
             for key, value in (vars_ or {}).items():
