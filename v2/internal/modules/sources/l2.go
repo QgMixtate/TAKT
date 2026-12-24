@@ -44,9 +44,10 @@ type L2Result struct {
 
 func (Store) ApplyL2(ctx context.Context, tx pgx.Tx, tenant, collector string, r contracts.L2Report, now time.Time) (L2Result, error) {
 	out := L2Result{ReportID: r.ReportID, Ports: len(r.Ports)}
-	var kind string
-	e := tx.QueryRow(ctx, `SELECT kind FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2 AND collector_id=$3 FOR SHARE`, tenant, r.Target, collector).Scan(&kind)
-	if errors.Is(e, pgx.ErrNoRows) || e == nil && kind != "snmp" && kind != "ssh" {
+	var device bool
+	e := tx.QueryRow(ctx, `SELECT t.kind='snmp' OR t.kind='ssh' AND EXISTS(SELECT 1 FROM sources.agents a WHERE a.tenant_id=t.tenant_id AND a.source_id=t.agent_source_id AND a.inventory_platform='network/snmp')
+FROM sources.remote_targets t WHERE t.tenant_id=$1 AND t.target_id=$2 AND t.collector_id=$3 FOR SHARE OF t`, tenant, r.Target, collector).Scan(&device)
+	if errors.Is(e, pgx.ErrNoRows) || e == nil && !device {
 		return out, domain.Unauthorized // чужая цель или не сетевое устройство (SNMP, командная строка SSH)
 	}
 	if e != nil {

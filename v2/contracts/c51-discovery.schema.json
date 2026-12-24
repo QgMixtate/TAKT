@@ -1017,14 +1017,15 @@
       {
        "enum": [
         "https",
-        "http_kerberos"
+        "http_kerberos",
+        "wmi"
        ]
       },
       {
        "type": "null"
       }
      ],
-     "description": "WinRM: https — 5986 с проверкой сертификата; http_kerberos — 5985, Kerberos по полному имени ПК (tls_server_name) с шифрованием сообщений, NTLM не используется; null — не WinRM"
+     "description": "WinRM: https — 5986 с проверкой сертификата; http_kerberos — 5985, Kerberos по полному имени ПК (tls_server_name) с шифрованием сообщений, NTLM не используется; wmi — Windows без WinRM: WMI по DCOM (135 и динамический порт), вход NTLMv2 с шифрованием, без сертификатов; null — не Windows-цель"
     },
     "tls_cert_origin": {
      "oneOf": [

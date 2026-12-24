@@ -434,6 +434,10 @@ func (c *Manager) runTarget(ctx context.Context, t machineTarget) {
 				if t.ServerName != nil {
 					target.ServerName = *t.ServerName
 				}
+				if t.Transport != nil && *t.Transport == "wmi" {
+					e = agent.RunWMI12(ctx, cfg, target, report)
+					break
+				}
 				if t.Transport != nil && *t.Transport == "http_kerberos" {
 					// Kerberos по имени ПК: сертификаты не используются, сообщения шифруются Kerberos
 					if t.ServerName == nil {

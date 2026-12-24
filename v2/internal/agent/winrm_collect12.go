@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/privatefile"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrminv"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrmkrb"
+	"github.com/QgMixtate/surveyscan/v2/internal/remote/winrpc"
 )
 
 // WinRMTarget — безагентная Windows-цель (только HTTPS, CA обязателен, NTLM). Файлы приватные.
@@ -100,6 +102,26 @@ func NewWinRMCollect12(t WinRMTarget) func(context.Context) (Snapshot, error) {
 	}
 }
 
+// NewWMICollect12 — Windows без WinRM: те же разделы по WMI (DCOM, 135/tcp и динамический порт).
+func NewWMICollect12(t WinRMTarget) func(context.Context) (Snapshot, error) {
+	return func(ctx context.Context) (Snapshot, error) {
+		password, err := t.Password(ctx)
+		if err != nil {
+			return Snapshot{}, errors.New("winrm credential unavailable from the center")
+		}
+		raw, err := winrpc.Inventory(ctx, t.Host, t.Port, t.User, string(password))
+		t.problem(err)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		sections, cands, err := winrminv.Parse(raw, time.Now())
+		if err != nil {
+			return Snapshot{}, err
+		}
+		return Snapshot{Candidates: cands, Sections: winrminv.Complete12(sections)}, nil
+	}
+}
+
 func (t WinRMTarget) problem(err error) {
 	if t.Problem == nil {
 		return
@@ -115,11 +137,11 @@ func WinRMProblem(err error) string {
 		return ""
 	case winrmkrb.Code(err) != "":
 		return winrmkrb.Code(err)
-	case errors.Is(err, winrminv.ErrNet):
+	case errors.Is(err, winrminv.ErrNet), errors.Is(err, winrpc.ErrNet):
 		return "host_unreachable"
-	case errors.Is(err, winrminv.ErrAuth):
+	case errors.Is(err, winrminv.ErrAuth), errors.Is(err, winrpc.ErrAuth):
 		return "auth_failed"
-	case errors.Is(err, winrminv.ErrAccess):
+	case errors.Is(err, winrminv.ErrAccess), errors.Is(err, winrpc.ErrAccess):
 		return "access_denied"
 	case errors.Is(err, winrminv.ErrTLSUnknownCA):
 		return "tls_unknown_ca"
@@ -129,6 +151,8 @@ func WinRMProblem(err error) string {
 		return "tls_expired"
 	case errors.Is(err, winrminv.ErrTLS):
 		return "tls_failed"
+	case errors.Is(err, winrpc.ErrFailed):
+		return "wmi_failed"
 	}
 	return ""
 }

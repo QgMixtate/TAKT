@@ -779,6 +779,30 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if code, _ = post("/api/v1/machine/collect-targets/"+kt.ID+"/tlscert", []byte(`{"tls_cert_sha256":"`+firstCert+`"}`)); code != 404 {
 		t.Fatal("kerberos target has no certificate to pin", code)
 	}
+	// WMI: Windows без WinRM — порт 135, сертификатов нет
+	wmiTarget := fmt.Sprintf(`{"collector_id":%q,"address":"10.51.0.35","kind":"winrm","credential_id":%q,"winrm_transport":"wmi"%%s}`, collector, wcred.ID)
+	call("admin", "POST", "/api/v1/discovery/targets", fmt.Sprintf(wmiTarget, `,"tls_trust":"first_use"`), 422)
+	var mt sources.RemoteTarget
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/targets", fmt.Sprintf(wmiTarget, ""), 201), &mt)
+	if mt.Port != 135 || mt.Transport == nil || *mt.Transport != "wmi" || mt.CertOrigin != nil {
+		t.Fatalf("wmi target %+v", mt)
+	}
+	if code, _ = post("/api/v1/machine/collect-targets/"+mt.ID+"/tlscert", []byte(`{"tls_cert_sha256":"`+firstCert+`"}`)); code != 404 {
+		t.Fatal("wmi target has no certificate to pin", code)
+	}
+	// сетевое устройство по SSH: личность с платформой network/snmp, как у цели SNMP
+	var nt sources.RemoteTarget
+	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/targets", fmt.Sprintf(`{"collector_id":%q,"address":"10.51.0.36","kind":"ssh","credential_id":%q}`, collector, tg.Credential), 201), &nt)
+	netSource := identifier.New()
+	_, netHash, _, _ := csrTLSMaterial(t)
+	netPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	netGrant, _ := json.Marshal(sources.TargetGrantRequest{Source: netSource, CSRHash: netHash, Public: base64.RawURLEncoding.EncodeToString(netPub), Platform: "network/snmp"})
+	if code, raw = post("/api/v1/machine/collect-targets/"+nt.ID+"/grant", netGrant); code != 200 {
+		t.Fatalf("network device over ssh %d %s", code, raw)
+	}
+	if err := f.pool.QueryRow(f.ctx, "SELECT inventory_platform,acquisition FROM sources.agents WHERE tenant_id=$1 AND source_id=$2", tenant, netSource).Scan(&platform, &acquisition); err != nil || platform != "network/snmp" || acquisition != "ssh" {
+		t.Fatal("network device over ssh", platform, acquisition, err)
+	}
 	var pinAudit int
 	_ = f.pool.QueryRow(f.ctx, "SELECT count(*) FROM audit.audit_events WHERE tenant_id=$1 AND action IN ('discovery.target_tls_cert_pinned','discovery.target_tls_cert_reset')", tenant).Scan(&pinAudit)
 	if pinAudit != 2 {

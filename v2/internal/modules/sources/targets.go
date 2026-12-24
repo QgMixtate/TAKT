@@ -31,7 +31,7 @@ type RemoteTarget struct {
 	ServerName    *string    `json:"tls_server_name"`
 	CertSHA256    *string    `json:"tls_cert_sha256"`      // WinRM: закреплённый отпечаток сертификата сервера (first_use)
 	CertOrigin    *string    `json:"tls_cert_origin"`      // WinRM: admin — PEM задан администратором; first_use — запомнен
-	Transport     *string    `json:"winrm_transport"`      // WinRM: https (5986) или http_kerberos (5985, Kerberos по имени ПК)
+	Transport     *string    `json:"winrm_transport"`      // Windows: https (WinRM 5986), http_kerberos (WinRM 5985, Kerberos по имени ПК) или wmi (DCOM 135)
 	CollectAt     *time.Time `json:"collect_requested_at"` // «Собрать сейчас»: когда запрошен внеочередной сбор
 	Interval      int        `json:"interval_seconds"`
 	Source        *string    `json:"agent_source_id"`
@@ -55,7 +55,7 @@ type RemoteTargetInput struct {
 	// WinRM без PEM: "first_use" (по умолчанию) — запомнить сертификат при первом подключении; "domain_ca" — проверять
 	// по сертификату CA домена (задаётся один раз) и имени ПК
 	Trust *string `json:"tls_trust,omitempty"`
-	// WinRM: "https" (по умолчанию) или "http_kerberos" — HTTP 5985, Kerberos по полному имени ПК (tls_server_name)
+	// Windows: "https" (по умолчанию), "wmi" — DCOM 135 без WinRM, или "http_kerberos" — HTTP 5985, Kerberos по полному имени ПК (tls_server_name)
 	Transport *string `json:"winrm_transport,omitempty"`
 }
 
@@ -90,6 +90,8 @@ func (Store) CreateTarget(ctx context.Context, tx pgx.Tx, tenant string, in Remo
 		in.Port = map[string]int{"ssh": 22, "winrm": 5986, "snmp": 161, "vsphere": 443, "ovirt": 443, "proxmox": 8006, "redfish": 443, "kubernetes": 6443}[in.Kind]
 		if in.Kind == "winrm" && in.Transport != nil && *in.Transport == "http_kerberos" {
 			in.Port = 5985
+		} else if in.Kind == "winrm" && in.Transport != nil && *in.Transport == "wmi" {
+			in.Port = 135
 		}
 	}
 	if in.Interval == 0 {
@@ -112,6 +114,12 @@ func (Store) CreateTarget(ctx context.Context, tx pgx.Tx, tenant string, in Remo
 		if *in.Transport == "http_kerberos" {
 			// Kerberos: только полное имя ПК (SPN HTTP/<имя>), без сертификатов; NTLM по HTTP не используется
 			if in.HostKey != nil || in.CAPEM != nil || in.Trust != nil || in.ServerName == nil || !fqdnRe.MatchString(*in.ServerName) {
+				return RemoteTarget{}, domain.Invalid
+			}
+			break
+		}
+		if *in.Transport == "wmi" { // DCOM: вход NTLMv2 с шифрованием, сертификатов нет
+			if in.HostKey != nil || in.CAPEM != nil || in.Trust != nil || in.ServerName != nil {
 				return RemoteTarget{}, domain.Invalid
 			}
 			break

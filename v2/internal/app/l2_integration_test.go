@@ -38,7 +38,8 @@ func TestC58L2Report(t *testing.T) {
 	source, gen, key, fp := identifier.New(), identifier.New(), identifier.New(), strings.Repeat("c9", 32)
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	exec("INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'collector',$3,'active',$4)", tenant, source, siteID, gen)
-	exec("INSERT INTO sources.collectors(tenant_id,collector_id,source_id) VALUES($1,$2,$3)", tenant, identifier.New(), source)
+	collectorID := identifier.New()
+	exec("INSERT INTO sources.collectors(tenant_id,collector_id,source_id) VALUES($1,$2,$3)", tenant, collectorID, source)
 	exec("INSERT INTO sources.machine_identities(fingerprint,tenant_id,source_id,generation_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')", fp, tenant, source, gen)
 	exec("INSERT INTO sources.ingest_bindings(tenant_id,source_id,generation_id,key_id,namespace,scope_id,public_key) VALUES($1,$2,$3,$4,'host',$5,$6)", tenant, source, gen, key, scopeID, []byte(pub))
 	cred, target, sshTarget := identifier.New(), identifier.New(), identifier.New()
@@ -86,6 +87,14 @@ func TestC58L2Report(t *testing.T) {
 	}
 	if e := send(sshTarget, now.Add(time.Second), 1, 1); !errors.Is(e, domain.Unauthorized) {
 		t.Fatalf("not an SNMP target: %v", e)
+	}
+	// та же цель SSH, но за ней сетевое устройство (командная строка) — отчёт принимается
+	device := identifier.New()
+	exec("INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'agent',$3,'active',$4)", tenant, device, siteID, identifier.New())
+	exec("INSERT INTO sources.agents(tenant_id,agent_id,source_id,collector_id,inventory_platform,acquisition) VALUES($1,$2,$3,$4,'network/snmp','ssh')", tenant, identifier.New(), device, collectorID)
+	exec("UPDATE sources.remote_targets SET agent_source_id=$3 WHERE tenant_id=$1 AND target_id=$2", tenant, sshTarget, device)
+	if e := send(sshTarget, now.Add(time.Second), 1, 1); e != nil {
+		t.Fatalf("network device over ssh: %v", e)
 	}
 	if e := send(identifier.New(), now.Add(time.Second), 1, 1); !errors.Is(e, domain.Unauthorized) {
 		t.Fatalf("foreign target: %v", e)

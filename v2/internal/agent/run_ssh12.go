@@ -59,6 +59,11 @@ func runVirtual12(ctx context.Context, c Config, collect func(context.Context) (
 	return runLoop12(ctx, cl, report, collect, own, defaultLoop12Timing)
 }
 
+// RunWMI12 — та же цель без WinRM: сбор по WMI.
+func RunWMI12(ctx context.Context, c Config, target WinRMTarget, report func(string)) error {
+	return runVirtual12(ctx, c, NewWMICollect12(target), report)
+}
+
 // RunWinRM12 — то же для безагентной Windows-цели по WinRM (личность должна быть выдана с платформой windows/amd64).
 func RunWinRM12(ctx context.Context, c Config, target WinRMTarget, report func(string)) error {
 	return runVirtual12(ctx, c, NewWinRMCollect12(target), report)

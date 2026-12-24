@@ -380,7 +380,10 @@ func Snapshot(inv *Inventory, address string, target *string, at time.Time) cont
 			bios = u
 		}
 		attrs := map[string]any{"vendor": cut(sy.Manufacturer, 128), "model": cut(sy.Model, 128), "power": cut(strings.ToLower(sy.PowerState), 32), "health": cut(sy.Status.Health, 32),
-			"bios": cut(sy.BiosVersion, 64), "cpus": sy.Processor.Count, "cpu_model": cut(sy.Processor.Model, 128), "memory_mb": int64(sy.Memory.TotalGiB * 1024)}
+			"bios": cut(sy.BiosVersion, 64), "cpu_model": cut(sy.Processor.Model, 128)}
+		if sy.Processor.Count > 0 { // IPMI процессоры и память не сообщает: ноль был бы неправдой
+			attrs["cpus"], attrs["memory_mb"] = sy.Processor.Count, int64(sy.Memory.TotalGiB*1024)
+		}
 		name := sy.HostName
 		if name == "" {
 			name = sy.Name

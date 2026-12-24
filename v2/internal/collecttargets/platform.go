@@ -66,6 +66,9 @@ func (c *Manager) platformOnce(ctx context.Context, t machineTarget, addr string
 		// PEM не задан: сертификат сервера закрепляется в центре при первом подключении; другой — Conflict, сбор
 		// остановлен до сброса в Web
 		fp, err := tlspin.Fetch(t.Address, t.Port, serverName, 15*time.Second)
+		if err != nil && t.Kind == "redfish" {
+			return c.bmcOverIPMI(ctx, t, addr) // у старых BMC нет HTTPS или он не умеет TLS 1.2
+		}
 		if err != nil {
 			return t.Kind + ":unreachable", false
 		}
@@ -119,6 +122,9 @@ func (c *Manager) platformOnce(ctx context.Context, t machineTarget, addr string
 		snap = kubernetes.Snapshot(inv, addr, t.Username, &id, time.Now())
 	case "redfish":
 		inv, err := redfish.Collect(ctx, redfish.Target{Host: t.Address, Port: t.Port, User: t.Username, Password: password, CAPEM: caPEM, ServerName: serverName, CertSHA256: pin, Timeout: 3 * time.Minute})
+		if errors.Is(err, redfish.ErrNotRedfish) && t.CAPEM == nil {
+			return c.bmcOverIPMI(ctx, t, addr)
+		}
 		if code := platformProblem(t.Kind, err, redfish.ErrAuth, redfish.ErrNotRedfish); code != "" {
 			return code, false
 		}
@@ -126,12 +132,30 @@ func (c *Manager) platformOnce(ctx context.Context, t machineTarget, addr string
 	default:
 		return "collector:unsupported_kind", false
 	}
+	return c.sendPlatform(ctx, t, snap)
+}
+
+func (c *Manager) sendPlatform(ctx context.Context, t machineTarget, snap contracts.PlatformSnapshot) (string, bool) {
 	send, done := context.WithTimeout(ctx, time.Minute)
 	defer done()
-	if err = c.Platform(send, snap); err != nil {
+	if err := c.Platform(send, snap); err != nil {
 		return t.Kind + ":snapshot_rejected", false
 	}
 	return "", true
+}
+
+// bmcOverIPMI — BMC без Redfish: IPMI 2.0 (623/udp) той же учёткой. С заданным PEM не используется: там требуется
+// проверка сертификата.
+func (c *Manager) bmcOverIPMI(ctx context.Context, t machineTarget, addr string) (string, bool) {
+	s, err := c.secret(ctx, t.ID)
+	if err != nil || s.Secret.Password == "" {
+		return "collector:credential_unavailable", false
+	}
+	inv, err := redfish.CollectIPMI(ctx, redfish.Target{Host: t.Address, User: t.Username, Password: []byte(s.Secret.Password), Timeout: 3 * time.Minute})
+	if code := platformProblem(t.Kind, err, redfish.ErrAuth, redfish.ErrNotRedfish); code != "" {
+		return code, false
+	}
+	return c.sendPlatform(ctx, t, redfish.Snapshot(inv, addr, &t.ID, time.Now()))
 }
 
 // platformProblem — код причины в Web: cert_changed, <вид>:auth_failed, <вид>:not_platform, <вид>:unreachable.

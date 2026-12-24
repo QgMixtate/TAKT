@@ -66,8 +66,8 @@ export interface components {
             tls_cert_sha256: string | null;
             /** @description «Собрать сейчас»: когда запрошен внеочередной сбор (POST /api/v1/discovery/targets/{id}/collect, не чаще раза в 2 минуты) */
             collect_requested_at: string | null;
-            /** @description WinRM: https — 5986 с проверкой сертификата; http_kerberos — 5985, Kerberos по полному имени ПК (tls_server_name) с шифрованием сообщений, NTLM не используется; null — не WinRM */
-            winrm_transport: ("https" | "http_kerberos") | null;
+            /** @description WinRM: https — 5986 с проверкой сертификата; http_kerberos — 5985, Kerberos по полному имени ПК (tls_server_name) с шифрованием сообщений, NTLM не используется; wmi — Windows без WinRM: WMI по DCOM (135 и динамический порт), вход NTLMv2 с шифрованием, без сертификатов; null — не Windows-цель */
+            winrm_transport: ("https" | "http_kerberos" | "wmi") | null;
             /** @description WinRM: admin — доверие по PEM администратора (с проверкой имени); domain_ca — по сертификату CA домена и имени ПК; first_use — сертификат запомнен при первом подключении; null — запомнится при первом подключении (или не WinRM) */
             tls_cert_origin: ("admin" | "domain_ca" | "first_use") | null;
         };

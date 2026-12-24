@@ -125,8 +125,8 @@ func TestC15PlatformMigrationPreservesExistingCatalogAndData(t *testing.T) {
 	if err := c.QueryRow(ctx, snapshot).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := migrate.Apply(ctx, c, current); err != nil || n != 80 {
-		t.Fatal("not twelve appends", n, err)
+	if n, err := migrate.Apply(ctx, c, current); err != nil || n != 82 {
+		t.Fatal("unexpected appends", n, err)
 	}
 	if err := c.QueryRow(ctx, snapshot).Scan(&after); err != nil || before != after {
 		t.Fatal("old SQL ledger mutated", err)

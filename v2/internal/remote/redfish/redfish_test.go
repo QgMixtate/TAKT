@@ -14,6 +14,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/QgMixtate/surveyscan/v2/contracts"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/remote/tlspin"
 )
@@ -96,20 +97,7 @@ func TestCollectAndSnapshot(t *testing.T) {
 	if !rel["located_in"] || !rel["managed_by"] {
 		t.Fatalf("relations %+v", snap.Relations)
 	}
-	snap.Tenant, snap.Source, snap.Generation, snap.SnapshotID = identifier.New(), identifier.New(), identifier.New(), identifier.New()
-	raw, _ := json.Marshal(snap)
-	doc, _ := os.ReadFile("../../../contracts/c57-platform.schema.json")
-	c := jsonschema.NewCompiler()
-	d, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(doc)))
-	_ = c.AddResource("urn:c57", d)
-	sch, err := c.Compile("urn:c57#/$defs/PlatformSnapshot")
-	if err != nil {
-		t.Fatal(err)
-	}
-	inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
-	if err = sch.Validate(inst); err != nil {
-		t.Fatalf("snapshot violates c57: %v", err)
-	}
+	validateSnapshot(t, snap)
 	bad := good
 	bad.Password = []byte("wrong")
 	if _, err = Collect(ctx, bad); !errors.Is(err, ErrAuth) {
@@ -126,5 +114,24 @@ func TestCollectAndSnapshot(t *testing.T) {
 	n, _ := strconv.Atoi(np)
 	if _, err = Collect(ctx, Target{Host: nh, Port: n, User: "u", Password: []byte("p"), CertSHA256: tlspin.SHA256(ns.Certificate().Raw)}); !errors.Is(err, ErrNotRedfish) {
 		t.Fatal("not redfish", err)
+	}
+}
+
+// validateSnapshot — снимок проходит контракт C57.
+func validateSnapshot(t *testing.T, snap contracts.PlatformSnapshot) {
+	t.Helper()
+	snap.Tenant, snap.Source, snap.Generation, snap.SnapshotID = identifier.New(), identifier.New(), identifier.New(), identifier.New()
+	raw, _ := json.Marshal(snap)
+	doc, _ := os.ReadFile("../../../contracts/c57-platform.schema.json")
+	c := jsonschema.NewCompiler()
+	d, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(doc)))
+	_ = c.AddResource("urn:c57", d)
+	sch, err := c.Compile("urn:c57#/$defs/PlatformSnapshot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
+	if err = sch.Validate(inst); err != nil {
+		t.Fatalf("snapshot violates c57: %v", err)
 	}
 }
