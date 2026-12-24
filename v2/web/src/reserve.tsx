@@ -10,14 +10,14 @@ const word:Record<RSMColor,string>={red:'авария',yellow:'предупре�
 const tone:Record<RSMColor,string>={red:'problem-text',yellow:'amber-text',green:'',grey:'muted'};
 const tag:Record<RSMColor,string>={red:'m',yellow:'y',green:'g',grey:''};
 const State=({color,text}:{color:RSMColor;text?:string})=><><span className={'hdot h-'+color}/> <span className={tone[color]}>{text??word[color]}</span></>;
-function Seg<T extends string>({label,items,value,onChange,disabled}:{label:string;items:[T,string][];value:T;onChange:(v:T)=>void;disabled?:boolean}){
+export function Seg<T extends string>({label,items,value,onChange,disabled}:{label:string;items:[T,string][];value:T;onChange:(v:T)=>void;disabled?:boolean}){
  return <div className="seg" role="radiogroup" aria-label={label} style={{alignSelf:'flex-start'}}>{items.map(([k,l])=><button key={k} type="button" role="radio" aria-checked={value===k} className={value===k?'on':''} disabled={disabled} onClick={()=>onChange(k)}>{l}</button>)}</div>;
 }
 // «1 из 2» — число в поле, всего — рядом
 function MinInput({label,value,total,onChange,disabled}:{label:string;value:string;total:number;onChange:(v:string)=>void;disabled?:boolean}){
  return <label className="inp" style={{display:'flex',alignItems:'center',gap:5,boxSizing:'border-box',width:'100%'}}><input aria-label={label} inputMode="numeric" value={value} disabled={disabled} onChange={e=>onChange(e.target.value.replace(/\D/g,'').slice(0,6))} style={{border:0,outline:'none',padding:0,margin:0,minHeight:0,background:'none',font:'inherit',color:'inherit',width:Math.max(1,value.length)+'ch'}}/>из {total}</label>;
 }
-function Side({title,badge,sub,onClose,children}:{title:string;badge?:ReactNode;sub:string;onClose:()=>void;children:ReactNode}){
+export function Side({title,badge,sub,onClose,children}:{title:string;badge?:ReactNode;sub:string;onClose:()=>void;children:ReactNode}){
  return <div className="side-r slide" role="dialog" aria-label={title} style={{width:420}} onKeyDown={e=>{if(e.key==='Escape')onClose()}}>
   <div className="hdr" style={{border:0,padding:0}}><h2 style={{margin:0,fontSize:20,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',paddingRight:34}}>{title} {badge}</h2><div className="muted" style={{fontSize:13,marginTop:6}}>{sub}</div><button className="drawer-x" aria-label="Закрыть" onClick={onClose}>×</button></div>
   <div style={{display:'flex',flexDirection:'column',gap:12,paddingRight:0}}>{children}</div>

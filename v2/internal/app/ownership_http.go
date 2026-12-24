@@ -120,14 +120,14 @@ func (r *Registry) assignmentEvent(ctx context.Context, tx pgx.Tx, id accessport
 	return r.assetEvent(ctx, tx, id.TenantID, c.Asset, version, "responsibility.assigned.v1", "Responsibility", c.Reason, id.UserID, identifier.New(), subject)
 }
 
-func (r *Registry) Subjects(ctx context.Context, id accessport.Identity, kind, cursor string, inactive bool, limit int) (SubjectPage, error) {
+func (r *Registry) Subjects(ctx context.Context, id accessport.Identity, kind, q, cursor string, inactive bool, limit int) (SubjectPage, error) {
 	out := SubjectPage{Tenant: id.TenantID, Items: []responsibility.SubjectInfo{}}
 	tx, e := r.readTx(ctx, id)
 	if e != nil {
 		return out, e
 	}
 	defer tx.Rollback(ctx)
-	items, e := r.Owners.Subjects(ctx, tx, id.TenantID, kind, cursor, inactive, limit+1)
+	items, e := r.Owners.Subjects(ctx, tx, id.TenantID, kind, q, cursor, inactive, limit+1)
 	if e != nil {
 		return out, e
 	}
@@ -386,7 +386,7 @@ func (r *Registry) ownershipHandlers() map[string]struct {
 	}
 	h := map[string]route{}
 	h["GET /api/v1/subjects"] = route{"assets:read", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		q, ok := queryOnly(w, req, "kind", "cursor", "limit", "include_inactive")
+		q, ok := queryOnly(w, req, "kind", "q", "cursor", "limit", "include_inactive")
 		if !ok {
 			return
 		}
@@ -401,7 +401,7 @@ func (r *Registry) ownershipHandlers() map[string]struct {
 		}
 		ctx, cancel, id := cmdbContext(req)
 		defer cancel()
-		out, e := r.Subjects(ctx, id, kind, cursor, q.Get("include_inactive") == "true", limit)
+		out, e := r.Subjects(ctx, id, kind, q.Get("q"), cursor, q.Get("include_inactive") == "true", limit)
 		if e != nil {
 			cmdbError(w, req, e)
 			return

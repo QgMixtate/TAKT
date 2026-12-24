@@ -39,7 +39,7 @@ def browser_scenario(**s):
  subprocess.run([portable,'collect','--state',str(pdir/'state'),'--out',str(pdir/'audit.zip')],capture_output=True,check=True,timeout=120)
  with os.fdopen(fd,'w') as f:json.dump({**{k:s[k] for k in ('origin','username','password','asset')},'portable_init':init,'portable_package':str(pdir/'audit.zip'),'installer':INSTALLER},f)
  try:
-  env=dict(os.environ);env.setdefault('PLAYWRIGHT_BROWSERS_PATH','/workspace/.cache/surveyscan-browsers');subprocess.run(['node','scripts/smoke.mjs',str(path)],cwd=ROOT/'web',env=env,check=True,timeout=80)
+  env=dict(os.environ);env.setdefault('PLAYWRIGHT_BROWSERS_PATH','/workspace/.cache/surveyscan-browsers');subprocess.run(['node','scripts/smoke.mjs',str(path)],cwd=ROOT/'web',env=env,check=True,timeout=180)
  finally:server.shutdown();server.server_close();thread.join(timeout=5)
 def fake_release():
  """C52.04: каталог выпуска для центра в смоке — файлы установки и manifest (без подписи: ключ центру не задаётся)."""

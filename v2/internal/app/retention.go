@@ -53,6 +53,9 @@ func (r *Registry) RunRetention(ctx context.Context, p RetentionPolicy) (Retenti
 				break
 			}
 		}
+		if e := messaging.PruneLetters(ctx, r.Pool, p.DeliveryAge); e != nil {
+			return e
+		}
 		n, e := messaging.PruneLeases(ctx, r.Pool)
 		if e != nil {
 			return e

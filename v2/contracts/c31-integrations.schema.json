@@ -818,6 +818,407 @@
     "error"
    ],
    "additionalProperties": false
+  },
+  "MailSettings": {
+   "type": "object",
+   "properties": {
+    "host": {
+     "type": "string"
+    },
+    "port": {
+     "type": "integer"
+    },
+    "security": {
+     "enum": [
+      "starttls",
+      "tls",
+      "none"
+     ]
+    },
+    "from": {
+     "type": "string"
+    },
+    "username": {
+     "type": "string"
+    },
+    "ca_name": {
+     "type": "string"
+    },
+    "ca_pem": {
+     "type": "string"
+    },
+    "base_url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "host",
+    "port",
+    "security",
+    "from",
+    "username",
+    "ca_name",
+    "ca_pem",
+    "base_url"
+   ],
+   "additionalProperties": false
+  },
+  "MailServer": {
+   "type": "object",
+   "properties": {
+    "secrets_available": {
+     "type": "boolean"
+    },
+    "revision": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "settings": {
+     "$ref": "#/$defs/MailSettings"
+    },
+    "password_set": {
+     "type": "boolean"
+    },
+    "ca_not_after": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_ok_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_error": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "secrets_available",
+    "revision",
+    "settings",
+    "password_set",
+    "ca_not_after",
+    "last_ok_at",
+    "last_error"
+   ],
+   "additionalProperties": false
+  },
+  "MailRecipient": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "enum": [
+      "subject",
+      "owner",
+      "address"
+     ]
+    },
+    "id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind"
+   ],
+   "additionalProperties": false
+  },
+  "MailRule": {
+   "type": "object",
+   "properties": {
+    "rule_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "events": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "alarm_crit",
+       "alarm_warn",
+       "alarm_closed",
+       "certificate",
+       "source_lost"
+      ]
+     },
+     "minItems": 1
+    },
+    "criticality": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "unknown",
+       "low",
+       "medium",
+       "high",
+       "critical"
+      ]
+     }
+    },
+    "sites": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "format": "uuid"
+     }
+    },
+    "frequency": {
+     "enum": [
+      "now",
+      "daily",
+      "weekly"
+     ]
+    },
+    "recipients": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/MailRecipient"
+     },
+     "minItems": 1
+    },
+    "active": {
+     "type": "boolean"
+    },
+    "revision": {
+     "type": "string"
+    },
+    "sent_today": {
+     "type": "integer"
+    },
+    "last_sent_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "rule_id",
+    "events",
+    "criticality",
+    "sites",
+    "frequency",
+    "recipients",
+    "active",
+    "revision",
+    "sent_today",
+    "last_sent_at"
+   ],
+   "additionalProperties": false
+  },
+  "MailLetterRow": {
+   "type": "object",
+   "properties": {
+    "letter_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "subject": {
+     "type": "string"
+    },
+    "recipient": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "pending",
+      "sent",
+      "failed"
+     ]
+    },
+    "error": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "letter_id",
+    "at",
+    "subject",
+    "recipient",
+    "state",
+    "error"
+   ],
+   "additionalProperties": false
+  },
+  "MailView": {
+   "type": "object",
+   "properties": {
+    "tenant_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "server": {
+     "$ref": "#/$defs/MailServer"
+    },
+    "rules": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/MailRule"
+     }
+    },
+    "letters": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/MailLetterRow"
+     }
+    }
+   },
+   "required": [
+    "tenant_id",
+    "server",
+    "rules",
+    "letters"
+   ],
+   "additionalProperties": false
+  },
+  "MailLine": {
+   "type": "object",
+   "properties": {
+    "label": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    },
+    "url": {
+     "type": "string"
+    },
+    "extra": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "label",
+    "text",
+    "url",
+    "extra"
+   ],
+   "additionalProperties": false
+  },
+  "MailLetter": {
+   "type": "object",
+   "properties": {
+    "subject": {
+     "type": "string"
+    },
+    "at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "lines": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/MailLine"
+     }
+    },
+    "action": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/MailLine"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "subject",
+    "at",
+    "lines",
+    "action"
+   ],
+   "additionalProperties": false
+  },
+  "MailPreview": {
+   "type": "object",
+   "properties": {
+    "letter": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/MailLetter"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "letter"
+   ],
+   "additionalProperties": false
+  },
+  "MailTestResult": {
+   "type": "object",
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "recipient": {
+     "type": "string"
+    },
+    "error": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "ok",
+    "recipient",
+    "error"
+   ],
+   "additionalProperties": false
   }
  }
 }

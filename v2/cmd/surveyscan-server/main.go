@@ -226,6 +226,7 @@ func run(args []string) error {
 		go registry.DirectoryMaintain(ctx, func(m string) { fmt.Println(m) })
 		go registry.CloudMaintain(ctx, func(m string) { fmt.Println(m) })        // C58.14: облака РФ собирает центр
 		go registry.DiscoveryMaintain(ctx, func(m string) { fmt.Println(m) })    // C51: расписание обследований
+		go registry.MailMaintain(ctx, func(m string) { fmt.Println(m) })         // S3: письма
 		go registry.SLAMaintain(ctx, func(m string) { fmt.Println(m) })          // W3 C50.01: предупреждения и нарушения SLA
 		go registry.RSMStateMaintain(ctx, func(m string) { fmt.Println(m) })     // C54.03: светофор РСМ раз в 5 мин
 		go registry.MonitoringMaintain(ctx, func(m string) { fmt.Println(m) })   // C55.02: тревога → инцидент раз в минуту

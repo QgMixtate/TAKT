@@ -1650,3 +1650,10 @@ button.chip{cursor:pointer}
 label.btn.off{opacity:.55;pointer-events:none}
 @media(max-width:1100px){.rep-grid{grid-template-columns:1fr}}
 @media print{@page wide{size:A4 landscape;margin:14mm}#act-print-root .rep-wide{page:wide}#act-print-root .rep-scroll{overflow:visible}#act-print-root .rep-paper table{font-size:9pt}#act-print-root .rep-bar i{print-color-adjust:exact}#act-print-root img{max-height:170mm;object-fit:contain}}
+/* S3, макеты 74–75 — письма */
+.mk .mail-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:12px;align-items:start}
+.mk .mail-form{padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:11px 14px}.mk .mail-form .w{grid-column:1/-1}.mk .mail-form .drop>button{width:100%;text-align:left}
+.mk .mail-form .menu-file{display:block;padding:7px 10px;font-size:13px;cursor:pointer}
+.mk td.ell{max-width:290px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mk .mail-view{border:1px solid var(--line);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+@media(max-width:1400px){.mk .mail-grid{grid-template-columns:minmax(0,1fr) 330px}.mk .mail-grid td{white-space:normal;max-width:none}.mk .mail-grid td .a{text-align:left}.mk .mail-grid td .problem-text{overflow-wrap:anywhere}}

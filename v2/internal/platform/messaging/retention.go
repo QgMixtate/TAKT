@@ -30,6 +30,7 @@ AND (NOT $2 OR EXISTS(SELECT 1 FROM messaging.consumer_checkpoints c WHERE c.ten
 AND (NOT EXISTS(SELECT 1 FROM messaging.webhook_subscriptions s WHERE s.tenant_id=e.tenant_id)
      OR EXISTS(SELECT 1 FROM messaging.consumer_checkpoints c WHERE c.tenant_id=e.tenant_id AND c.event_id=e.event_id AND c.consumer_name='webhook-fanout' AND c.state='applied'))
 AND NOT EXISTS(SELECT 1 FROM messaging.webhook_deliveries d WHERE d.tenant_id=e.tenant_id AND d.event_id=e.event_id AND d.state='pending')
+AND NOT EXISTS(SELECT 1 FROM messaging.mail_rules r JOIN messaging.mail_settings m ON m.tenant_id=r.tenant_id WHERE r.tenant_id=e.tenant_id AND r.active AND r.seen_xid<=e.transaction_id AND e.event_type IN ('alarm.opened.v1','alarm.escalated.v1','alarm.closed.v1'))
 ORDER BY e.occurred_at LIMIT $3 FOR UPDATE OF e SKIP LOCKED`, age.Seconds(), search, batch)
 	if e != nil {
 		return out, e

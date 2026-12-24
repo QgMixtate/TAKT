@@ -58,8 +58,8 @@ function AlarmSide({id,csrf,canWrite,onOpenAsset,onOpenTickets,onClose,onChanged
 }
 
 // AlarmsView — «Работа → Тревоги» (итоговый макет 15).
-export function AlarmsView({csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onOpenTickets?:()=>void;onExpired:()=>void}){
- const [q,setQ]=useState<AlarmQuery>({state:'open'}),[n,setN]=useState(0),[open,setOpen]=useState<string|null>(null),[text,setText]=useState(''),[addF,setAddF]=useState(false);
+export function AlarmsView({seed,csrf,canWrite,onOpenAsset,onOpenTickets,onExpired}:{seed?:string;csrf:string;canWrite:boolean;onOpenAsset:(uid:string)=>void;onOpenTickets?:()=>void;onExpired:()=>void}){
+ const [q,setQ]=useState<AlarmQuery>({state:'open'}),[n,setN]=useState(0),[open,setOpen]=useState<string|null>(seed||null),[text,setText]=useState(''),[addF,setAddF]=useState(false);
  const [page,error]=useLoad(()=>api.alarms(q),[JSON.stringify(q),n],onExpired);
  const c=page?.counters;
  const view=(state:AlarmQuery['state'],extra:Partial<AlarmQuery>={})=>()=>setQ({state,criticality:q.criticality,...extra});

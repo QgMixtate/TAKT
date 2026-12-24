@@ -22,9 +22,9 @@ const schedName=(m:number|null)=>!m?'вручную':m%1440===0?(m===1440?'ра�
 
 // C58.07 (итоговый макет 14, решение пользователя 09.12): «Обнаружение» — только экран обнаруженных устройств;
 // сегменты — в «Площадках», «Цели сбора» и «Учётные данные» — вкладками в «Источниках» (ниже экспортируются туда).
-export function DiscoveryView({csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites,onInstallAgent,onCredential}:{onCredential?:(kind:CollectKind)=>void;csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
+export function DiscoveryView({certs,csrf,isAdmin,canRun,onExpired,onOpenAsset,onOpenSites,onInstallAgent,onCredential}:{certs?:boolean;onCredential?:(kind:CollectKind)=>void;csrf:string;isAdmin:boolean;canRun:boolean;onExpired:()=>void;onOpenAsset?:(uid:string)=>void;onOpenSites?:()=>void;onInstallAgent?:(x:{addresses:string;kind:'ssh'|'winrm';site:string})=>void}){
  // C58.08 (макет 32): вкладки «Устройства · Сертификаты» под заголовком «Обнаружение N»
- const [tab,setTab]=useState<'devices'|'certs'>('devices'),[total,setTotal]=useState<number|null>(null);
+ const [tab,setTab]=useState<'devices'|'certs'>(certs?'certs':'devices'),[total,setTotal]=useState<number|null>(null);
  useEffect(()=>{c58.devices({limit:1}).then(p=>setTotal(p.total)).catch(()=>{})},[tab]);
  const head=<div className="hdr" style={{paddingBottom:0}}>
   <h1>Обнаружение <span className="muted" style={{fontSize:13,fontFamily:'Inter',fontWeight:400}}>{total==null?'':total.toLocaleString('ru-RU')}</span></h1>
