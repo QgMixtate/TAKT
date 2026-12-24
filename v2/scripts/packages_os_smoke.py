@@ -48,7 +48,7 @@ if legacy; then  # Astra 1.7: службы без LoadCredential подменя�
     [ "$(readlink /etc/systemd/system/$u.service)" = /usr/share/takt/systemd-legacy/$u.service ] || fail "legacy $u not linked"
   done
   ! grep -q '^LoadCredential' /etc/systemd/system/takt-server.service || fail "legacy unit has LoadCredential"
-  out=$(systemd-analyze verify takt-server.service takt-migrate.service 2>&1 | grep -v -e 'Cannot add dependency' -e 'postgresql.service' || true)
+  out=$(systemd-analyze verify takt-server.service takt-migrate.service 2>&1 | grep takt- | grep -v -e 'Cannot add dependency' -e 'postgresql.service' || true)  # чужие службы контейнера (journald, BPF) — шум
   [ -z "$out" ] || fail "systemd-analyze $sd: $out"
 else
   test ! -e /etc/systemd/system/takt-server.service || fail "legacy linked on systemd ${sd:-none}"
