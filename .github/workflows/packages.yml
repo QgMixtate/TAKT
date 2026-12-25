@@ -5,9 +5,9 @@ name: surveyscan-packages
 # центр под настоящим systemd в ВМ QEMU (шаг 4).
 on:
   push:
-    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/package_bundle.py', 'v2/scripts/package_bundle_smoke.py', 'v2/cmd/takt-install/**', 'v2/scripts/center_vm_smoke.py', 'v2/scripts/pg_versions_smoke.sh', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/package_bundle.py', 'v2/scripts/package_bundle_smoke.py', 'v2/cmd/takt-install/**', 'v2/cmd/takt-license/**', 'v2/internal/platform/license/**', 'v2/scripts/center_vm_smoke.py', 'v2/scripts/pg_versions_smoke.sh', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
   pull_request:
-    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/package_bundle.py', 'v2/scripts/package_bundle_smoke.py', 'v2/cmd/takt-install/**', 'v2/scripts/center_vm_smoke.py', 'v2/scripts/pg_versions_smoke.sh', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/package_bundle.py', 'v2/scripts/package_bundle_smoke.py', 'v2/cmd/takt-install/**', 'v2/cmd/takt-license/**', 'v2/internal/platform/license/**', 'v2/scripts/center_vm_smoke.py', 'v2/scripts/pg_versions_smoke.sh', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,6 +37,13 @@ jobs:
       - name: Packages N−1 and N (static binaries, pinned OpenBao and VictoriaMetrics)
         run: |
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+          # C56.03: одноразовый ключ производителя лицензий (закрытый — только во временном каталоге раннера), лицензия для ВМ
+          install -d -m 700 "$RUNNER_TEMP/vendor"
+          go run ./cmd/takt-license keygen --out "$RUNNER_TEMP/vendor/key.pem" > "$RUNNER_TEMP/vendor/keygen.txt"
+          echo "TAKT_LICENSE_KEYS=$(sed -n 's/^открытый ключ[^:]*: //p' "$RUNNER_TEMP/vendor/keygen.txt")" >> "$GITHUB_ENV"
+          go run ./cmd/takt-license issue --key "$RUNNER_TEMP/vendor/key.pem" --customer "CI" --tenant new --days 30 --modules all --out "$RUNNER_TEMP/vendor/ci.takt-license"
+          export TAKT_LICENSE_KEYS="$(sed -n 's/^открытый ключ[^:]*: //p' "$RUNNER_TEMP/vendor/keygen.txt")"
+          test -n "$TAKT_LICENSE_KEYS"
           make build VERSION=0.0.0-c56.1 && python3 scripts/packages.py --center --version 0.0.0-c56.1 --output .dist/center-old
           make build VERSION=0.0.0-c56.2 && python3 scripts/packages.py --center --version 0.0.0-c56.2 --output .dist/center-packages
       - name: Install, upgrade, remove on every OS
@@ -55,7 +62,7 @@ jobs:
       - name: takt-install in a QEMU VM — install N−1 from the bundle, repeat, maintain, upgrade to N, reboot, unseal, purge (C56.02 step 2)
         run: |
           docker build --secret id=proxy_ca,src=/etc/ssl/certs/ca-certificates.crt -t surveyscan-c13-boot-tools:local deploy/bootstand
-          python3 scripts/center_vm_smoke.py --old .dist/center-old --new .dist/center-packages
+          python3 scripts/center_vm_smoke.py --old .dist/center-old --new .dist/center-packages --license "$RUNNER_TEMP/vendor/ci.takt-license"
       - name: Retain sanitized VM report only (no disk, keys or serial)
         if: always()
         uses: actions/upload-artifact@v4

@@ -22,9 +22,10 @@ import (
 )
 
 const usage = `takt-license keygen --out КЛЮЧ
-    новый ключ подписи (файл 0600); печатает открытый ключ для сборки центра (LICENSE_PUBLIC_KEY)
+    новый ключ подписи (файл 0600); печатает открытый ключ для сборки центра (make LICENSE_KEYS=…)
 takt-license issue --key КЛЮЧ --customer ЗАКАЗЧИК --tenant ID_УСТАНОВКИ [--kind commercial|trial] --days N
     [--modules all|discovery,itsm,…] [--assets N] [--sites N] [--to-major N] --out ФАЙЛ
+    --tenant new — новый ID для установки с нуля (takt-install install --license ФАЙЛ);
     лимит 0 — без ограничения; модули: ` + "discovery, platforms, monitoring, warehouse, itsm, integrations, search, scale" + `
 takt-license show --file ФАЙЛ --public-key КЛЮЧ
     проверка подписи и содержимое`
@@ -73,7 +74,7 @@ func keygen(args []string) error {
 	if e != nil {
 		return e
 	}
-	fmt.Printf("открытый ключ (LICENSE_PUBLIC_KEY при сборке центра): %s\nkey_id: %s\n", base64.RawURLEncoding.EncodeToString(pub), license.KeyID(pub))
+	fmt.Printf("открытый ключ (make LICENSE_KEYS=… при сборке центра и комплекта — TAKT_LICENSE_KEYS): %s\nkey_id: %s\n", base64.RawURLEncoding.EncodeToString(pub), license.KeyID(pub))
 	return nil
 }
 
@@ -122,6 +123,9 @@ func issue(args []string) error {
 			list = append(list, strings.TrimSpace(m))
 		}
 	}
+	if *tenant == "new" {
+		*tenant = identifier.New()
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 	l := license.License{Format: license.Format, ID: identifier.New(), Customer: *customer, TenantID: strings.ToLower(*tenant), Kind: *kind,
 		IssuedAt: now, NotBefore: now.Add(-24 * time.Hour), ExpiresAt: now.AddDate(0, 0, *days), Modules: list,
@@ -133,7 +137,7 @@ func issue(args []string) error {
 	if e = os.WriteFile(*out, append(raw, '\n'), 0o644); e != nil {
 		return e
 	}
-	fmt.Printf("%s: лицензия %s для %s до %s\n", *out, l.ID, l.Customer, l.ExpiresAt.Format("2006-01-02"))
+	fmt.Printf("%s: лицензия %s для %s до %s, ID установки %s\n", *out, l.ID, l.Customer, l.ExpiresAt.Format("2006-01-02"), l.TenantID)
 	return nil
 }
 

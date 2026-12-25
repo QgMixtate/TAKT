@@ -38,7 +38,7 @@ func run(args []string) error {
 	if command == "bootstrap-issuer" {
 		return bootstrapIssuer(args[1:])
 	}
-	isConsole := command == "bootstrap-admin" || command == "create-user" || command == "set-user-state" || command == "reset-password" || command == "portable-register" || command == "portable-import" || command == "site-list" || command == "site-create" || command == "site-rename" || command == "collector-reissue" || command == "agent-reissue"
+	isConsole := command == "bootstrap-admin" || command == "create-user" || command == "set-user-state" || command == "reset-password" || command == "portable-register" || command == "portable-import" || command == "site-list" || command == "site-create" || command == "site-rename" || command == "collector-reissue" || command == "agent-reissue" || command == "license-install"
 	if len(args) > 1 && !isConsole {
 		return fmt.Errorf("unexpected arguments")
 	}
@@ -77,7 +77,7 @@ func run(args []string) error {
 		return nil
 	}
 	if command != "serve" && command != "migrate" && command != "schema-check" && !isConsole {
-		return fmt.Errorf("supported commands: serve, migrate, schema-catalog, schema-check, version, bootstrap-admin, create-user, set-user-state, reset-password, portable-register, portable-import, site-list, site-create, site-rename, collector-reissue, agent-reissue")
+		return fmt.Errorf("supported commands: serve, migrate, schema-catalog, schema-check, version, bootstrap-admin, create-user, set-user-state, reset-password, portable-register, portable-import, site-list, site-create, site-rename, collector-reissue, agent-reissue, license-install")
 	}
 	db, err := config.Database()
 	if err != nil {
@@ -144,6 +144,9 @@ func run(args []string) error {
 		conn.Close(ctx)
 		if e != nil {
 			return fmt.Errorf("apply migrations before console administration")
+		}
+		if command == "license-install" {
+			return licenseConsole(ctx, pool, args[1:])
 		}
 		if command == "collector-reissue" || command == "agent-reissue" {
 			return collectorReissue(ctx, pool, command, args[1:])

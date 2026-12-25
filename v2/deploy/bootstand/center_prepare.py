@@ -11,6 +11,8 @@ subprocess.run(['tar', '-xf', '-', '-C', str(root), '--exclude=dev/*', '--exclud
 (root / '.dockerenv').unlink(missing_ok=True)
 for name in ('old', 'new'):
     shutil.copytree(next(Path('/bundles', name).iterdir()), root / 'srv/bundles' / name)  # takt-<версия>/ из архива
+if Path('/bundles/license.takt-license').exists():
+    shutil.copyfile('/bundles/license.takt-license', root / 'srv/bundles/license.takt-license')
 shutil.copyfile('/tests/center_guest.py', root / 'usr/local/lib/center_guest.py')
 (root / 'root/seed.json').write_text(Path('/bundles/versions.json').read_text())
 (root / 'root/seed.json').chmod(0o600)

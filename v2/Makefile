@@ -4,7 +4,9 @@ REVISION := $(shell git rev-parse HEAD)
 VERSION ?= 0.0.0-c13
 DIRTY := $(shell test -z "$$(git status --porcelain --untracked-files=normal)" && echo false || echo true)
 MODULE := github.com/QgMixtate/surveyscan/v2
-BUILD_FLAGS = -X $(MODULE)/internal/platform/buildinfo.Version=$(VERSION) -X $(MODULE)/internal/platform/buildinfo.Revision=$(REVISION) -X $(MODULE)/internal/platform/buildinfo.Dirty=$(DIRTY)
+# C56.03: открытые ключи производителя лицензий (base64url через запятую; не секрет). Пусто — центр только на встроенной пробной.
+LICENSE_KEYS ?= $(TAKT_LICENSE_KEYS)
+BUILD_FLAGS = -X $(MODULE)/internal/platform/license.VendorKeys=$(LICENSE_KEYS) -X $(MODULE)/internal/platform/buildinfo.Version=$(VERSION) -X $(MODULE)/internal/platform/buildinfo.Revision=$(REVISION) -X $(MODULE)/internal/platform/buildinfo.Dirty=$(DIRTY)
 
 .PHONY: build rust packages test vet contracts integration dev-up dev-down fmt-check verify
 build:

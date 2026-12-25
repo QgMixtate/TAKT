@@ -34,7 +34,8 @@ def build(version, packages, key, output, go='go'):
     output.mkdir(parents=True)
     fpr = package_repo.build(packages, key, top / 'repo')
     revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
-    flags = (f'-X main.releaseFingerprint={fpr} -X {MODULE}/internal/platform/buildinfo.Version={version} '
+    keys = os.environ.get('TAKT_LICENSE_KEYS', '')  # C56.03: те же ключи производителя, что в центре (make LICENSE_KEYS)
+    flags = (f'-X main.releaseFingerprint={fpr} -X {MODULE}/internal/platform/buildinfo.Version={version} -X {MODULE}/internal/platform/license.VendorKeys={keys} '
              f'-X {MODULE}/internal/platform/buildinfo.Revision={revision}')
     subprocess.run([go, 'build', '-mod=readonly', '-trimpath', '-ldflags', flags, '-o', str(top / 'takt-install'), './cmd/takt-install'],
                    cwd=ROOT, check=True, env=dict(os.environ, CGO_ENABLED='0'))

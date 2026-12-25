@@ -19,6 +19,7 @@ PHASE = 'start'
 ADDRESS = 'takt.test'
 SERVER_CA = '/etc/takt-server/ca.pem'
 OLD, NEW = '/srv/bundles/old', '/srv/bundles/new'
+LICENSE = '/srv/bundles/license.takt-license'
 
 
 def phase(name):
@@ -68,6 +69,12 @@ def login(password):
     return req(ADDRESS, 443, '/api/v1/auth/sessions', {'username': 'admin', 'password': password}, {'Origin': 'https://' + ADDRESS})
 
 
+def licensed():
+    # тенант с установленной лицензией и записью аудита от консоли (подпись проверил центр при установке)
+    return sh('runuser', '-u', 'postgres', '--', 'psql', '-d', 'takt', '-tAc',
+              "SELECT l.tenant_id FROM access.licenses l JOIN audit.audit_events a ON a.tenant_id=l.tenant_id AND a.action='license.uploaded' AND a.actor_ref='console'").strip()
+
+
 def active(unit):
     return subprocess.run(['systemctl', 'is-active', '--quiet', unit]).returncode == 0
 
@@ -88,7 +95,8 @@ def on_disk(secret):
 
 def first_boot():
     phase('install_old')
-    out = sh(f'{OLD}/takt-install', 'install', '--address', ADDRESS)
+    tenant = SEED.get('license_tenant')
+    out = sh(f'{OLD}/takt-install', 'install', '--address', ADDRESS, *(['--license', LICENSE] if tenant else []))
     keys = re.findall(r'^\s+Ключ \d: (\S+)$', out, re.M)
     password = re.search(r'^\s+Пароль:\s+(\S+)$', out, re.M)
     fingerprint = re.search(r'--fingerprint ([0-9a-f]{64})', out)
@@ -111,6 +119,9 @@ def first_boot():
     assert req(ADDRESS, 443, '/health/ready') == 200, 'Web over nginx'
     assert login(password) == 201, 'admin login over Web'
     assert login('wrong-' + password) == 401
+    if tenant:
+        assert f'ID установки: {tenant}' in out and licensed() == tenant, 'install --license: tenant or licence missing'
+        check('takt-install install --license: the center takes the installation ID from the licence; licence stored, audit license.uploaded by console')
     check('Web over nginx at https://takt.test with the center-CA certificate (SAN from --address); first admin logs in; collector fingerprint = SHA-256 of the center CA')
 
     phase('install_again')
@@ -131,6 +142,7 @@ def first_boot():
     out = sh(f'{NEW}/takt-install', 'upgrade', stdin='\n'.join(keys[:3]) + '\n')
     assert version() == SEED['new_version'] and ready() == 200 and main_pid('takt-server.service') != pid, 'not upgraded'
     assert login(password) == 201
+    assert not tenant or licensed() == tenant, 'licence lost on upgrade'
     check('takt-install upgrade from the N bundle: packages upgraded, OpenBao sealed by the package restart and unsealed with 3 keys, migrations, ready 200')
     PHASE_FILE.write_text(json.dumps({'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'checks': CHECKS}))
     os.sync()

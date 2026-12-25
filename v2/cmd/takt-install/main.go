@@ -19,7 +19,8 @@ var releaseFingerprint string
 const usage = `takt-install — центр ТАКТ из комплекта закрытого контура (запуск от root из каталога комплекта)
   verify  [--bundle КАТАЛОГ] [--fingerprint ОТПЕЧАТОК]   подпись и состав комплекта
   install [--address АДРЕС] [--database-url URL --database-password-file ФАЙЛ] [--tls-cert ФАЙЛ --tls-key ФАЙЛ]
-          [--admin ИМЯ]                                  установка с нуля; повторный запуск ничего не ломает
+          [--admin ИМЯ] [--license ФАЙЛ]                 установка с нуля; повторный запуск ничего не ломает
+  license --file ФАЙЛ                                    новая лицензия от поставщика (то же — в Web)
   unseal                                                 распечатать OpenBao после перезагрузки (ключи — с терминала)
   upgrade [--bundle КАТАЛОГ]                             обновление пакетов из нового комплекта
   maintain                                               продление токена OpenBao и сертификата (по таймеру)
@@ -32,7 +33,7 @@ func main() {
 		}
 		return
 	}
-	commands := map[string]func([]string) error{"verify": verify, "install": install, "unseal": unseal, "upgrade": upgrade,
+	commands := map[string]func([]string) error{"verify": verify, "install": install, "unseal": unseal, "upgrade": upgrade, "license": installLicense,
 		"maintain": func([]string) error { return maintain() }}
 	if len(os.Args) < 2 || commands[os.Args[1]] == nil {
 		fmt.Fprintln(os.Stderr, usage)
@@ -81,12 +82,14 @@ func install(args []string) error {
 	tlsCert := fs.String("tls-cert", "", "свой сертификат Web (PEM, с цепочкой)")
 	tlsKey := fs.String("tls-key", "", "ключ своего сертификата Web")
 	admin := fs.String("admin", "admin", "имя первого администратора")
+	licenseFile := fs.String("license", "", "файл лицензии от поставщика (без него — встроенная пробная на 30 дней)")
 	parse(fs, args)
 	if (*tlsCert == "") != (*tlsKey == "") || (*dbURL == "") != (*dbPassword == "") {
 		return errors.New("--tls-cert и --tls-key, --database-url и --database-password-file задаются парой")
 	}
 	st, e := loadState()
-	if e != nil { // первый запуск
+	fresh := e != nil
+	if fresh { // первый запуск
 		st = installState{Address: *address, WebTLS: "internal", TenantID: identifier.New()}
 		if st.Address == "" {
 			st.Address = defaultAddress()
@@ -96,6 +99,17 @@ func install(args []string) error {
 	}
 	if *tlsCert != "" {
 		st.WebTLS = "custom"
+	}
+	if *licenseFile != "" {
+		tenant := st.TenantID
+		if fresh {
+			tenant = ""
+		}
+		l, e := checkLicense(*licenseFile, tenant)
+		if e != nil {
+			return e
+		}
+		st.TenantID = l.TenantID
 	}
 	if !hostName.MatchString(st.Address) {
 		return errors.New("укажите --address: IP или DNS-имя, по которому центр видят браузеры и коллекторы")
@@ -152,6 +166,12 @@ func install(args []string) error {
 	if e != nil {
 		return e
 	}
+	if *licenseFile != "" {
+		step("Лицензия")
+		if e = putLicense(st, *licenseFile); e != nil {
+			return e
+		}
+	}
 	if e = installSelf(); e != nil {
 		return e
 	}
@@ -165,6 +185,7 @@ func install(args []string) error {
 	} else {
 		fmt.Printf("  Вход:        %s (пароль выдан при первой установке)\n", st.Admin)
 	}
+	fmt.Printf("  ID установки: %s (для лицензии; без файла — встроенная пробная на 30 дней)\n", st.TenantID)
 	if st.WebTLS == "internal" {
 		fmt.Printf("  Сертификат Web выдан УЦ центра: добавьте %s в доверенные браузеров или замените своим (--tls-cert)\n", serverCA)
 	}

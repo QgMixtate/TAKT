@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """C56.02 шаг 2: takt-install под настоящим systemd в ВМ QEMU (Debian 12, PG17, nginx ОС, без сети), комплекты N−1 и N.
 
-  python3 scripts/center_vm_smoke.py --old .dist/center-old --new .dist/center-packages
+  python3 scripts/center_vm_smoke.py --old .dist/center-old --new .dist/center-packages [--license ФАЙЛ]
+
+С --license (C56.03 шаг 4): первая установка — `install --license`, ID установки из лицензии, лицензия в центре и после
+upgrade. Сборки и комплекты — с тем же одноразовым ключом производителя (TAKT_LICENSE_KEYS).
 
 Нужен образ surveyscan-c13-boot-tools:local (deploy/bootstand/Dockerfile, как boot.yml). Ключ выпуска одноразовый;
 ключи распечатывания, пароли и TLS создаёт takt-install в ВМ. Сценарий — deploy/bootstand/center_guest.py: install N−1 →
 повторный install → maintain → upgrade N → перезагрузка → unseal → ready → purge.
 В отчёт (.local/c56-center-vm.json) — только итог гостя; журнал serial — приватный (.local/c56-center-vm-serial.log)."""
-import argparse, json, os, re, subprocess, sys, tarfile, tempfile, uuid
+import argparse, base64, json, os, re, shutil, subprocess, sys, tarfile, tempfile, uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -28,6 +31,7 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('--old', type=Path, required=True)
     a.add_argument('--new', type=Path, required=True)
+    a.add_argument('--license', type=Path)
     o = a.parse_args()
     STATE.mkdir(exist_ok=True, mode=0o700)
     report = STATE / 'c56-center-vm.json'
@@ -41,7 +45,12 @@ def main():
             archive, _ = package_bundle.build(names[name], [src], t / 'key.asc', t / ('build-' + name))
             with tarfile.open(archive) as tar:
                 tar.extractall(t / 'bundles' / name, filter='data')
-        (t / 'bundles/versions.json').write_text(json.dumps({'old_version': names['old'], 'new_version': names['new']}))
+        seed = {'old_version': names['old'], 'new_version': names['new']}
+        if o.license:
+            shutil.copyfile(o.license, t / 'bundles/license.takt-license')
+            p = json.loads(o.license.read_text())['payload']
+            seed['license_tenant'] = json.loads(base64.urlsafe_b64decode(p + '=' * (-len(p) % 4)))['tenant_id']
+        (t / 'bundles/versions.json').write_text(json.dumps(seed))
         out = t / 'out'
         out.mkdir(mode=0o700)
         source, runner = 'c56-export-' + uuid.uuid4().hex[:8], 'c56-vm-' + uuid.uuid4().hex[:8]
