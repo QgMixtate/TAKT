@@ -97,8 +97,10 @@ jobs:
         env:
           VENDOR_KEYS: ${{ vars.TAKT_LICENSE_KEYS }}
         run: |
-          make build VERSION=0.0.0-c56.3 LICENSE_KEYS="$VENDOR_KEYS"
-          grep -qF "$VENDOR_KEYS" .dist/surveyscan-server
+          keys=$(printf %s "$VENDOR_KEYS" | tr -d '[:space:]')  # значение, вставленное в Settings, бывает с переводом строки
+          echo "$keys" | grep -qE '^[A-Za-z0-9_-]{43}(,[A-Za-z0-9_-]{43})*$' || { echo "TAKT_LICENSE_KEYS: нужен открытый ключ Ed25519 base64url (43 символа), через запятую"; exit 1; }
+          make build VERSION=0.0.0-c56.3 LICENSE_KEYS="$keys"
+          grep -qF "$keys" .dist/surveyscan-server
           python3 scripts/packages.py --center --version 0.0.0-c56.3 --output .dist/center-licensed
           cp .dist/surveyscan-server .dist/center-licensed/
           # инструмент поставщика для выпуска лицензий (ключ подписи в нём нет — только у поставщика)
