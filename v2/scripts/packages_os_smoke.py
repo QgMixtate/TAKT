@@ -38,7 +38,7 @@ inst $(pk old takt-server) $(pk old takt-openbao) $(pk old takt-victoriametrics)
 test -f /opt/takt/web/index.html && test -f /opt/takt/contracts/c09.schema.json || fail "web/contracts"
 for u in takt-server takt-bao takt-victoriametrics; do
   id $u >/dev/null || fail "user $u"
-  [ "$(stat -c %a /etc/$u)" = 700 ] || fail "/etc/$u mode"
+  [ "$(stat -c %G:%a /etc/$u)" = "$u:750" ] || fail "/etc/$u group/mode"
   [ "$(stat -c %U:%a /var/lib/$u)" = "$u:700" ] || fail "/var/lib/$u owner/mode"
 done
 test -f /usr/lib/systemd/system/takt-server.service -a -f /usr/lib/systemd/system/takt-migrate.service || fail units

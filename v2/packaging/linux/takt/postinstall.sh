@@ -11,7 +11,7 @@ if [ -n "${USER}" ]; then
     shell=/usr/sbin/nologin; [ -x $shell ] || shell=/sbin/nologin
     useradd --system --gid ${USER} --home-dir /var/lib/${USER} --no-create-home --shell $shell --comment "TAKT" ${USER}
   fi
-  install -d -m 0700 /etc/${USER}
+  install -d -m 0750 -g ${USER} /etc/${USER}  # служба читает открытые файлы (сертификаты, bao.hcl); секреты 0600 root — через LoadCredential
   install -d -m 0700 -o ${USER} -g ${USER} /var/lib/${USER}
 fi
 # systemd 241–246 (Astra 1.7): службы без LoadCredential из /usr/share/takt/systemd-legacy — заменяют пакетные через /etc

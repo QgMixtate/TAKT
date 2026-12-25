@@ -65,6 +65,8 @@ def main():
                                    stdout=log, stderr=subprocess.STDOUT, timeout=1500)
             lines = [l.split('TAKT_CENTER_RESULT ', 1)[1] for l in serial.read_text(errors='replace').splitlines() if 'TAKT_CENTER_RESULT ' in l]
             result = json.loads(lines[-1]) if lines else {'status': 'failed', 'error': 'нет итога гостя', 'qemu_exit': r.returncode}
+            if result.get('status') != 'passed':  # журналы служб одноразовой ВМ (секреты тестовые) — для разбора в CI
+                print('\n'.join([l for l in serial.read_text(errors='replace').splitlines() if re.search(r' (takt-[a-z]+|bao|systemd)\[', l)][-40:]))
         finally:
             for name in (runner, source):
                 subprocess.run(['docker', 'rm', '--force', '-v', name], capture_output=True)
