@@ -148,6 +148,8 @@ def first_boot():
         sh('install', '-m', '600' if name.endswith('.key') else '644', '/root/issuer/' + name, e / name)
     cred = '/run/credentials/takt-server.service/'
     cfg['token_file'] = cred + 'bao_token'
+    sh('install', '-m', '644', BAO_CA, e / 'bao-ca.pem')  # /etc/takt-bao закрыт для takt-server (0750, группа takt-bao)
+    cfg['tls_ca_file'] = str(e / 'bao-ca.pem')
     (e / 'bao.json').write_text(json.dumps(cfg))
     (e / 'machine.json').write_text(json.dumps({'listen': '127.0.0.1:8443', 'ca_certificate_file': SERVER_CA,
         'server_certificate_file': str(e / 'server.pem'), 'server_private_key_file': cred + 'server_key',

@@ -195,7 +195,7 @@
   `takt-migrate` → `takt-server`: ready 200, не root, NoNewPrivileges, 5 credentials; apt до N — миграции и перезапуск;
   перезагрузка ядра — службы сами, ready 503 при sealed Bao, 200 после unseal; `apt purge takt-server`. Найдено и
   исправлено: `/etc/takt-*` были 0700 root — служба не читала `bao.hcl` и сертификаты; теперь 0750 с группой службы
-  (секреты 0600 root — через LoadCredential). Обновление пакета перезапускает takt-bao — он снова sealed (учесть в
+  (секреты 0600 root — через LoadCredential); поэтому CA OpenBao для центра — копия в `/etc/takt-server`. Обновление пакета перезапускает takt-bao — он снова sealed (учесть в
   takt-install C56.02). Миграции на PG 14, 16, 17 — `pg_versions_smoke.sh` (контейнеры postgres, дважды); центр под systemd — только на PG 17.
 - **Дальше:** C56.02 — комплект закрытого контура и takt-install; Astra и Ubuntu стенда — заданием после C56а.
 
