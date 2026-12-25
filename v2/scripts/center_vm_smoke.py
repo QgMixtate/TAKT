@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""C56.01 шаг 4: центр takt-* под настоящим systemd в ВМ QEMU (Debian 12, PG17), из подписанного репозитория.
+"""C56.02 шаг 2: takt-install под настоящим systemd в ВМ QEMU (Debian 12, PG17, nginx ОС, без сети), комплекты N−1 и N.
 
   python3 scripts/center_vm_smoke.py --old .dist/center-old --new .dist/center-packages
 
-Нужен образ surveyscan-c13-boot-tools:local (deploy/bootstand/Dockerfile, как boot.yml). Ключ репозитория, TLS,
-custody Bao и пароль PG — одноразовые, живут только в ВМ и временном каталоге. Сценарий — deploy/bootstand/center_guest.py:
-apt N−1 → настройка (тестовый оператор) → ready → apt N → перезагрузка → автозапуск, unseal → ready → purge.
+Нужен образ surveyscan-c13-boot-tools:local (deploy/bootstand/Dockerfile, как boot.yml). Ключ выпуска одноразовый;
+ключи распечатывания, пароли и TLS создаёт takt-install в ВМ. Сценарий — deploy/bootstand/center_guest.py: install N−1 →
+повторный install → maintain → upgrade N → перезагрузка → unseal → ready → purge.
 В отчёт (.local/c56-center-vm.json) — только итог гостя; журнал serial — приватный (.local/c56-center-vm-serial.log)."""
-import argparse, json, os, re, subprocess, sys, tempfile, uuid
+import argparse, json, os, re, subprocess, sys, tarfile, tempfile, uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import package_repo, package_repo_smoke
+import package_bundle, package_repo_smoke
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / '.local'
@@ -36,10 +36,12 @@ def main():
         t = Path(t)
         (t / 'gnupg').mkdir(mode=0o700)
         package_repo_smoke.key(str(t / 'gnupg'), 'TAKT VM test', t / 'key.asc')
-        package_repo.build([o.old, o.new], t / 'key.asc', t / 'repo')
-        # версии пакетов deb (~) и takt-server version (-) различаются только разделителем
-        (t / 'repo/versions.json').write_text(json.dumps({'old': old, 'new': new, 'old_version': old.rsplit('-', 1)[0].replace('~', '-'),
-                                                           'new_version': new.rsplit('-', 1)[0].replace('~', '-')}))
+        names = {'old': old.rsplit('-', 1)[0].replace('~', '-'), 'new': new.rsplit('-', 1)[0].replace('~', '-')}  # deb ~ → версия -
+        for name, src in (('old', o.old), ('new', o.new)):
+            archive, _ = package_bundle.build(names[name], [src], t / 'key.asc', t / ('build-' + name))
+            with tarfile.open(archive) as tar:
+                tar.extractall(t / 'bundles' / name, filter='data')
+        (t / 'bundles/versions.json').write_text(json.dumps({'old_version': names['old'], 'new_version': names['new']}))
         out = t / 'out'
         out.mkdir(mode=0o700)
         source, runner = 'c56-export-' + uuid.uuid4().hex[:8], 'c56-vm-' + uuid.uuid4().hex[:8]
@@ -47,7 +49,7 @@ def main():
             subprocess.run(['docker', 'create', '--name', source, IMAGE], check=True, capture_output=True)
             export = subprocess.Popen(['docker', 'export', source], stdout=subprocess.PIPE)
             mounts = []
-            for src, dst, ro in [(t / 'repo', '/repo', True), (ROOT / 'deploy/bootstand', '/tests', True), (out, '/out', False)]:
+            for src, dst, ro in [(t / 'bundles', '/bundles', True), (ROOT / 'deploy/bootstand', '/tests', True), (out, '/out', False)]:
                 mounts += ['--mount', f'type=bind,src={src},dst={dst}' + (',readonly' if ro else '')]
             with (STATE / 'c56-center-vm-prepare.log').open('wb') as log:
                 r = subprocess.run(['docker', 'run', '--rm', '--name', runner, '--network=none', '-i', '-e', f'TEST_UID={os.getuid()}',
@@ -59,7 +61,7 @@ def main():
             with serial.open('wb') as log:
                 r = subprocess.run(['docker', 'run', '--rm', '--name', runner, '--network=none', '--mount', f'type=bind,src={out},dst=/vm',
                                     '--entrypoint', 'qemu-system-x86_64', IMAGE, '-accel', 'tcg,thread=multi', '-machine', 'q35,hpet=off',
-                                    '-cpu', 'max', '-smp', '2', '-m', '2048', '-nographic', '-nic', 'none', '-device', 'virtio-rng-pci',
+                                    '-cpu', 'max', '-smp', '2', '-m', '3072', '-nographic', '-nic', 'none', '-device', 'virtio-rng-pci',
                                     '-drive', 'file=/vm/guest.raw,format=raw,if=virtio', '-kernel', '/vm/kernel', '-initrd', '/vm/initrd',
                                     '-append', 'root=/dev/vda rw console=ttyS0 init=/lib/systemd/systemd systemd.log_level=warning'],
                                    stdout=log, stderr=subprocess.STDOUT, timeout=1500)

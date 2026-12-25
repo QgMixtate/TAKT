@@ -52,7 +52,7 @@ jobs:
           python3 scripts/package_bundle_smoke.py --packages .dist/center-packages --image registry.astralinux.ru/library/astra/ubi17:latest
       - name: Center migrations on PostgreSQL 14, 16, 17 (decision 24.12 — PG 14+)
         run: sh scripts/pg_versions_smoke.sh .dist/surveyscan-server 14 16 17
-      - name: Center under real systemd in a QEMU VM — signed repo, N−1 → N, reboot, unseal, purge (C56.01 step 4)
+      - name: takt-install in a QEMU VM — install N−1 from the bundle, repeat, maintain, upgrade to N, reboot, unseal, purge (C56.02 step 2)
         run: |
           docker build --secret id=proxy_ca,src=/etc/ssl/certs/ca-certificates.crt -t surveyscan-c13-boot-tools:local deploy/bootstand
           python3 scripts/center_vm_smoke.py --old .dist/center-old --new .dist/center-packages

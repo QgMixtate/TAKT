@@ -1106,11 +1106,32 @@ surveyscanctl install cancel --context-file CTX --id INSTALL_ID
 
 Подробно и с ограничениями — `docs/plans/surveyscan-v2/decisions/collection-protocols.md` и `custom-reports.md`.
 
-## 29. Комплект закрытого контура: проверка (C56.02 шаг 1) [CI: контейнеры 7 ОС и Astra ubi17 без сети; на стенде — не проверено]
+## 29. Центр из комплекта закрытого контура: takt-install (C56.02) [CI: проверка комплекта — 7 ОС и Astra ubi17; установка — ВМ Debian 12 с PG 17 и nginx ОС, без сети; на стенде — не проверено]
 1. Перенесите на узел `takt-<версия>.tar.gz`, `takt-<версия>.tar.gz.asc` и открытый ключ выпуска `takt.asc`, сверив его
    отпечаток с опубликованным (`gpg --show-keys takt.asc`).
 2. До распаковки: `gpg --import takt.asc && gpg --verify takt-<версия>.tar.gz.asc takt-<версия>.tar.gz` — «Good signature».
 3. `tar -xzf takt-<версия>.tar.gz && cd takt-<версия> && ./takt-install verify` — подпись `SHA256SUMS` ключом с
    вшитым в takt-install отпечатком и SHA-256 каждого файла; лишний, подменённый файл или чужой ключ — отказ (код 1).
-   Нужен `gpgv` или `gpg` (есть в Debian/Ubuntu, Rocky, Alt, Astra).
-4. Установка `takt-install install` — следующий шаг C56.02; пока — пакеты из `repo/` по разделу 16.
+   Нужен `gpgv` или `gpg`.
+4. **Установка:** `sudo ./takt-install install --address <IP или DNS-имя центра>`. Что делает (повторный запуск безопасен):
+   проверка узла (root, systemd ≥ 241, ≥ 2 ГиБ памяти, ≥ 4 ГиБ на /var/lib) и комплекта → подписанный репозиторий
+   комплекта в `/var/lib/takt-install/repo` (apt `signed-by`, dnf `gpgcheck`+`repo_gpgcheck`, Alt — `rpm -K` каждого
+   пакета) → takt-server, takt-openbao, takt-victoriametrics, takt-cli и nginx ОС → PostgreSQL: локальный ≥ 14 (роль и
+   база `takt`, пароль — `/etc/takt-server/pg_password`, 0600; на Debian/Ubuntu/Astra 1.8 сервер ставится из репозитория
+   ОС; Rocky/Alt — поставьте заранее) или внешний `--database-url postgres://takt@узел:5432/takt?sslmode=verify-full
+   --database-password-file ФАЙЛ` (Astra 1.7: PG 11 в ОС — только внешний кластер) → OpenBao: TLS на 127.0.0.1,
+   инициализация **Шамир 5/3**, transit/kv, узкая политика и токен центра, **root-токен отзывается** → сертификат
+   сервера от УЦ центра (ключ УЦ — в OpenBao), миграции, takt-server → nginx 443 (`--tls-cert/--tls-key` — свой
+   сертификат, иначе от УЦ центра: добавьте `/etc/takt-server/ca.pem` в доверенные браузеров) → первый администратор →
+   `/usr/local/sbin/takt-install` и таймер `takt-install-maintain.timer`.
+5. **Вывод — один раз:** 5 ключей распечатывания (нужны любые 3; раздайте разным хранителям — на диске их нет, потеря
+   3 ключей = потеря данных центра), пароль администратора (смените после входа), строка для коллекторов
+   `takt-collector-setup --center https://<адрес>:8443 --fingerprint <отпечаток CA>` (код — в Web).
+   Порты: 443 (Web), 8443 (коллекторы); при firewalld takt-install открывает их сам.
+6. **После перезагрузки** центр стартует сам, но не готов, пока OpenBao запечатан: `sudo takt-install unseal` — 3 ключа
+   с терминала (без эха).
+7. **Обновление:** распакуйте и проверьте новый комплект (шаги 1–3), `sudo ./takt-install upgrade` — пакеты из нового
+   комплекта; пакет перезапускает OpenBao, поэтому takt-install сразу просит 3 ключа; миграции — при старте центра.
+8. **Обслуживание:** `takt-install-maintain.timer` (раз в 12 ч) продлевает токен центра в OpenBao (период 32 суток) и
+   за 3 суток до срока перевыпускает сертификат сервера (срок 7 суток; тот же CA — коллекторы и агенты доверяют) с
+   перезапуском takt-server. Пока OpenBao запечатан, задание падает — `systemctl status takt-install-maintain`.
