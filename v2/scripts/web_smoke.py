@@ -13,7 +13,7 @@ def browser_scenario(**s):
   def log_message(self,*args):pass
   def end_headers(self):self.send_header('Content-Security-Policy',POLICY);self.send_header('Cache-Control','no-store');super().end_headers()
   def dispatch(self):
-   if self.path.startswith('/api/') or self.path.startswith('/health/'):
+   if self.path.startswith('/api/') or self.path.startswith('/health/') or self.path.split('?')[0]=='/saml' or self.path.startswith('/saml/'):
     length=int(self.headers.get('Content-Length','0'))
     if length>1048576:self.send_error(413);return
     body=self.rfile.read(length);headers={k:v for k,v in self.headers.items() if k.lower() not in ('host','connection','content-length')};connection=http.client.HTTPSConnection('127.0.0.1',s['center_port'],context=context,timeout=20)

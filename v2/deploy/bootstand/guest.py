@@ -313,7 +313,7 @@ def first_boot(seed):
         Path('/etc/nginx/' + name).chmod(0o600 if name.endswith('.key') else 0o644)
     for path in Path('/etc/nginx/sites-enabled').iterdir():
         path.unlink()
-    save('/etc/nginx/sites-enabled/surveyscan', 'server { listen 127.0.0.1:8444 ssl; ssl_certificate /etc/nginx/edge.pem; ssl_certificate_key /etc/nginx/edge.key; root /opt/surveyscan/current/web; location /api/ { proxy_pass http://127.0.0.1:8080; } location /health/ { proxy_pass http://127.0.0.1:8080; } location /contracts/ { alias /opt/surveyscan/current/contracts/; } location / { try_files $uri /index.html; } }\n', 0o644)
+    save('/etc/nginx/sites-enabled/surveyscan', 'server { listen 127.0.0.1:8444 ssl; ssl_certificate /etc/nginx/edge.pem; ssl_certificate_key /etc/nginx/edge.key; root /opt/surveyscan/current/web; location /api/ { proxy_pass http://127.0.0.1:8080; } location /health/ { proxy_pass http://127.0.0.1:8080; } location ~ ^/saml(/|$) { proxy_pass http://127.0.0.1:8080; } location /contracts/ { alias /opt/surveyscan/current/contracts/; } location / { try_files $uri /index.html; } }\n', 0o644)
     command(['systemctl', 'enable', '--now', 'nginx.service'])
     edge = ssl.create_default_context(cafile=str(SEED / 'infra-ca.pem'))
     until(lambda: request(8444, edge, 'GET', '/')[0] == 200, 'first edge TLS listener not live')
@@ -372,7 +372,7 @@ def second_boot(seed):
     env = dict(os.environ, SURVEYSCAN_V2_DATABASE_URL='postgres://surveyscan_v2@127.0.0.1:5432/surveyscan_v2?sslmode=disable', SURVEYSCAN_V2_DATABASE_PASSWORD_FILE='/etc/surveyscan-server/pg_password')
     phase('second_schema_check')
     command([BIN / 'surveyscan-server', 'schema-check'], env=env)
-    assert sql('SELECT count(*) FROM platform.schema_migrations') == '120'
+    assert sql('SELECT count(*) FROM platform.schema_migrations') == '121'
     CHECKS.append('all36 applied SQL hashes verify after real boot without duplicate migration or identity regeneration')
     phase('second_checked_update')
     script = '/usr/local/lib/surveyscan-boot/updater.py'

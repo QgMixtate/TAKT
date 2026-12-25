@@ -414,6 +414,7 @@ func (r *Registry) DirectoryMaintain(ctx context.Context, log func(string)) {
 			return
 		case <-timer.C:
 		}
+		r.RefreshSSO(ctx, log)
 		tenants := map[string]bool{}
 		if r.Directory != nil {
 			tenants[r.Directory.Config.TenantID] = true
@@ -602,8 +603,8 @@ func (d *DirectorySync) Authenticate(login, password string) (string, error) {
 		return "", ErrDirectoryLogin
 	}
 	u := users[0]
-	if uac, _ := strconv.Atoi(u.GetAttributeValue("userAccountControl")); uac&2 != 0 {
-		return "", ErrDirectoryLogin // учётка отключена в AD
+	if accountDisabled(u) {
+		return "", ErrDirectoryLogin
 	}
 	guid := d.guid(u)
 	if guid == "" {
@@ -619,6 +620,12 @@ func (d *DirectorySync) Authenticate(login, password string) (string, error) {
 		return "", ErrDirectoryLogin
 	}
 	return guid, nil
+}
+
+// accountDisabled — учётка отключена в AD.
+func accountDisabled(u *ldap.Entry) bool {
+	uac, _ := strconv.Atoi(u.GetAttributeValue("userAccountControl"))
+	return uac&2 != 0
 }
 
 // adComputers — C57.02: компьютеры домена (только чтение): имя, FQDN, ОС, последний вход, отключён, OU.

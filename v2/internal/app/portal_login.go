@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QgMixtate/surveyscan/v2/internal/modules/access"
+	"github.com/QgMixtate/surveyscan/v2/internal/modules/responsibility"
 )
 
 // directoryLoginHandler — вход сотрудника на портал обращений учёткой AD (C46.01). Порядок: тот же предел попыток,
@@ -79,12 +80,25 @@ func (r *Registry) directoryLogin(ctx context.Context, auth *access.HTTP, login,
 	if e != nil || d == nil {
 		return access.Session{}, "", access.ErrAuth
 	}
+	if sso, e := auth.Service().SAMLSettings(ctx, c.Tenant); e != nil || sso != nil && sso.Enabled && sso.Settings.DenyADPassword {
+		return access.Session{}, "", access.ErrAuth // S9: паролем AD не входят, только через единый вход
+	}
 	guid, e := d.Authenticate(login, password)
 	if e != nil || !strings.EqualFold(guid, c.ExternalID) {
 		return access.Session{}, "", access.ErrAuth
 	}
+	action := "portal.login"
+	if staff {
+		action = "directory.login"
+	}
+	return r.directorySession(ctx, auth, c, login, staff, action)
+}
+
+// directorySession — сессия сотрудника, которого уже проверил каталог или сервер входа: связь с записью оргструктуры и аудит.
+func (r *Registry) directorySession(ctx context.Context, auth *access.HTTP, c responsibility.DirectoryCandidate, login string, staff bool, action string) (access.Session, string, error) {
 	var session access.Session
 	var raw string
+	var e error
 	if staff {
 		session, raw, e = auth.DirectoryStaffSession(ctx, c.Tenant, login)
 	} else {
@@ -93,17 +107,13 @@ func (r *Registry) directoryLogin(ctx context.Context, auth *access.HTTP, login,
 	if e != nil {
 		return access.Session{}, "", e
 	}
-	tx, e = r.Pool.Begin(ctx)
+	tx, e := r.Pool.Begin(ctx)
 	if e != nil {
 		return access.Session{}, "", e
 	}
 	defer tx.Rollback(ctx)
 	if e = r.Owners.LinkPortalUser(ctx, tx, c.Tenant, c.Subject, session.UserID); e != nil {
 		return access.Session{}, "", e // запись уже связана с другой учёткой (оператор входит обычным способом)
-	}
-	action := "portal.login"
-	if staff {
-		action = "directory.login"
 	}
 	if e = r.Audit.Record(ctx, tx, c.Tenant, session.UserID, action, "subject", c.Subject); e != nil {
 		return access.Session{}, "", e

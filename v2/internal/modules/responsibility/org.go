@@ -446,18 +446,18 @@ AND ($3='' OR a.asset_uid>NULLIF($3,'')::uuid) AND $2<>'' ORDER BY 1 LIMIT $4`, 
 }
 
 // DirectoryCandidate — запись оргструктуры из каталога для входа на портал по логину AD.
-type DirectoryCandidate struct{ Tenant, Subject, ExternalID string }
+type DirectoryCandidate struct{ Tenant, Subject, ExternalID, Name string }
 
 // DirectoryLoginCandidates — активные записи из каталога с этим логином (во всех организациях: при входе
 // организация неизвестна; больше одной — вход отклоняется вызывающим).
 func (Store) DirectoryLoginCandidates(ctx context.Context, tx pgx.Tx, login string) ([]DirectoryCandidate, error) {
-	rows, e := tx.Query(ctx, "SELECT tenant_id::text,subject_id::text,external_id FROM responsibility.subjects WHERE origin='ldap' AND active AND kind='person' AND lower(directory_login)=lower($1) LIMIT 3", login)
+	rows, e := tx.Query(ctx, "SELECT tenant_id::text,subject_id::text,external_id,name FROM responsibility.subjects WHERE origin='ldap' AND active AND kind='person' AND lower(directory_login)=lower($1) LIMIT 3", login)
 	if e != nil {
 		return nil, e
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (DirectoryCandidate, error) {
 		var c DirectoryCandidate
-		return c, r.Scan(&c.Tenant, &c.Subject, &c.ExternalID)
+		return c, r.Scan(&c.Tenant, &c.Subject, &c.ExternalID, &c.Name)
 	})
 }
 

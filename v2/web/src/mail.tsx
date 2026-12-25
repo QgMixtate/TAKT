@@ -3,16 +3,17 @@ import {api,ApiError,c58,errorMessage,type Criticality,type MailEvent,type MailP
 import {WebhooksView} from './integrations';
 import {Acts,Th,hm,useOutside} from './mk';
 import {Seg,Side} from './reserve';
+import {SSOTab} from './sso';
 import {Err,PageTabs,useLoad,when} from './ui';
 
 // S3 (макеты 74–75) — «Администрирование → Интеграции»: получатели событий (webhook) и письма.
-type Tab='hooks'|'mail';
+type Tab='hooks'|'mail'|'sso';
 let lastTab:Tab='hooks';
 export function IntegrationsView({csrf,onExpired}:{csrf:string;onExpired:()=>void}){
  const [tab,setTabS]=useState<Tab>(lastTab),setTab=(t:Tab)=>{lastTab=t;setTabS(t)};
- return <><div className="mk mon-admin" style={tab==='mail'?undefined:{flex:'none',height:'auto',minHeight:0}}><div className="ttl"><h1>Интеграции</h1></div>
-   <PageTabs tabs={[['hooks','Получатели'],['mail','Почта']]} value={tab} onChange={setTab} label="Разделы интеграций"/>
-   {tab==='mail'?<div className="body"><MailTab csrf={csrf} onExpired={onExpired}/></div>:null}</div>
+ return <><div className="mk mon-admin" style={tab!=='hooks'?undefined:{flex:'none',height:'auto',minHeight:0}}><div className="ttl"><h1>Интеграции</h1></div>
+   <PageTabs tabs={[['hooks','Получатели'],['mail','Почта'],['sso','Единый вход']]} value={tab} onChange={setTab} label="Разделы интеграций"/>
+   {tab==='mail'?<div className="body"><MailTab csrf={csrf} onExpired={onExpired}/></div>:tab==='sso'?<div className="body"><SSOTab csrf={csrf} onExpired={onExpired}/></div>:null}</div>
   {tab==='hooks'?<div style={{flex:1,minHeight:0,overflow:'auto',padding:'0 24px'}}><WebhooksView csrf={csrf} onExpired={onExpired}/></div>:null}</>;
 }
 
@@ -24,7 +25,7 @@ const often={now:'сразу',daily:'раз в день · 09:00',weekly:'раз
 const ruleName=(r:MailRule)=>{const e=events.find(x=>r.events.includes(x));return e?ruleNames[e]:'Новая рассылка'};
 const recipientName=(r:MailRecipient)=>r.kind==='owner'?'ответственная группа':r.kind==='all'?'все сотрудники':r.name||r.id||'';
 const cap=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
-const Dot=({c,children,cls}:{c:string;children:ReactNode;cls?:string})=><span className={cls} style={{display:'inline-flex',alignItems:'center',gap:7}}><i className={'hdot'+(c?' h-'+c:'')} style={c?undefined:{visibility:'hidden'}}/>{children}</span>;
+export const Dot=({c,children,cls}:{c:string;children:ReactNode;cls?:string})=><span className={cls} style={{display:'inline-flex',alignItems:'center',gap:7}}><i className={'hdot'+(c?' h-'+c:'')} style={c?undefined:{visibility:'hidden'}}/>{children}</span>;
 const today=(v:string)=>new Date(v).toDateString()===new Date().toDateString()?hm(v):when(v);
 
 function MailTab({csrf,onExpired}:{csrf:string;onExpired:()=>void}){

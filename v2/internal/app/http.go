@@ -18,6 +18,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 	auth.Register(mux)
 	if len(registry) > 0 && registry[0] != nil {
 		mux.HandleFunc("POST /api/v1/auth/directory-sessions", registry[0].directoryLoginHandler(auth)) // портал: вход по AD
+		for route, handler := range registry[0].samlHandlers(auth) {                                    // S9: единый вход
+			mux.HandleFunc(route, handler)
+		}
 	}
 	mux.HandleFunc("GET /api/v1/contracts/c12", func(w http.ResponseWriter, r *http.Request) {
 		b, e := contracts.Files.ReadFile("c12.openapi.json")
@@ -126,6 +129,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
 		for route, handler := range registry[0].mailHandlers() {
+			mux.Handle(route, auth.Wrap("sources:admin", false, handler))
+		}
+		for route, handler := range registry[0].ssoHandlers(auth) {
 			mux.Handle(route, auth.Wrap("sources:admin", false, handler))
 		}
 		for route, handler := range registry[0].webhookHandlers() {

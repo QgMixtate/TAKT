@@ -1221,6 +1221,272 @@
     "error"
    ],
    "additionalProperties": false
+  },
+  "SSOPeriod": {
+   "type": "object",
+   "properties": {
+    "not_before": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "not_after": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "not_before",
+    "not_after"
+   ],
+   "additionalProperties": false
+  },
+  "SSOSettings": {
+   "description": "S9, макет 80: единый вход SAML; секретов нет — сертификаты сервера входа открытые",
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "metadata_url": {
+     "type": "string",
+     "maxLength": 2048
+    },
+    "entity_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024
+    },
+    "sso_url": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2048
+    },
+    "certificates": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "maxItems": 5
+    },
+    "response_field": {
+     "enum": [
+      "upn",
+      "email",
+      "nameid"
+     ]
+    },
+    "employee_field": {
+     "enum": [
+      "login",
+      "email"
+     ]
+    },
+    "no_role": {
+     "enum": [
+      "deny",
+      "portal"
+     ]
+    },
+    "deny_ad_password": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "title",
+    "metadata_url",
+    "entity_id",
+    "sso_url",
+    "certificates",
+    "response_field",
+    "employee_field",
+    "no_role",
+    "deny_ad_password"
+   ],
+   "additionalProperties": false
+  },
+  "SSOLogin": {
+   "type": "object",
+   "properties": {
+    "at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "name": {
+     "type": "string"
+    },
+    "result": {
+     "enum": [
+      "ok",
+      "test",
+      "not_found",
+      "no_role",
+      "directory",
+      "failed"
+     ]
+    }
+   },
+   "required": [
+    "at",
+    "name",
+    "result"
+   ],
+   "additionalProperties": false
+  },
+  "SSOView": {
+   "description": "GET/PUT /api/v1/sso; periods — сроки сертификатов в порядке certificates",
+   "type": "object",
+   "properties": {
+    "tenant_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "revision": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "settings": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/SSOSettings"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "periods": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SSOPeriod"
+     }
+    },
+    "sp_entity_id": {
+     "type": "string"
+    },
+    "sp_acs_url": {
+     "type": "string"
+    },
+    "logins": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SSOLogin"
+     },
+     "maxItems": 10
+    }
+   },
+   "required": [
+    "tenant_id",
+    "revision",
+    "enabled",
+    "settings",
+    "periods",
+    "sp_entity_id",
+    "sp_acs_url",
+    "logins"
+   ],
+   "additionalProperties": false
+  },
+  "SSOUpdate": {
+   "type": "object",
+   "properties": {
+    "revision": {
+     "type": "string"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "settings": {
+     "$ref": "#/$defs/SSOSettings"
+    }
+   },
+   "required": [
+    "revision",
+    "enabled",
+    "settings"
+   ],
+   "additionalProperties": false
+  },
+  "SSOServer": {
+   "description": "POST /api/v1/sso/metadata {url} или {xml}: разобранные метаданные, ничего не сохраняется",
+   "type": "object",
+   "properties": {
+    "entity_id": {
+     "type": "string"
+    },
+    "sso_url": {
+     "type": "string"
+    },
+    "certificates": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "maxItems": 5
+    },
+    "periods": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SSOPeriod"
+     }
+    }
+   },
+   "required": [
+    "entity_id",
+    "sso_url",
+    "certificates",
+    "periods"
+   ],
+   "additionalProperties": false
+  },
+  "SSOTest": {
+   "description": "POST /api/v1/sso/test: адрес пробного входа; сессия не создаётся",
+   "type": "object",
+   "properties": {
+    "url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "additionalProperties": false
+  },
+  "LoginMethods": {
+   "description": "GET /api/v1/auth/methods (без сессии): название единого входа и разрешён ли вход паролем AD",
+   "type": "object",
+   "properties": {
+    "sso": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "ad_password": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "sso",
+    "ad_password"
+   ],
+   "additionalProperties": false
   }
  }
 }

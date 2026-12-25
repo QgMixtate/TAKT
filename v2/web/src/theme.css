@@ -1672,3 +1672,14 @@ label.btn.off{opacity:.55;pointer-events:none}
 .hb i{display:block;height:10px;min-width:8px;border-radius:3px;background:var(--blue)}.hb i.ba{background:#C4251A}.hb i.wa{background:#D9A21B}.hb b{text-align:right;font-weight:600}
 .live-text{margin:0;padding:10px 14px;font-size:12.5px;white-space:pre-wrap}.live-grid img{max-width:100%;display:block}.live-at{margin-left:auto;font-size:12px}
 @media(max-width:900px){.live-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* S9, макеты 79–80 — единый вход */
+.login-story{position:relative;justify-content:center}.login-story>.login-ver{position:absolute;left:32px;bottom:20px;font-size:12px;color:#8A97AC}
+.login-form h2{font-size:24px;margin:0}.login-form form{display:flex;flex-direction:column;gap:14px;margin-top:14px}.login-form form>*{margin:0!important}.login-form form label{font-size:12.5px;font-weight:400;color:var(--text-2)}.login-form form input{margin-top:3px;height:41px}
+.login-form .button{height:40px;padding:0 16px}
+.login-form .sso-main{display:flex;align-items:center;justify-content:center;box-sizing:border-box;text-decoration:none}
+.login-form .sso-or{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text-2)}.login-form .sso-or:before,.login-form .sso-or:after{content:'';flex:1;border-top:1px solid var(--line)}
+.login-form .button:not(.primary){width:100%;font-size:14px;font-weight:600}
+.mk .sso-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start}.mk .sso-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.mk .sso-grid .frm .inp{width:100%;box-sizing:border-box}.mk .sso-grid a.btn{text-decoration:none}.mk .sso-grid .lst .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mk .sso-state{border:0;background:none;padding:0;cursor:pointer;font:inherit}.mk .card h3 .sso-state:hover{color:var(--text)}
+.mk .sso-check{display:flex;align-items:center;gap:6px;font-size:13px}

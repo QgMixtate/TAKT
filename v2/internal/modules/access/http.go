@@ -170,9 +170,19 @@ func (h *HTTP) Wrap(action string, sessionOnly bool, next http.Handler) http.Han
 
 // OriginOK, SetSession, Fail — для входа через каталог (портал обращений), который собирает слой приложения.
 func (h *HTTP) OriginOK(r *http.Request) bool { return h.originOK(r) }
+
+// Origin — публичный адрес центра (без пути); Service — для единого входа, который собирает слой приложения.
+func (h *HTTP) Origin() string    { return h.origin }
+func (h *HTTP) Service() *Service { return h.service }
+
 func (h *HTTP) SetSession(w http.ResponseWriter, session Session, raw string) {
-	http.SetCookie(w, &http.Cookie{Name: "surveyscan_session", Value: raw, Path: "/", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt, MaxAge: 28800})
+	h.SetCookie(w, session, raw)
 	respond(w, 201, session)
+}
+
+// SetCookie — только cookie сессии, без тела ответа (вход завершается переходом на страницу).
+func (h *HTTP) SetCookie(w http.ResponseWriter, session Session, raw string) {
+	http.SetCookie(w, &http.Cookie{Name: "surveyscan_session", Value: raw, Path: "/", HttpOnly: true, Secure: h.secure, SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt, MaxAge: 28800})
 }
 func Fail(w http.ResponseWriter, e error) { fail(w, e) }
 func (h *HTTP) Throttle(ctx context.Context, username string) error {
