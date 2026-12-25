@@ -132,12 +132,13 @@ def first_boot():
     for name in keys:
         paths['transit/keys/' + name], paths['transit/sign/' + name] = ['read'], ['update']
     bao('sys/policies/acl/takt-server', {'policy': '\n'.join(f'path {json.dumps(p)} {{ capabilities={json.dumps(c)} }}' for p, c in paths.items())}, root)
-    token = bao('auth/token/create', {'policies': ['takt-server'], 'no_default_policy': True, 'no_parent': True, 'period': '24h'}, root)['auth']['client_token']
+    token = bao('auth/token/create', {'policies': ['takt-server'], 'no_default_policy': True, 'no_parent': True, 'period': '24h', 'renewable': True}, root)['auth']['client_token']
     check('takt-bao under systemd with the packaged bao.hcl sample (TLS listener): init, unseal, transit keys, scoped token')
 
     phase('server_configure_start')
     e = Path('/etc/takt-server')
     (e / 'bao_token').write_text(token + '\n')
+    (e / 'bao_token').chmod(0o600)  # privatefile: только владелец
     cfg = {'address': 'https://127.0.0.1:8200', 'tls_ca_file': BAO_CA, 'token_file': str(e / 'bao_token'), 'policy': 'takt-server',
            'transit_mount': 'transit', 'kv_mount': 'kv', 'keys': keys, 'secrets': {}}
     Path('/root/issuer.json').write_text(json.dumps(cfg))
