@@ -2,8 +2,8 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -185,13 +185,17 @@ func (r *Registry) licenseHandlers() map[string]route51 {
 			}
 			registryJSON(w, out)
 		})},
-		// Тело — файл лицензии как есть (JSON takt-license-v1); подпись — над payload, поэтому перекодирование безопасно.
+		// Тело — файл лицензии как есть (JSON takt-license-v1); разбирает строгий license.Parse: чужой файл — 422 LICENSE_FORMAT.
 		"PUT /api/v1/license": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			var file license.File
-			if !readOperationBody(w, req, &file) {
+			if req.URL.RawQuery != "" {
+				access.APIError(w, 400, "INVALID_QUERY")
 				return
 			}
-			raw, _ := json.Marshal(file)
+			raw, e := io.ReadAll(http.MaxBytesReader(w, req.Body, 65536))
+			if e != nil {
+				access.APIError(w, 422, "LICENSE_FORMAT")
+				return
+			}
 			ctx, cancel, id := cmdbContext(req)
 			defer cancel()
 			tx, e := r.adminTx(ctx, id, "sources:admin")

@@ -1682,3 +1682,4 @@ label.btn.off{opacity:.55;pointer-events:none}
 .mk .sso-grid .frm .inp{width:100%;box-sizing:border-box}.mk .sso-grid a.btn{text-decoration:none}.mk .sso-grid .lst .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mk .sso-state{border:0;background:none;padding:0;cursor:pointer;font:inherit}.mk .card h3 .sso-state:hover{color:var(--text)}
 .mk .sso-check{display:flex;align-items:center;gap:6px;font-size:13px}
+.license-warn{color:var(--warn-text);background:#FCF1D8;border-color:#F0DDA8}

@@ -1,0 +1,128 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:surveyscan:c56:license:1:0",
+ "title": "C56.03 — лицензия установки: состояние, модули, лимиты и их использование (GET/PUT /api/v1/license)",
+ "$defs": {
+  "LicenseUsage": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "mode",
+    "customer",
+    "license_id",
+    "expires_at",
+    "read_only_at",
+    "modules",
+    "limits",
+    "tenant_id",
+    "center_version",
+    "assets",
+    "sites",
+    "assets_waiting",
+    "assets_warn",
+    "sites_warn"
+   ],
+   "properties": {
+    "kind": {
+     "enum": [
+      "builtin_trial",
+      "trial",
+      "commercial"
+     ]
+    },
+    "mode": {
+     "enum": [
+      "active",
+      "grace",
+      "read_only"
+     ]
+    },
+    "customer": {
+     "type": "string",
+     "maxLength": 512,
+     "description": "пусто — встроенная пробная"
+    },
+    "license_id": {
+     "type": "string",
+     "maxLength": 36,
+     "description": "пусто — встроенная пробная"
+    },
+    "expires_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "read_only_at": {
+     "type": "string",
+     "format": "date-time",
+     "description": "когда наступит (наступило) «только чтение»"
+    },
+    "modules": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "enum": [
+       "discovery",
+       "platforms",
+       "monitoring",
+       "warehouse",
+       "itsm",
+       "integrations",
+       "search",
+       "scale"
+      ]
+     },
+     "description": "модули сверх ядра «Каталог»"
+    },
+    "limits": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "assets",
+      "sites"
+     ],
+     "properties": {
+      "assets": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "sites": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "description": "0 — без ограничения"
+    },
+    "tenant_id": {
+     "type": "string",
+     "format": "uuid",
+     "description": "ID установки — для запроса лицензии"
+    },
+    "center_version": {
+     "type": "string",
+     "minLength": 1
+    },
+    "assets": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sites": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "assets_waiting": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "новые узлы, ждущие места в лимите активов"
+    },
+    "assets_warn": {
+     "type": "boolean",
+     "description": "использовано 90 % лимита и больше"
+    },
+    "sites_warn": {
+     "type": "boolean"
+    }
+   }
+  }
+ }
+}

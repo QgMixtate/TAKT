@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/buildinfo"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/identifier"
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/license"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // C56.03 шаг 2: встроенная пробная, загрузка файла (подпись, установка), модуль вне лицензии — 403, лимит площадок,
@@ -35,6 +37,17 @@ func TestLicenseInCenter(t *testing.T) {
 		}
 		return raw
 	}
+	schemaRaw, _ := os.ReadFile("../../contracts/c56-license.schema.json")
+	doc, e := jsonschema.UnmarshalJSON(strings.NewReader(string(schemaRaw)))
+	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
+	if e != nil || compiler.AddResource("urn:surveyscan:c56:license:1:0", doc) != nil {
+		t.Fatal("c56-license schema", e)
+	}
+	usage, e := compiler.Compile("urn:surveyscan:c56:license:1:0#/$defs/LicenseUsage")
+	if e != nil {
+		t.Fatal(e)
+	}
 	state := func() (s struct {
 		license.State
 		Tenant  string `json:"tenant_id"`
@@ -44,7 +57,12 @@ func TestLicenseInCenter(t *testing.T) {
 		Warn    bool   `json:"assets_warn"`
 	}) {
 		t.Helper()
-		_ = json.Unmarshal(call("GET", "/api/v1/license", "", 200, ""), &s)
+		raw := call("GET", "/api/v1/license", "", 200, "")
+		inst, _ := jsonschema.UnmarshalJSON(strings.NewReader(string(raw)))
+		if e := usage.Validate(inst); e != nil {
+			t.Fatalf("LicenseUsage: %v %s", e, raw)
+		}
+		_ = json.Unmarshal(raw, &s)
 		return s
 	}
 	s := state()
@@ -71,6 +89,8 @@ func TestLicenseInCenter(t *testing.T) {
 	call("PUT", "/api/v1/license", file(key, func(l *license.License) { l.TenantID = identifier.New() }), 422, "LICENSE_TENANT")
 	call("PUT", "/api/v1/license", file(key, func(l *license.License) { l.Versions = license.Versions{FromMajor: 50, ToMajor: 60} }), 422, "LICENSE_VERSION")
 	call("PUT", "/api/v1/license", `{"payload":"x"}`, 422, "LICENSE_FORMAT")
+	call("PUT", "/api/v1/license", `{"format":"nope"}`, 422, "LICENSE_FORMAT")
+	call("PUT", "/api/v1/license", "not json", 422, "LICENSE_FORMAT")
 	if !strings.HasPrefix(buildinfo.Version, "0.") {
 		t.Fatalf("версия сборки теста: %s", buildinfo.Version)
 	}
