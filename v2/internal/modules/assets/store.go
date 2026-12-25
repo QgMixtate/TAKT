@@ -168,6 +168,7 @@ func Normalize(c contracts.Candidate) (contracts.Candidate, error) {
 	}
 	return c, nil
 }
+
 // allowNew — лицензия (C56.03): nil — можно создать новый актив; domain.LicenseLimit — запись ждёт места в лимите.
 func (Store) Resolve(ctx context.Context, tx pgx.Tx, o contracts.Observation, allowNew func() error) (Resolution, error) {
 	var result Resolution
