@@ -90,3 +90,20 @@ jobs:
           rpm='(dnf -q module list postgresql 2>/dev/null | grep -E "^postgresql"; dnf -q repoquery --latest-limit 1 systemd postgresql-server 2>/dev/null) || (apt-get update -q >/dev/null 2>&1; apt-cache search "^postgresql[0-9]+-server$"; apt-cache policy systemd | grep -i cand)'
           for i in registry.astralinux.ru/library/astra/ubi17:latest registry.astralinux.ru/library/astra/ubi18:latest debian:12 ubuntu:22.04 ubuntu:24.04; do echo "== $i"; docker run --rm "$i" sh -c "$deb" || true; done
           for i in rockylinux:8 rockylinux:9 alt:p10 alt:p11; do echo "== $i"; docker run --rm "$i" sh -c "$rpm" || true; done
+      # C56.03: центр с настоящим открытым ключом производителя (переменная репозитория TAKT_LICENSE_KEYS, не секрет) —
+      # артефакт для стенда; закрытый ключ — только у поставщика. Без переменной шаг пропускается.
+      - name: Center with the vendor licence key — artifact for the stand (C56.03)
+        if: github.event_name != 'pull_request' && vars.TAKT_LICENSE_KEYS != ''
+        env:
+          VENDOR_KEYS: ${{ vars.TAKT_LICENSE_KEYS }}
+        run: |
+          make build VERSION=0.0.0-c56.3 LICENSE_KEYS="$VENDOR_KEYS"
+          grep -qF "$VENDOR_KEYS" .dist/surveyscan-server
+          python3 scripts/packages.py --center --version 0.0.0-c56.3 --output .dist/center-licensed
+          cp .dist/surveyscan-server .dist/center-licensed/
+      - if: github.event_name != 'pull_request' && vars.TAKT_LICENSE_KEYS != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: takt-center-licensed-${{ github.sha }}
+          path: v2/.dist/center-licensed
+          retention-days: 14

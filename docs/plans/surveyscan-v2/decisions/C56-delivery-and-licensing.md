@@ -301,3 +301,7 @@ Web; шаг 4 — `takt-install --license`, ключ выпуска в сбор�
   передавать). Порядок: сборка центра стенда с `TAKT_LICENSE_KEYS` → ID установки из Web «Лицензия» →
   `takt-license issue --tenant <ID>` у поставщика → загрузка в Web или `takt-install license`. Задача стенду — после
   ключа, в общей очереди.
+- Решение пользователя (25.12): открытый ключ производителя — переменная репозитория CI `TAKT_LICENSE_KEYS`
+  (Settings → Secrets and variables → Actions → Variables; не секрет). packages.yml при заданной переменной собирает
+  центр с ним (проверка, что ключ вшит) — артефакт `takt-center-licensed-<sha>` (пакеты takt-* и surveyscan-server)
+  для стенда. Сессии переменные Actions не читают — центр с ключом берётся только из артефакта.
