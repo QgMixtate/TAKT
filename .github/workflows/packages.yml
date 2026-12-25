@@ -101,6 +101,9 @@ jobs:
           grep -qF "$VENDOR_KEYS" .dist/surveyscan-server
           python3 scripts/packages.py --center --version 0.0.0-c56.3 --output .dist/center-licensed
           cp .dist/surveyscan-server .dist/center-licensed/
+          # инструмент поставщика для выпуска лицензий (ключ подписи в нём нет — только у поставщика)
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o .dist/center-licensed/takt-license.exe ./cmd/takt-license
+          CGO_ENABLED=0 go build -trimpath -o .dist/center-licensed/takt-license ./cmd/takt-license
       - if: github.event_name != 'pull_request' && vars.TAKT_LICENSE_KEYS != ''
         uses: actions/upload-artifact@v4
         with:
