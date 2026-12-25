@@ -556,6 +556,7 @@ func (r *Registry) rsmHandlers() map[string]rsmRoute {
 	h := map[string]rsmRoute{}
 	r.labelHandlers(h, read, write, reply, created)
 	r.assetFieldHandlers(h, read, write, reply)
+	r.hostViewHandlers(h, read, write, reply)
 	r.monitoringHandlers(h, read, write, reply)
 	r.monitoringOverviewHandlers(h, read, reply)
 	r.infraHandlers(h, read, write, reply, created)

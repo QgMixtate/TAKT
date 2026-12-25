@@ -6042,6 +6042,430 @@
     "fields"
    ],
    "additionalProperties": false
+  },
+  "HostViewRule": {
+   "type": "object",
+   "description": "Макет 29: правило для новых строк представления; hosts — на скольких хостах сработало",
+   "properties": {
+    "rule_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "condition": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 64
+    },
+    "labels": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 64
+    },
+    "action": {
+     "enum": [
+      "owner",
+      "label",
+      "ticket"
+     ]
+    },
+    "subject_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "label_id": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "priority": {
+     "oneOf": [
+      {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 4
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "once_7d": {
+     "type": "boolean"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "subject_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "label_name": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]*$"
+    },
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "last_run_at": {
+     "oneOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_error": {
+     "oneOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "rule_id",
+    "condition",
+    "labels",
+    "action",
+    "subject_id",
+    "label_id",
+    "priority",
+    "once_7d",
+    "enabled",
+    "subject_name",
+    "label_name",
+    "revision",
+    "hosts",
+    "last_run_at",
+    "last_error"
+   ],
+   "additionalProperties": false
+  },
+  "HostView": {
+   "type": "object",
+   "description": "Представление «Хостов» на центре; filter — ключи отбора реестра, labels — подписи значений, recipients — получателей подписки",
+   "properties": {
+    "view_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "filter": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 64
+    },
+    "labels": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "maxProperties": 64
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[1-9][0-9]*$"
+    },
+    "rules": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/HostViewRule"
+     },
+     "maxItems": 20
+    },
+    "recipients": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "view_id",
+    "name",
+    "filter",
+    "labels",
+    "revision",
+    "rules",
+    "recipients"
+   ],
+   "additionalProperties": false
+  },
+  "HostViewList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/HostView"
+     },
+     "maxItems": 200
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "HostViewCheck": {
+   "type": "object",
+   "description": "«Проверить» правила: строк представления, подходящих под условие сейчас",
+   "properties": {
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "hosts"
+   ],
+   "additionalProperties": false
+  },
+  "HostViewSubscriptionCard": {
+   "type": "object",
+   "description": "Макет 30: подписка представления; адреса каналов не отдаются",
+   "properties": {
+    "subscription": {
+     "oneOf": [
+      {
+       "type": "object",
+       "properties": {
+        "frequency": {
+         "enum": [
+          "now",
+          "daily",
+          "weekly"
+         ]
+        },
+        "recipients": {
+         "oneOf": [
+          {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "kind": {
+              "enum": [
+               "address",
+               "subject"
+              ]
+             },
+             "id": {
+              "type": "string"
+             },
+             "name": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "kind",
+             "id"
+            ],
+            "additionalProperties": false
+           },
+           "maxItems": 50
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "channels": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "channel_id": {
+            "type": "string",
+            "format": "uuid"
+           },
+           "name": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "channel_id",
+           "name"
+          ],
+          "additionalProperties": false
+         },
+         "maxItems": 5
+        },
+        "revision": {
+         "type": "string",
+         "pattern": "^[1-9][0-9]*$"
+        }
+       },
+       "required": [
+        "frequency",
+        "recipients",
+        "channels",
+        "revision"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "channels": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "channel_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "channel_id",
+       "name"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 1000
+    },
+    "letters": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "at": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "hosts": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "state": {
+        "enum": [
+         "sent",
+         "pending",
+         "failed"
+        ]
+       },
+       "error": {
+        "oneOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "at",
+       "hosts",
+       "state",
+       "error"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 5
+    },
+    "secrets_available": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "subscription",
+    "channels",
+    "letters",
+    "secrets_available"
+   ],
+   "additionalProperties": false
+  },
+  "HostViewTestResult": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "ok": {
+        "type": "boolean"
+       },
+       "recipient": {
+        "type": "string"
+       },
+       "error": {
+        "oneOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "ok",
+       "recipient",
+       "error"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 6
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
   }
  }
 }

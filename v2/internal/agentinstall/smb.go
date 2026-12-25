@@ -48,13 +48,23 @@ func smbProblem(e error) string {
 	return "smb_failed"
 }
 
-// smbScript — сценарий установки: рядом с ним лежит base.msi, код msiexec — в base.code.
+// smbScript — сценарий установки: рядом с ним лежит base.msi, код msiexec — в base.code. №312: в кавычках только
+// значение; строку "ИМЯ=значение" msiexec не разбирает и, несмотря на /qn, ждёт закрытия окна справки.
 func smbScript(base string, props ...string) []byte {
 	s := "@echo off\r\nstart \"\" /wait msiexec.exe /i \"%~dp0" + base + ".msi\" /qn"
 	for _, p := range props {
-		s += " \"" + p + "\""
+		name, value, _ := strings.Cut(p, "=")
+		s += " " + name + `="` + value + `"`
 	}
 	return []byte(s + "\r\n>\"%~dp0" + base + ".code\" echo %errorlevel%\r\n")
+}
+
+// stopHung завершает на узле msiexec и cmd этой установки (имя base — только её), чтобы они не остались висеть.
+func (m *Manager) stopHung(ctx context.Context, w WindowsFiles, base, path string) {
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer stop()
+	_ = w.Start(ctx, base+"-stop", `%COMSPEC% /c start "" /b powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'msiexec.exe' -or $_.Name -eq 'cmd.exe') -and $_.CommandLine -like '*`+base+`*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"`)
+	_ = m.waitUntil(ctx, 30*time.Second, func() bool { return w.Remove(path+".msi") == nil }) // удалился — msiexec его отпустил
 }
 
 func (m *Manager) smb(ctx context.Context, j Job, c claim, sp spec, registerURL string, r *Report) error {
@@ -118,6 +128,7 @@ func (m *Manager) smb(ctx context.Context, j Job, c claim, sp spec, registerURL 
 		code = strings.TrimSpace(string(raw))
 		return e == nil && code != ""
 	}) != nil {
+		m.stopHung(ctx, w, base, path)
 		return fail{"install", "install_failed"}
 	}
 	if code != "0" && code != "3010" {

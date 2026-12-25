@@ -47,7 +47,8 @@ func (m *media) xml(b Block, width, height int) string {
 		return table(b)
 	case "signatures":
 		var s strings.Builder
-		s.WriteString(`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="3600"/><w:gridCol w:w="2400"/><w:gridCol w:w="3300"/></w:tblGrid>`)
+		cols := []int{width * 38 / 100, width * 27 / 100, width * 35 / 100} // №313: без явной ширины ячеек Word сжимает пустую линию подписи
+		fmt.Fprintf(&s, `<w:tbl><w:tblPr><w:tblW w:w="%d" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="%d"/><w:gridCol w:w="%d"/><w:gridCol w:w="%d"/></w:tblGrid>`, cols[0]+cols[1]+cols[2], cols[0], cols[1], cols[2])
 		for _, r := range b.Rows {
 			s.WriteString(`<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="700"/></w:trPr>`)
 			for i, v := range []string{r[0], "", r[1]} {
@@ -55,7 +56,8 @@ func (m *media) xml(b Block, width, height int) string {
 				if i == 1 {
 					line = `<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tcBorders>`
 				}
-				s.WriteString(`<w:tc><w:tcPr>` + line + `<w:vAlign w:val="bottom"/></w:tcPr>` + paragraph(v, "", "") + `</w:tc>`)
+				fmt.Fprintf(&s, `<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/>`, cols[i])
+				s.WriteString(line + `<w:vAlign w:val="bottom"/></w:tcPr>` + paragraph(v, "", "") + `</w:tc>`)
 			}
 			s.WriteString("</w:tr>")
 		}

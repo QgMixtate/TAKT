@@ -31,9 +31,10 @@ export function hostsInit(title:string,dataset:string,rows:unknown[],wanted:Reco
  return out;
 }
 
-export function ReportPanel({name,blocks,images,modes,nav,onExpired}:{name:string;blocks:ReportBlock[];images:Record<string,string>;modes:React.ReactNode;nav:PanelNav;onExpired:()=>void}){
+export function ReportPanel({name,blocks:raw,fill,images,modes,nav,onExpired}:{name:string;fill:(t:string,now:Date)=>string;blocks:ReportBlock[];images:Record<string,string>;modes:React.ReactNode;nav:PanelNav;onExpired:()=>void}){
  const [vals,setVals]=useState<Record<string,string>>({}),[period,setPeriod]=useState('1'),[rows,setRows]=useState<Record<string,unknown[]>>({}),[errors,setErrors]=useState<Record<string,unknown>>({}),[at,setAt]=useState<Date|null>(null);
- const box=useRef<HTMLDivElement>(null);
+ const box=useRef<HTMLDivElement>(null),now=new Date();
+ const blocks=raw.map(b=>({...b,title:fill(b.title,now),...(b.text?{text:fill(b.text,now)}:{})})); // №309: метки — как в «Отчёте»
  const key=[...new Set(blocks.map(b=>b.dataset??'').filter(x=>x in datasets))].sort().join();
  // история закрытых тревог не нужна, когда блоки отбирают только открытые
  const openOnly=blocks.filter(b=>b.dataset==='alarms').every(b=>b.filters?.state?.join()==='open');

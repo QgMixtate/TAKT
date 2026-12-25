@@ -319,6 +319,59 @@ WHERE tenant_id=$1 AND event_type IN ('alarm.opened.v1','alarm.escalated.v1','al
 	return true, tx.Commit(ctx)
 }
 
+type ChatChannel struct {
+	ID   string `json:"channel_id"`
+	Name string `json:"name"`
+}
+
+// Channels — каналы Mattermost организации (адреса — в хранилище секретов).
+func (Mail) Channels(ctx context.Context, tx pgx.Tx, tenant string) ([]ChatChannel, error) {
+	rows, e := tx.Query(ctx, "SELECT channel_id::text,name FROM messaging.chat_channels WHERE tenant_id=$1 ORDER BY lower(name)", tenant)
+	if e != nil {
+		return nil, e
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ChatChannel])
+}
+
+// AddChannel — новый канал; false — имя занято.
+func (Mail) AddChannel(ctx context.Context, tx pgx.Tx, tenant, name, actor string) (string, bool, error) {
+	id := identifier.New()
+	tag, e := tx.Exec(ctx, "INSERT INTO messaging.chat_channels(tenant_id,channel_id,name,actor_ref) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", tenant, id, name, actor)
+	return id, e == nil && tag.RowsAffected() == 1, e
+}
+
+// KeepChannels удаляет каналы, которых нет среди used, и отдаёт удалённые.
+func (Mail) KeepChannels(ctx context.Context, tx pgx.Tx, tenant string, used []string) ([]string, error) {
+	rows, e := tx.Query(ctx, "DELETE FROM messaging.chat_channels WHERE tenant_id=$1 AND NOT (channel_id=ANY($2::uuid[])) RETURNING channel_id::text", tenant, used)
+	if e != nil {
+		return nil, e
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// MailRun — одна отправка подписки: письма всех получателей с одним временем.
+type MailRun struct {
+	At    time.Time `json:"at"`
+	Hosts int       `json:"hosts"`
+	State string    `json:"state"` // sent | pending | failed
+	Error *string   `json:"error"`
+}
+
+func (Mail) Runs(ctx context.Context, tx pgx.Tx, tenant, rule string, limit int) ([]MailRun, error) {
+	rows, e := tx.Query(ctx, `SELECT created_at,max(COALESCE((letter->>'hosts')::int,0)),CASE WHEN bool_or(state='failed') THEN 'failed' WHEN bool_or(state='pending') THEN 'pending' ELSE 'sent' END,min(error)
+FROM messaging.mail_letters WHERE tenant_id=$1 AND rule_id=$2 GROUP BY created_at ORDER BY created_at DESC LIMIT $3`, tenant, rule, limit)
+	if e != nil {
+		return nil, e
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[MailRun])
+}
+
+// QueueChat ставит письмо в канал: та же очередь и повторы, что у почты.
+func QueueChat(ctx context.Context, tx pgx.Tx, tenant, rule string, c ChatChannel, subject string, letter []byte) error {
+	_, e := tx.Exec(ctx, "INSERT INTO messaging.mail_letters(tenant_id,letter_id,rule_id,recipient,subject,letter,channel_id) VALUES($1,$2,$3,$4,$5,$6,$7)", tenant, identifier.New(), rule, "Mattermost · "+c.Name, cut(subject, 512), string(letter), c.ID)
+	return e
+}
+
 // QueueLetter ставит письмо в очередь; получатель "" — адреса нет, это видно в журнале.
 func QueueLetter(ctx context.Context, tx pgx.Tx, tenant, rule, recipient, subject string, letter []byte) error {
 	state, failure := "pending", (*string)(nil)
@@ -333,6 +386,7 @@ func QueueLetter(ctx context.Context, tx pgx.Tx, tenant, rule, recipient, subjec
 type MailJob struct {
 	Tenant, ID, Recipient, Subject string
 	Letter                         []byte
+	Channel                        *string // канал Mattermost вместо почтового адреса
 	Created                        time.Time
 	Attempts                       int
 }
@@ -343,7 +397,7 @@ func ClaimLetters(ctx context.Context, pool *pgxpool.Pool, max int, lease time.D
 (SELECT tenant_id,letter_id FROM messaging.mail_letters WHERE state='pending' AND next_attempt_at<=clock_timestamp()
  AND tenant_id=(SELECT tenant_id FROM messaging.mail_letters WHERE state='pending' AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at LIMIT 1)
  ORDER BY letter->'bulk' IS NOT NULL,next_attempt_at LIMIT $1 FOR UPDATE SKIP LOCKED) d
-WHERE l.tenant_id=d.tenant_id AND l.letter_id=d.letter_id RETURNING l.tenant_id::text,l.letter_id::text,l.recipient,l.subject,l.letter,l.created_at,l.attempts`, max, lease.Seconds())
+WHERE l.tenant_id=d.tenant_id AND l.letter_id=d.letter_id RETURNING l.tenant_id::text,l.letter_id::text,l.recipient,l.subject,l.letter,l.created_at,l.attempts,l.channel_id::text`, max, lease.Seconds())
 	if e != nil {
 		return nil, e
 	}
@@ -351,7 +405,7 @@ WHERE l.tenant_id=d.tenant_id AND l.letter_id=d.letter_id RETURNING l.tenant_id:
 	out := []MailJob{}
 	for rows.Next() {
 		var j MailJob
-		if e = rows.Scan(&j.Tenant, &j.ID, &j.Recipient, &j.Subject, &j.Letter, &j.Created, &j.Attempts); e != nil {
+		if e = rows.Scan(&j.Tenant, &j.ID, &j.Recipient, &j.Subject, &j.Letter, &j.Created, &j.Attempts, &j.Channel); e != nil {
 			return nil, e
 		}
 		out = append(out, j)

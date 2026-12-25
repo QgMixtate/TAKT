@@ -23,7 +23,7 @@ const events=Object.keys(eventNames) as MailEvent[];
 const critNames:[Criticality,string][]=[['critical','критичная'],['high','высокая'],['medium','средняя'],['low','низкая'],['unknown','не задана']];
 const often={now:'сразу',daily:'раз в день · 09:00',weekly:'раз в неделю · пн 09:00'};
 const ruleName=(r:MailRule)=>{const e=events.find(x=>r.events.includes(x));return e?ruleNames[e]:'Новая рассылка'};
-const recipientName=(r:MailRecipient)=>r.kind==='owner'?'ответственная группа':r.kind==='all'?'все сотрудники':r.name||r.id||'';
+export const recipientName=(r:MailRecipient)=>r.kind==='owner'?'ответственная группа':r.kind==='all'?'все сотрудники':r.name||r.id||'';
 const cap=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
 export const Dot=({c,children,cls}:{c:string;children:ReactNode;cls?:string})=><span className={cls} style={{display:'inline-flex',alignItems:'center',gap:7}}><i className={'hdot'+(c?' h-'+c:'')} style={c?undefined:{visibility:'hidden'}}/>{children}</span>;
 const today=(v:string)=>new Date(v).toDateString()===new Date().toDateString()?hm(v):when(v);

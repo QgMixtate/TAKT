@@ -46,8 +46,8 @@ function ReportPage({nav,onCrumbs,csrf,canWrite,template,initial,onBack,onExpire
  const plain=blocks.map(({key:_k,...b})=>{void _k;return b});
  const dirty=!saved||name!==saved.name||JSON.stringify(plain)!==JSON.stringify(saved.blocks);
  const now=useMemo(()=>new Date(),[]);
- const values:Record<string,string>={'дата':now.toLocaleDateString('ru-RU'),'время':now.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),'отчёт':name};
- const fill=(t:string)=>t.replace(/\{\{\s*([^{}]+?)\s*\}\}/g,(m,k:string)=>values[k.toLowerCase()]??m);
+ const valuesAt=(d:Date):Record<string,string>=>({'дата':d.toLocaleDateString('ru-RU'),'время':d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),'отчёт':name}),values=valuesAt(now);
+ const fill=(t:string,at?:Date)=>{const v=at?valuesAt(at):values;return t.replace(/\{\{\s*([^{}]+?)\s*\}\}/g,(m,k:string)=>v[k.toLowerCase()]??m)};
  const built:Built[]=plain.map(b=>{
   if(b.kind==='table'||b.kind==='metrics'||b.kind==='number'){const d=b.dataset??'';return {block:b,error:rowErrors[d],state:rows[d]||rowErrors[d]?'':'Загрузка…',table:rows[d]?tableOf(b,rows[d],personal):null}}
   if(b.kind==='map'){const image=images[b.site??''];return {block:b,image,error:image?null:mapError,state:image||mapError?'':'Схема строится…'}}
@@ -66,7 +66,7 @@ function ReportPage({nav,onCrumbs,csrf,canWrite,template,initial,onBack,onExpire
  const hasTable=built.some(b=>b.table?.columns.length);
  const maps=blocks.some(b=>b.kind==='map')?<Maps sites={[...new Set(blocks.filter(b=>b.kind==='map').map(b=>b.site??''))]} onImage={(site,png)=>setImages(m=>m[site]===png?m:{...m,[site]:png})} onError={setMapError} onExpired={onExpired}/>:null;
  const modes=<div className="seg" role="radiogroup" aria-label="Вид">{([[true,'Панель'],[false,'Отчёт']] as [boolean,string][]).map(([v,l])=><button key={l} role="radio" aria-checked={live===v} className={live===v?'on':''} onClick={()=>setLive(v)}>{l}</button>)}</div>;
- if(live)return <><ReportPanel name={name} blocks={plain} images={images} modes={modes} nav={nav} onExpired={onExpired}/>{maps}</>;
+ if(live)return <><ReportPanel name={name} blocks={plain} fill={fill} images={images} modes={modes} nav={nav} onExpired={onExpired}/>{maps}</>;
  return <div className="mk rep">
   <div className="screen-head"><button className="btn" onClick={()=>dirty&&canWrite?setDialog('leave'):onBack()}>← Отчёты</button>{canWrite?<input className="inp" aria-label="Название отчёта" value={name} maxLength={128} onChange={e=>setName(e.target.value)} style={{maxWidth:420,fontWeight:600}}/>:<h1>{name}</h1>}
    {canWrite?<button className="btn p" disabled={!!busy||!dirty||!name.trim()||!blocks.length} onClick={()=>void save()}>Сохранить</button>:null}<span className="spacer"/>{modes}
@@ -85,7 +85,7 @@ function ReportPage({nav,onCrumbs,csrf,canWrite,template,initial,onBack,onExpire
     <Drop aria="Добавить блок" label="+ Блок" value={'' as Kind} options={(Object.keys(kindName) as Kind[]).map(k=>[k,kindName[k]])} onChange={k=>setBlocks(bs=>[...bs,{...fresh(k),key:nextKey.current++}])}/>
    </div>:null}
    <div className="rep-side"><label className="rep-check"><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/>Персональные данные</label>
-    <article className="card rep-paper" aria-label="Просмотр отчёта"><ReportBody title={name} built={built} fill={fill} limit={PREVIEW}/></article></div>
+    <article className="rep-paper" aria-label="Просмотр отчёта"><ReportBody title={name} built={built} fill={fill} limit={PREVIEW}/></article></div>
   </div>
   {maps}
   {printing?createPortal(<div id="act-print-root"><div className="act-print rep-paper"><ReportBody title={name} built={built} fill={fill}/></div></div>,document.body):null}
@@ -121,13 +121,16 @@ function fileBlock({block:b,table,image}:Built,fill:(t:string)=>string,format:st
 function ReportBody({title,built,fill,limit}:{title:string;built:Built[];fill:(t:string)=>string;limit?:number}){
  // на печати: широкие таблицы и схемы — на альбомном листе; раздел — на листе своего первого блока, текст и подписи — на текущем
  let wide=false;const sheet=built.map((x,i)=>{const y=x.block.kind==='heading'?built[i+1]??x:x;if(y.table||y.block.kind==='map')wide=(y.table?.columns.length??7)>6;return wide});
- return <><h1>{title}</h1>{built.map((x,i)=>{const b=x.block,t=x.table;
+ const section=(x:Built,i:number)=>{const b=x.block,t=x.table;
   const head=b.kind==='heading'?<h2>{fill(b.title)}</h2>:b.title?<h3>{fill(b.title)}</h3>:null;
   if(x.error)return <section key={i}>{head}<p className="err">{errorMessage(x.error)}</p></section>;
   if(x.state)return <section key={i}>{head}<p className="muted">{x.state}</p></section>;
-  return <section key={i} className={sheet[i]?'rep-wide':''}>{head}
+  return <section key={i}>{head}
    {t?<TableView t={t} metrics={b.kind==='metrics'} limit={limit}/>:x.image?<img src={x.image} alt={'Схема сети: '+(b.title||title)}/>:b.kind==='text'?<p style={{whiteSpace:'pre-wrap'}}>{fill(b.text??'')}</p>:
-    b.kind==='signatures'?<div className="rep-signs">{(b.signers??[]).map(([role,who],k)=><div key={k}><span>{role}</span><i/><span>{who}</span></div>)}</div>:null}</section>})}</>;
+    b.kind==='signatures'?<div className="rep-signs">{(b.signers??[]).map(([role,who],k)=><div key={k}><span>{role}</span><i/><span>{who}</span></div>)}</div>:null}</section>};
+ // №308: соседние блоки одной ориентации — один лист, и в просмотре, и в печати; название отчёта — на первом листе
+ const sheets:number[][]=[];built.forEach((_,i)=>{if(i&&sheet[i]===sheet[i-1])sheets[sheets.length-1].push(i);else sheets.push([i])});
+ return <>{(sheets.length?sheets:[[]]).map((at,k)=><div key={k} className={'rep-sheet card'+(sheet[at[0]]?' rep-wide':'')}>{k?null:<h1>{title}</h1>}{at.map(i=>section(built[i],i))}</div>)}</>;
 }
 
 function TableView({t,metrics,limit}:{t:TableData;metrics:boolean;limit?:number}){

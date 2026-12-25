@@ -65,7 +65,7 @@ func TestSMBInstall(t *testing.T) {
 	if r := run(f, nil, nil); !r.OK || r.Step != "verified" {
 		t.Fatalf("%+v", r)
 	}
-	if !strings.Contains(f.script, `"REG_CODE=ONE-TIME"`) || !strings.Contains(f.script, `"COLLECTOR_URL=https://192.0.2.1:8443"`) {
+	if !strings.Contains(f.script, ` REG_CODE="ONE-TIME"`) || !strings.Contains(f.script, ` COLLECTOR_URL="https://192.0.2.1:8443"`) {
 		t.Fatal(f.script)
 	}
 	if strings.Contains(f.started, "ONE-TIME") {

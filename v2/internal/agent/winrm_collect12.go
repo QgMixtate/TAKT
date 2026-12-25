@@ -132,6 +132,7 @@ func (t WinRMTarget) problem(err error) {
 // WinRMProblem — фиксированный код отказа WinRM-цели для Web (без текста цели): host_unreachable, auth_failed,
 // access_denied, tls_failed или код Kerberos (kerberos_login:…, kerberos_ticket:…, kerberos_refused …).
 func WinRMProblem(err error) string {
+	var wmi winrpc.WMIFailure
 	switch {
 	case err == nil:
 		return ""
@@ -151,6 +152,8 @@ func WinRMProblem(err error) string {
 		return "tls_expired"
 	case errors.Is(err, winrminv.ErrTLS):
 		return "tls_failed"
+	case errors.As(err, &wmi):
+		return "wmi_failed:" + wmi.Error()
 	case errors.Is(err, winrpc.ErrFailed):
 		return "wmi_failed"
 	}

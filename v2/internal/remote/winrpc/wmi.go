@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 
@@ -170,19 +171,36 @@ func (s *wmiSession) close() {
 
 func (s *wmiSession) this() *dcom.ORPCThis { return &dcom.ORPCThis{Version: s.version} }
 
+// WMIFailure — отказ не из-за сети, входа или прав: этап и код DCOM/WMI без текста узла (№311).
+type WMIFailure struct{ Stage, Code string }
+
+func (f WMIFailure) Error() string { return strings.Trim(f.Stage+":"+f.Code, ":") }
+func (WMIFailure) Is(e error) bool { return e == ErrFailed }
+
+var hresult = regexp.MustCompile(`0x[0-9a-f]{8}\b`)
+
+func stage(name string, e error) error {
+	if e = wmiError(e); errors.Is(e, ErrFailed) {
+		var f WMIFailure
+		errors.As(e, &f)
+		return WMIFailure{name, f.Code}
+	}
+	return e
+}
+
 // wmiError — код отказа без текста узла: коды DCOM (5, 0x80070005) и WMI (0x80041003).
 func wmiError(e error) error {
 	var n net.Error
 	t := strings.ToLower(fmt.Sprint(e))
 	switch {
-	case e == nil:
-		return nil
+	case e == nil, errors.Is(e, ErrAccess), errors.Is(e, ErrFailed):
+		return e
 	case errors.Is(e, context.DeadlineExceeded), errors.As(e, &n):
 		return ErrNet
 	case strings.Contains(t, "0x80070005"), strings.Contains(t, "0x80041003"), strings.Contains(t, "0x00000005"), strings.Contains(t, "access denied"), strings.Contains(t, "access_denied"):
 		return ErrAccess
 	}
-	return ErrFailed
+	return WMIFailure{Code: hresult.FindString(t)}
 }
 
 func connectWMI(ctx context.Context, host string, port int, user, password string) (*wmiSession, error) {
@@ -201,27 +219,29 @@ func connectWMI(ctx context.Context, host string, port int, user, password strin
 	s.conns = append(s.conns, cc)
 	resolver, e := iobjectexporter.NewObjectExporterClient(epm, cc, dcerpc.WithSeal(), dcerpc.WithTargetName("host/"+host))
 	if e != nil {
-		return nil, loginError(e)
+		return nil, loginError(stage("endpoint", e))
 	}
 	alive, e := resolver.ServerAlive2(epm, &iobjectexporter.ServerAlive2Request{})
 	if e != nil {
-		return nil, loginError(e)
+		return nil, loginError(stage("endpoint", e))
 	}
 	s.version = alive.COMVersion
-	activation, e := iactivation.NewActivationClient(epm, cc, dcerpc.WithSeal(), dcerpc.WithTargetName("host/"+host))
+	// №311: без опций безопасности — на том же соединении действует уже установленный защищённый вход; с ними библиотека
+	// начинает новый вход без учётных данных и рвёт соединение
+	activation, e := iactivation.NewActivationClient(epm, cc)
 	if e != nil {
-		return nil, loginError(e)
+		return nil, loginError(stage("activation", e))
 	}
 	act, e := activation.RemoteActivation(epm, &iactivation.RemoteActivationRequest{ORPCThis: s.this(), ClassID: wmi.Level1LoginClassID.GUID(),
 		IIDs: []*dcom.IID{iwbemlevel1login.Level1LoginIID}, RequestedProtocolSequences: []uint16{7}}) // 7 — TCP
 	if e != nil {
-		return nil, wmiError(e)
+		return nil, stage("activation", e)
 	}
 	if act.HResult != 0 || len(act.InterfaceData) == 0 || act.OXIDBindings == nil {
 		if uint32(act.HResult) == 0x80070005 {
 			return nil, ErrAccess
 		}
-		return nil, ErrFailed
+		return nil, WMIFailure{"activation", fmt.Sprintf("0x%08x", uint32(act.HResult))}
 	}
 	s.unknown = act.RemoteUnknown
 	// адрес узла — тот, что задан в цели; из ответа берётся только динамический порт
@@ -232,11 +252,11 @@ func connectWMI(ctx context.Context, host string, port int, user, password strin
 	s.conns = append(s.conns, wc)
 	s.ctx = gssapi.NewSecurityContext(ctx, security(user, password)...)
 	if s.cli, e = wmiclient.NewClient(s.ctx, wc, dcerpc.WithSeal(), dcerpc.WithTargetName("host/"+host)); e != nil {
-		return nil, wmiError(e)
+		return nil, stage("bind", e)
 	}
 	login, e := s.cli.Level1Login().NTLMLogin(s.ctx, &iwbemlevel1login.NTLMLoginRequest{This: s.this(), NetworkResource: "//./root/cimv2"}, dcom.WithIPID(act.InterfaceData[0].IPID()))
 	if e != nil {
-		return nil, wmiError(e)
+		return nil, stage("login", e)
 	}
 	s.services = s.cli.Services().IPID(s.ctx, login.Namespace.InterfacePointer().IPID())
 	ok = true
@@ -256,33 +276,33 @@ func (s *wmiSession) query(_ context.Context, wql string) ([]row, error) { // к
 	enum, e := s.services.ExecQuery(ctx, &iwbemservices.ExecQueryRequest{This: s.this(), QueryLanguage: &oaut.String{Data: "WQL"}, Query: &oaut.String{Data: wql},
 		Flags: int32(wmi.GenericFlagTypeForwardOnly)})
 	if e != nil {
-		return nil, wmiError(e)
+		return nil, stage("query", e)
 	}
 	fetch, e := s.cli.RemoteUnknown2().RemoteQueryInterface2(ctx, &iremunknown2.RemoteQueryInterface2Request{This: s.this(), IPID: enum.Enum.InterfacePointer().IPID().GUID(),
 		IIDs: []*dcom.IID{iwbemfetchsmartenum.FetchSmartEnumIID}}, dcom.WithIPID(s.unknown))
 	if e != nil {
-		return nil, wmiError(e)
+		return nil, stage("query", e)
 	}
 	if len(fetch.Interface) == 0 {
-		return nil, ErrFailed
+		return nil, WMIFailure{Stage: "query"}
 	}
 	smart, e := s.cli.FetchSmartEnum().GetSmartEnum(ctx, &iwbemfetchsmartenum.GetSmartEnumRequest{This: s.this()}, dcom.WithIPID(fetch.Interface[0].IPID()))
 	if e != nil {
-		return nil, wmiError(e)
+		return nil, stage("query", e)
 	}
 	classes := map[string]*wmio.Class{}
 	out := []row{}
 	for len(out) < 20000 {
 		next, e := s.cli.WCOSmartEnum().Next(ctx, &iwbemwcosmartenum.NextRequest{This: s.this(), Timeout: 60000, Count: 100}, dcom.WithIPID(smart.SmartEnum.InterfacePointer().IPID()))
 		if e != nil {
-			return nil, wmiError(e)
+			return nil, stage("query", e)
 		}
 		if len(next.Buffer) == 0 {
 			break
 		}
 		objects, e := wmi.UnmarshalObjectArrayWithClasses(next.Buffer, classes)
 		if e != nil {
-			return nil, ErrFailed
+			return nil, WMIFailure{Stage: "query"}
 		}
 		for _, o := range objects.Objects {
 			if o.Object != nil && o.Object.Instance != nil {

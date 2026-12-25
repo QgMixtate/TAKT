@@ -62,6 +62,34 @@ func TestTopologyFromInventory12(t *testing.T) {
 	app := host("app", []map[string]any{{"name": "eth0", "addresses": []map[string]any{{"ip": "10.20.0.15", "prefix": 24}, {"ip": "127.0.0.1", "prefix": 8}}}},
 		[]map[string]any{{"kind": "route", "family": "ipv4", "destination": "0.0.0.0/0", "gateway": "10.20.0.1", "interface": "eth0"}})
 
+	// №306: подпись хоста — адрес, по которому его собирают, а не первый по порядку
+	mainIP := func() (ip string) {
+		t.Helper()
+		if _, e := f.registry.RecomputeHostRegistry(f.ctx, tenant); e != nil {
+			t.Fatal(e)
+		}
+		if e := f.pool.QueryRow(f.ctx, "SELECT ip FROM cmdb.host_registry WHERE tenant_id=$1 AND asset_uid=$2", tenant, router).Scan(&ip); e != nil {
+			t.Fatal(e)
+		}
+		return ip
+	}
+	if ip := mainIP(); ip != "10.20.0.1" {
+		t.Fatal("адрес без цели сбора", ip)
+	}
+	collector, cred := identifier.New(), identifier.New()
+	for _, q := range [][]any{
+		{"INSERT INTO sources.sources(tenant_id,source_id,source_kind,site_id,state,generation_id) VALUES($1,$2,'collector',$3,'active',$4)", tenant, collector, siteID, identifier.New()},
+		{"INSERT INTO sources.collect_credentials(tenant_id,credential_id,name,kind,username) VALUES($1,$2,'snmp-ro','snmp','takt')", tenant, cred},
+		{"INSERT INTO sources.remote_targets(tenant_id,target_id,collector_id,address,kind,port,credential_id,agent_source_id,state) SELECT $1,$2,$3,'198.51.100.2','snmp',161,$4,source_id,'active' FROM assets.source_records WHERE tenant_id=$1 AND asset_uid=$5", tenant, identifier.New(), collector, cred, router},
+	} {
+		if _, e := f.pool.Exec(f.ctx, q[0].(string), q[1:]...); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if ip := mainIP(); ip != "198.51.100.2" {
+		t.Fatal("адрес цели сбора", ip)
+	}
+
 	topo, err := f.registry.Topology(f.ctx, f.identity)
 	if err != nil {
 		t.Fatal(err)

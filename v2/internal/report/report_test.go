@@ -139,3 +139,16 @@ func TestFillForm(t *testing.T) {
 		}
 	}
 }
+
+// №313: у ячеек подписей задана ширина — иначе Word сжимает пустую линию для подписи.
+func TestDocxSignatureWidths(t *testing.T) {
+	raw, err := Docx(sample(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := open(t, raw)["word/document.xml"]
+	signs := doc[strings.LastIndex(doc, "<w:tbl>"):]
+	if !strings.Contains(signs, `<w:tblLayout w:type="fixed"/>`) || strings.Count(signs, "<w:tcW ") != 3 {
+		t.Fatal(signs)
+	}
+}

@@ -56,15 +56,19 @@ type RSMComposition struct {
 	Dependents   []RSMRef             `json:"dependents"`
 }
 
-// rsmIPs — адрес хоста для подписи: первый IPv4 из инвентаризации (иначе первый любой).
+// rsmIPs — адрес хоста для подписи: адрес, по которому хост собирают (№306), иначе первый IPv4 из инвентаризации, иначе
+// первый любой.
 func rsmIPs(ctx context.Context, tx pgx.Tx, tenant string, uids []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(uids) == 0 {
 		return out, nil
 	}
-	rows, e := tx.Query(ctx, `SELECT asset_uid::text,ip FROM (
+	rows, e := tx.Query(ctx, `SELECT x.asset_uid::text,x.ip FROM (
 SELECT asset_uid,jsonb_array_elements(value)->>'ip' AS ip FROM inventory.record_facts12 WHERE tenant_id=$1 AND asset_uid=ANY($2::uuid[]) AND section_name='network' AND field_name='addresses' AND jsonb_typeof(value)='array'
-UNION ALL SELECT asset_uid,jsonb_array_elements(value::jsonb)->>'ip' FROM inventory.current_facts WHERE tenant_id=$1 AND asset_uid=ANY($2::uuid[]) AND section_name='network' AND fact_key LIKE '%.addresses') x WHERE ip IS NOT NULL ORDER BY 1,2`, tenant, uids)
+UNION ALL SELECT asset_uid,jsonb_array_elements(value::jsonb)->>'ip' FROM inventory.current_facts WHERE tenant_id=$1 AND asset_uid=ANY($2::uuid[]) AND section_name='network' AND fact_key LIKE '%.addresses') x
+LEFT JOIN (SELECT DISTINCT r.asset_uid,host(t.address) AS ip FROM sources.remote_targets t JOIN assets.source_records r ON r.tenant_id=t.tenant_id AND r.source_id=t.agent_source_id
+ WHERE t.tenant_id=$1 AND r.asset_uid=ANY($2::uuid[]) AND t.state<>'disabled') m ON m.asset_uid=x.asset_uid AND m.ip=x.ip
+WHERE x.ip IS NOT NULL ORDER BY 1,m.ip IS NULL,2`, tenant, uids)
 	if e != nil {
 		return nil, e
 	}

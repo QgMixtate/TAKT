@@ -47,9 +47,12 @@ func newWebhookSender(master []byte) (*WebhookSender, error) {
 	if len(master) < 32 {
 		return nil, errors.New("webhook master key must hold at least 32 bytes")
 	}
-	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 4},
+	return &WebhookSender{master: master, Client: outboundClient()}, nil
+}
+
+func outboundClient() *http.Client {
+	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 4},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} // перенаправления не выполняются
-	return &WebhookSender{master: master, Client: client}, nil
 }
 
 // sender — текущий отправитель (уведомления можно включить из Web во время работы центра).

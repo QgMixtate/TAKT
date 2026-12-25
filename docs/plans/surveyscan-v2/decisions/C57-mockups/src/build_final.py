@@ -12,7 +12,7 @@ def run(script):
     subprocess.run([PY, script], cwd=D, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 # порядок важен: gen28 удаляет 22–26 и 27m, genv3 перезаписывает 22–26 версией 2, gen58 — последним
-run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py"); run("gen16.py"); run("gen18.py"); run("gen24.py"); run("gen25.py")
+run("gen28.py"); run("genv3.py"); run("gen27m.py"); run("gen58.py"); run("genext.py"); run("gen16.py"); run("gen18.py"); run("gen24.py"); run("gen25.py"); run("gen26.py")
 
 spec = importlib.util.spec_from_file_location("g58", D / "gen58.py"); g58 = importlib.util.module_from_spec(spec)
 _p = builtins.print; builtins.print = lambda *a, **k: None
@@ -121,6 +121,8 @@ FILES = [
  ("u-78-panel.html", "78-panel-iz-otcheta", "", ""),
  ("u-79-vhod.html", "79-vhod-edinyy", "", ""),
  ("u-80-edinyy-vhod.html", "80-integracii-edinyy-vhod", "", ""),
+ ("t-81-sbor-ssh.html", "81-obnaruzhenie-nastroit-sbor", "Обнаружение", "1 284"),
+ ("t-82-sbor-wmi.html", "82-obnaruzhenie-sbor-wmi", "Обнаружение", "1 284"),
 ]
 
 NUM = [  # единые демо-цифры: 6 площадок, 1 024 318 хостов, 486 систем

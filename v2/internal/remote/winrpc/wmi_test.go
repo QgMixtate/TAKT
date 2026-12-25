@@ -3,6 +3,7 @@ package winrpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,19 @@ func TestWMIPayloadMatchesWinRM(t *testing.T) {
 	stop()
 	if _, e = payload(ctx, fakeWMI{}); e == nil {
 		t.Fatal("прерванный сбор выдан за полный")
+	}
+}
+
+// №311: отказ сохраняет этап и код, но не текст узла; отказ в правах остаётся отказом в правах.
+func TestWMIFailureCode(t *testing.T) {
+	e := stage("activation", errors.New("PC-7: remote call failed (0x80010110)"))
+	if !errors.Is(e, ErrFailed) || e.Error() != "activation:0x80010110" {
+		t.Fatalf("код отказа: %v", e)
+	}
+	if e = stage("login", errors.New("status 0x80070005")); e != ErrAccess {
+		t.Fatalf("отказ в правах: %v", e)
+	}
+	if e = stage("query", context.DeadlineExceeded); e != ErrNet {
+		t.Fatalf("сеть: %v", e)
 	}
 }

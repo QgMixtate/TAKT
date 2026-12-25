@@ -442,6 +442,27 @@ func digestTitle(rule messaging.MailRule, n int) string {
 	return title + ": " + strconv.Itoa(n)
 }
 
+// mailSubjects — получатели-люди и команды существуют.
+func mailSubjects(ctx context.Context, tx pgx.Tx, tenant string, recipients []messaging.MailRecipient) error {
+	subjects := []string{}
+	for _, x := range recipients {
+		if x.Kind == "subject" {
+			if !identifier.Valid(x.ID) {
+				return domain.Invalid
+			}
+			if !slices.Contains(subjects, x.ID) {
+				subjects = append(subjects, x.ID)
+			}
+		}
+	}
+	var known int
+	e := tx.QueryRow(ctx, "SELECT count(*) FROM responsibility.subjects WHERE tenant_id=$1 AND subject_id=ANY($2::uuid[])", tenant, subjects).Scan(&known)
+	if e == nil && known != len(subjects) {
+		e = domain.Invalid
+	}
+	return e
+}
+
 // planMail — письма одного прохода рассылки.
 func (r *Registry) planMail(ctx context.Context, tx pgx.Tx, p messaging.MailPlan) (time.Time, error) {
 	loc, e := r.mailLocation(ctx, tx, p.Tenant)
@@ -620,6 +641,13 @@ func (r *Registry) mailServer(ctx context.Context, tenant string) (s MailSetting
 // sendLetters отправляет письма одного тенанта одним соединением; обрыв — одно переподключение, дальше повтор позже.
 func (r *Registry) sendLetters(ctx context.Context, jobs []messaging.MailJob) error {
 	tenant := jobs[0].Tenant
+	chat := slices.DeleteFunc(slices.Clone(jobs), func(j messaging.MailJob) bool { return j.Channel == nil })
+	if e := r.sendChats(ctx, chat); e != nil {
+		return e
+	}
+	if jobs = slices.DeleteFunc(slices.Clone(jobs), func(j messaging.MailJob) bool { return j.Channel != nil }); len(jobs) == 0 {
+		return nil
+	}
 	s, password, loc, failure := r.mailServer(ctx, tenant)
 	var c *mailClient
 	if failure == nil {
@@ -818,23 +846,8 @@ func (r *Registry) mailWrite(ctx context.Context, id accessport.Identity, action
 
 func (r *Registry) MailRuleSave(ctx context.Context, id accessport.Identity, rule messaging.MailRule) error {
 	return r.mailWrite(ctx, id, "messaging.mail_rule_saved", "mail_rule", func(tx pgx.Tx) (string, error) {
-		subjects := []string{}
-		for _, x := range rule.Recipients {
-			if x.Kind == "subject" {
-				if !identifier.Valid(x.ID) {
-					return "", domain.Invalid
-				}
-				if !slices.Contains(subjects, x.ID) {
-					subjects = append(subjects, x.ID)
-				}
-			}
-		}
-		var known int
-		if e := tx.QueryRow(ctx, "SELECT count(*) FROM responsibility.subjects WHERE tenant_id=$1 AND subject_id=ANY($2::uuid[])", id.TenantID, subjects).Scan(&known); e != nil {
+		if e := mailSubjects(ctx, tx, id.TenantID, rule.Recipients); e != nil {
 			return "", e
-		}
-		if known != len(subjects) {
-			return "", domain.Invalid
 		}
 		return (messaging.Mail{}).SaveRule(ctx, tx, id.TenantID, id.UserID, rule)
 	})

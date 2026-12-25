@@ -1638,7 +1638,7 @@ button.chip{cursor:pointer}
 .rep-f{display:grid;grid-template-columns:82px minmax(0,1fr);gap:8px;align-items:start;font-size:13px}.rep-f>span{color:var(--muted);padding-top:7px}
 .rep-f textarea{resize:vertical}
 .rep-side{display:flex;flex-direction:column;gap:8px;min-width:0}.rep-check{display:flex;gap:7px;align-items:center;font-size:13px}
-.mk .rep-paper{padding:28px 32px;max-width:1100px}
+.rep-paper{display:grid;gap:12px;justify-items:start}.rep-paper .rep-sheet{padding:28px 32px;width:100%;max-width:794px;min-width:0}.rep-paper .rep-sheet.rep-wide{max-width:1123px}
 .mk .rep-paper h1,.mk .rep-paper h2,.mk .rep-paper h3{padding:0;border:0}.mk .rep-block>.a{align-self:flex-start}
 .mk .rep-paper h1,.rep-paper h1{font-size:22px;letter-spacing:0;margin:0 0 14px}.mk .rep-paper h2,.rep-paper h2{font-size:18px;margin:20px 0 8px}.mk .rep-paper h3,.rep-paper h3{font-size:15px;margin:18px 0 8px}
 .rep-paper img{max-width:100%;height:auto;display:block}.rep-scroll{overflow-x:auto}
@@ -1649,7 +1649,7 @@ button.chip{cursor:pointer}
 .rep-maps{position:absolute;left:-20000px;top:0;width:1200px;visibility:hidden}
 label.btn.off{opacity:.55;pointer-events:none}
 @media(max-width:1100px){.rep-grid{grid-template-columns:1fr}}
-@media print{@page wide{size:A4 landscape;margin:14mm}#act-print-root .rep-wide{page:wide}#act-print-root .rep-scroll{overflow:visible}#act-print-root .rep-paper table{font-size:9pt}#act-print-root .rep-bar i{print-color-adjust:exact}#act-print-root img{max-height:170mm;object-fit:contain}}
+@media print{@page wide{size:A4 landscape;margin:14mm}#act-print-root .rep-paper{display:block}#act-print-root .rep-sheet{padding:0;border:0;box-shadow:none;max-width:none}#act-print-root .rep-wide{page:wide}#act-print-root .rep-scroll{overflow:visible}#act-print-root .rep-paper table{font-size:9pt}#act-print-root .rep-bar i{print-color-adjust:exact}#act-print-root img{max-height:170mm;object-fit:contain}}
 /* S3, макеты 74–75 — письма */
 .mk .mail-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:12px;align-items:start}
 .mk .mail-form{padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:11px 14px}.mk .mail-form .w{grid-column:1/-1}.mk .mail-form .drop>button{width:100%;text-align:left}
@@ -1689,3 +1689,5 @@ label.btn.off{opacity:.55;pointer-events:none}
 .mk .sw.on{background:var(--blue)}.mk .sw.on:after{left:14px}
 .mk .sw-row{display:flex;gap:8px;align-items:center;font-size:12.5px}
 .mk .plain-cell{border:0;background:none;padding:0;color:inherit;text-align:left}
+.mk .view-rules>div{align-items:center}.mk .view-rules>div>span{display:flex;gap:6px;align-items:center;min-width:0}.mk .view-rules>div.sel{background:var(--blue-soft,#EDF6FB)}
+.mk .view-cond{position:relative;margin-top:8px}.mk .view-cond .fpanel{position:static;width:100%;box-sizing:border-box;flex-direction:column;box-shadow:none}.mk .view-cond .fp-fields{flex:none;border-right:0;border-bottom:1px solid var(--line-2)}.mk .view-cond .fp-values{flex:none;min-width:0}
