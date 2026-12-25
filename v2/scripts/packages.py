@@ -73,17 +73,39 @@ def require_version(binary, version):
         raise SystemExit(f'{binary}: версия не {version} — пересоберите: make build VERSION={version} && make rust VERSION={version}')
 
 
-def windows(kind, dist, version, out):
-    """MSI (wixl) и zip (только .exe) для Windows x64."""
+# C56.01: MSI takt-* заменяет SurveyScan * (тот же UpgradeCode; прежний продукт удалён до установки) — регистрация,
+# ключи и очередь из %ProgramData%\SurveyScan\<компонент> переносятся один раз, пути в *.json — на %ProgramData%\TAKT.
+# Копирование, затем удаление прежнего: при ошибке данные остаются на прежнем месте, установка откатывается.
+MIGRATE = r"""$ErrorActionPreference = 'Stop'
+$o = Join-Path $env:ProgramData 'SurveyScan\{kind}'; $n = Join-Path $env:ProgramData 'TAKT\{kind}'
+if ((Test-Path -LiteralPath (Join-Path $o '{config}')) -and -not (Test-Path -LiteralPath (Join-Path $n '{config}'))) {
+  New-Item -ItemType Directory -Force -Path $n | Out-Null
+  Copy-Item -Path (Join-Path $o '*') -Destination $n -Recurse -Force
+  Get-ChildItem -LiteralPath $n -Filter *.json -File | ForEach-Object {
+    $t = [IO.File]::ReadAllText($_.FullName)
+    [IO.File]::WriteAllText($_.FullName, ($t -replace '(?i)\\\\SurveyScan\\\\', '\\TAKT\\'))
+  }
+  Remove-Item -LiteralPath $o -Recurse -Force
+  $v = Split-Path $o; if (-not (Get-ChildItem -Force -LiteralPath $v)) { Remove-Item -LiteralPath $v -Force }
+}
+"""
+CONFIGS = {'agent': 'config.json', 'collector': 'collector.json'}
+
+
+def windows(kind, dist, version, out, wxs=ROOT / 'packaging/windows', name=None):
+    """MSI (wixl) и zip (только .exe) для Windows x64. wxs, name — для проверок замены прежнего MSI (--legacy)."""
     rel, var = WINDOWS[kind]
     exe = (dist / rel).resolve()
     if not exe.is_file():
         raise SystemExit(f'нет {exe} (make build / make rust)')
     require_version(exe, version)
-    name = f'takt-{kind}'  # C56.01: имя файла; служба и каталоги Windows — прежние (SurveyscanAgent, %ProgramData%\SurveyScan)
+    name = name or f'takt-{kind}'
     msi = out / f'{name}_{version}_windows_x64.msi'
+    migrate = out / f'.migrate-{kind}.ps1'
+    migrate.write_text(MIGRATE.replace('{kind}', kind).replace('{config}', CONFIGS[kind]), encoding='utf-8-sig')  # BOM: PowerShell 5.1
     p = subprocess.run([os.environ.get('WIXL', 'wixl'), '-a', 'x64', '-D', f'MsiVersion={msi_version(version)}', '-D', f'Version={version}',
-                        '-D', f'{var}={exe}', '-o', str(msi), str(ROOT / f'packaging/windows/{kind}.wxs')], capture_output=True, text=True, timeout=600)
+                        '-D', f'{var}={exe}', '-D', f'MigrateScript={migrate}', '-o', str(msi), str(wxs / f'{kind}.wxs')], capture_output=True, text=True, timeout=600)
+    migrate.unlink()
     if p.returncode != 0 or not msi.is_file():
         sys.stderr.write(p.stdout + p.stderr)
         raise SystemExit(f'wixl {kind}: код {p.returncode}')
@@ -234,9 +256,9 @@ LEGACY_PACKAGING_REV = '4e241b3'
 
 
 def legacy_packaging(dest):
-    """packaging/linux прежнего выпуска (surveyscan-agent, surveyscan-collector) из git в dest."""
+    """packaging/linux прежнего выпуска (surveyscan-agent, surveyscan-collector) из git в dest; packaging/windows — рядом."""
     dest.mkdir(parents=True, exist_ok=True)
-    tar = subprocess.run(['git', 'archive', LEGACY_PACKAGING_REV, 'packaging/linux/agent', 'packaging/linux/collector'],
+    tar = subprocess.run(['git', 'archive', LEGACY_PACKAGING_REV, 'packaging/linux/agent', 'packaging/linux/collector', 'packaging/windows'],
                          cwd=ROOT, capture_output=True, check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         t.extractall(dest, filter='data')
@@ -261,6 +283,8 @@ def tarball(kind, binary, version, out, mtime, packaging=PACKAGING, name=None):
 
 
 def build(version, dist, out, with_windows=True, only_windows=False, packaging=PACKAGING):
+    # прежняя упаковка (legacy_packaging) — и прежние MSI: packaging/windows рядом, файлы surveyscan-*
+    legacy = {} if packaging == PACKAGING else {'wxs': packaging.parent / 'windows'}
     pv = package_version(version)
     out.mkdir(parents=True, exist_ok=True)
     for old in out.iterdir():
@@ -270,7 +294,7 @@ def build(version, dist, out, with_windows=True, only_windows=False, packaging=P
     produced = []
     for kind, rel in COMPONENTS.items():
         if only_windows:
-            windows(kind, dist, version, out)
+            windows(kind, dist, version, out, **legacy, name=f'surveyscan-{kind}' if legacy else None)
             continue
         binary = (dist / rel).resolve()
         if not binary.is_file():
@@ -292,7 +316,7 @@ def build(version, dist, out, with_windows=True, only_windows=False, packaging=P
         rendered.unlink()
         produced.append(tarball(kind, binary, version, out, mtime, packaging, re.search(r'^name: (\S+)$', config, re.M).group(1)))
         if with_windows:
-            windows(kind, dist, version, out)
+            windows(kind, dist, version, out, **legacy, name=f'surveyscan-{kind}' if legacy else None)
     # Rust-portable — один файл без установки (C52.03): кладётся рядом с пакетами для раздачи из Web
     for rel, target in (('rust/linux/surveyscan-portable', f'surveyscan-portable_{version}_linux_amd64'),
                         ('rust/windows/surveyscan-portable.exe', f'surveyscan-portable_{version}_windows_x64.exe')):
@@ -320,6 +344,7 @@ def main():
     a.add_argument('--only-windows', action='store_true', help='только MSI и zip (сборка без Linux-бинарников)')
     a.add_argument('--any-binary-version', action='store_true',
                    help='только для тестовых сборок CI: не сверять версию бинарников с --version (№190)')
+    a.add_argument('--legacy', action='store_true', help='C56.01, только для CI: пакеты прежнего выпуска surveyscan-* (упаковка из git)')
     a.add_argument('--center', action='store_true', help='C56.01: пакеты центра takt-* (вместо агента и collector)')
     a.add_argument('--web', type=Path, default=ROOT / 'web/dist', help='для --center: собранный Web')
     a.add_argument('--thirdparty', type=Path, default=ROOT / '.dist/thirdparty', help='для --center: bao и victoria-metrics-prod')
@@ -328,7 +353,9 @@ def main():
     SKIP_VERSION_CHECK = o.any_binary_version
     if o.center:
         return center(o.version, o.dist, o.web, o.thirdparty, o.output or o.dist / 'center-packages')
-    build(o.version, o.dist, o.output or o.dist / 'packages', not o.no_windows, o.only_windows)
+    out = o.output or o.dist / 'packages'
+    packaging = legacy_packaging(out.parent / '.legacy-packaging') if o.legacy else PACKAGING
+    build(o.version, o.dist, out, not o.no_windows, o.only_windows, packaging)
 
 
 if __name__ == '__main__':

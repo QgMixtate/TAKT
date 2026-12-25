@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- C52.04: MSI collector (Go) для Windows x64. Собирает scripts/packages.py через wixl (msitools).
-     C56.01: файл — takt-*; UpgradeCode, служба, exe и %ProgramData%\SurveyScan — прежние (обновление на месте без переноса регистрации).
+     C56.01: takt-collector.exe, служба TaktCollector, %ProgramFiles%\TAKT, %ProgramData%\TAKT; UpgradeCode — прежний: MSI заменяет
+     SurveyScan Collector, регистрация из %ProgramData%\SurveyScan\collector переносится один раз (MigrateData, пути в *.json — на новые).
      Тихая установка: msiexec /i takt-collector_ВЕРСИЯ_windows_x64.msi /qn CENTER_URL=https://… CENTER_FINGERPRINT=… REG_CODE=… [LISTEN=0.0.0.0:8443]
-     Без REG_CODE служба ставится, но не запускается (позже: surveyscan-collector register …, затем start-service).
+     Без REG_CODE служба ставится, но не запускается (позже: takt-collector register …, затем start-service).
      Входящие подключения агентов разрешаются правилом брандмауэра Windows для программы collector.
-     Удаление оставляет регистрацию, ключи и очередь (%ProgramData%\SurveyScan\collector); REMOVE_DATA=1 — удаляет и их. -->
+     Удаление оставляет регистрацию, ключи и очередь (%ProgramData%\TAKT\collector); REMOVE_DATA=1 — удаляет и их. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="SurveyScan Collector" Language="1033" Codepage="1251" Version="$(var.MsiVersion)"
+  <Product Id="*" Name="TAKT Collector" Language="1033" Codepage="1251" Version="$(var.MsiVersion)"
            Manufacturer="ТАКТ" UpgradeCode="6C7A3D1E-52A4-4C0B-9A51-0D4A7E52C411">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
-             Description="SurveyScan collector (Go)" Comments="C52.04 $(var.Version)"/>
+             Description="TAKT collector (Go)" Comments="C52.04 $(var.Version)"/>
     <Media Id="1" Cabinet="collector.cab" EmbedCab="yes"/>
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Установлена более новая версия SurveyScan Collector."/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Установлена более новая версия TAKT Collector."/>
 
     <Property Id="CENTER_URL" Secure="yes"/>
     <Property Id="CENTER_FINGERPRINT" Secure="yes"/>
@@ -23,22 +24,23 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="VendorDir" Name="SurveyScan">
+        <Directory Id="VendorDir" Name="TAKT">
           <Directory Id="INSTALLDIR" Name="Collector">
-            <Component Id="CollectorExe" Guid="8B0F5C1A-52A4-4D3E-8F11-6A2C0E52C412" Win64="yes">
-              <File Id="CollectorExe" Name="surveyscan-collector.exe" Source="$(var.CollectorExe)" KeyPath="yes"/>
-              <ServiceInstall Id="CollectorService" Name="SurveyscanCollector" DisplayName="SurveyScan Collector"
+            <Component Id="CollectorExe" Guid="1C290C72-5130-4636-8227-B1ACAC818520" Win64="yes">
+              <File Id="CollectorExe" Name="takt-collector.exe" Source="$(var.CollectorExe)" KeyPath="yes"/>
+              <File Id="Migrate" Name="migrate.ps1" Source="$(var.MigrateScript)"/>
+              <ServiceInstall Id="CollectorService" Name="TaktCollector" DisplayName="TAKT Collector"
                               Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
-                              Arguments="service --name SurveyscanCollector --config &quot;[CommonAppDataFolder]SurveyScan\collector\collector.json&quot;"/>
-              <ServiceControl Id="CollectorServiceControl" Name="SurveyscanCollector" Stop="both" Remove="uninstall" Wait="yes"/>
+                              Arguments="service --name TaktCollector --config &quot;[CommonAppDataFolder]TAKT\collector\collector.json&quot;"/>
+              <ServiceControl Id="CollectorServiceControl" Name="TaktCollector" Stop="both" Remove="uninstall" Wait="yes"/>
             </Component>
           </Directory>
         </Directory>
       </Directory>
       <Directory Id="CommonAppDataFolder">
-        <Directory Id="DataVendorDir" Name="SurveyScan">
+        <Directory Id="DataVendorDir" Name="TAKT">
           <Directory Id="DATADIR" Name="collector">
-            <Component Id="DataDir" Guid="8B0F5C1A-52A4-4D3E-8F11-6A2C0E52C413" Win64="yes">
+            <Component Id="DataDir" Guid="14771C09-FBBE-4BC2-804A-6109D1720F7D" Win64="yes">
               <CreateFolder/>
             </Component>
           </Directory>
@@ -52,22 +54,28 @@
     </Feature>
 
     <CustomAction Id="Register" FileKey="CollectorExe" Execute="deferred" Impersonate="no" Return="check"
-                  ExeCommand="register --if-unregistered --center &quot;[CENTER_URL]&quot; --fingerprint &quot;[CENTER_FINGERPRINT]&quot; --code &quot;[REG_CODE]&quot; --listen &quot;[LISTEN]&quot; --dir &quot;[CommonAppDataFolder]SurveyScan\collector&quot; --state &quot;[CommonAppDataFolder]SurveyScan\collector\state&quot;"/>
+                  ExeCommand="register --if-unregistered --center &quot;[CENTER_URL]&quot; --fingerprint &quot;[CENTER_FINGERPRINT]&quot; --code &quot;[REG_CODE]&quot; --listen &quot;[LISTEN]&quot; --dir &quot;[CommonAppDataFolder]TAKT\collector&quot; --state &quot;[CommonAppDataFolder]TAKT\collector\state&quot;"/>
     <CustomAction Id="StartIfRegistered" FileKey="CollectorExe" Execute="deferred" Impersonate="no" Return="check"
-                  ExeCommand="start-service --name SurveyscanCollector --config &quot;[CommonAppDataFolder]SurveyScan\collector\collector.json&quot;"/>
+                  ExeCommand="start-service --name TaktCollector --config &quot;[CommonAppDataFolder]TAKT\collector\collector.json&quot;"/>
     <!-- системные программы — из системного каталога (не из PATH) -->
     <CustomAction Id="SetSystemCmd" Property="SYSTEMCMD" Value="[SystemFolder]cmd.exe"/>
+    <!-- C56.01: перенос регистрации прежнего SurveyScan (migrate.ps1 из scripts/packages.py MIGRATE) -->
+    <CustomAction Id="SetSystemPs" Property="SYSTEMPS" Value="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe"/>
+    <CustomAction Id="MigrateData" Property="SYSTEMPS" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#Migrate]&quot;"/>
     <CustomAction Id="SetNetsh" Property="SYSTEMNETSH" Value="[SystemFolder]netsh.exe"/>
     <CustomAction Id="FirewallAdd" Property="SYSTEMNETSH" Execute="deferred" Impersonate="no" Return="ignore"
-                  ExeCommand="advfirewall firewall add rule name=&quot;SurveyScan Collector&quot; dir=in action=allow program=&quot;[#CollectorExe]&quot; enable=yes profile=any"/>
+                  ExeCommand="advfirewall firewall add rule name=&quot;TAKT Collector&quot; dir=in action=allow program=&quot;[#CollectorExe]&quot; enable=yes profile=any"/>
     <CustomAction Id="FirewallDelete" Property="SYSTEMNETSH" Execute="deferred" Impersonate="no" Return="ignore"
-                  ExeCommand="advfirewall firewall delete rule name=&quot;SurveyScan Collector&quot;"/>
+                  ExeCommand="advfirewall firewall delete rule name=&quot;TAKT Collector&quot;"/>
     <CustomAction Id="RemoveData" Property="SYSTEMCMD" Execute="deferred" Impersonate="no" Return="ignore"
-                  ExeCommand="/d /c rmdir /s /q &quot;[CommonAppDataFolder]SurveyScan\collector&quot;"/>
+                  ExeCommand="/d /c rmdir /s /q &quot;[CommonAppDataFolder]TAKT\collector&quot;"/>
 
     <!-- номера заданы явно: wixl при цепочках After переставлял RemoveExistingProducts (ошибка 2613) -->
     <InstallExecuteSequence>
       <Custom Action="SetSystemCmd" Sequence="790">1</Custom>
+      <Custom Action="SetSystemPs" Sequence="792">1</Custom>
+      <Custom Action="MigrateData" Sequence="5700">NOT REMOVE~="ALL"</Custom>
       <Custom Action="SetNetsh" Sequence="791">1</Custom>
       <!-- удаление правила и при установке: повтор/восстановление не плодит дубликаты -->
       <Custom Action="FirewallDelete" Sequence="1901">1</Custom>

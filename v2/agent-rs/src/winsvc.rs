@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST;
 use windows_sys::Win32::System::Services::*;
 
-pub const DEFAULT_NAME: &str = "SurveyscanAgent";
+pub const DEFAULT_NAME: &str = "TaktAgent"; // C56.01: служба MSI takt-agent
 
 pub static STOP: AtomicBool = AtomicBool::new(false);
 static STATUS: AtomicIsize = AtomicIsize::new(0);

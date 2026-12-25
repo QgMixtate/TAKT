@@ -20,6 +20,8 @@ jobs:
         working-directory: v2
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # C56.01: упаковка прежнего выпуска (--legacy) — из git
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
@@ -39,6 +41,7 @@ jobs:
         run: |
           python3 scripts/packages.py --any-binary-version --version 0.0.0-c13 --only-windows --output .dist/msi/v1
           python3 scripts/packages.py --any-binary-version --version 0.0.0-c13.1 --only-windows --output .dist/msi/v2
+          python3 scripts/packages.py --any-binary-version --legacy --version 0.0.0-c12 --only-windows --output .dist/msi/v0
           msiinfo export .dist/msi/v1/takt-agent_0.0.0-c13_windows_x64.msi Property | grep -q 'MsiHiddenProperties	REG_CODE'
       - uses: actions/upload-artifact@v4
         with:
@@ -57,7 +60,7 @@ jobs:
           path: msi
       - name: MSI on clean Windows Server 2022 — rollback on failed registration, silent install, upgrade, uninstall, REMOVE_DATA (C52-04)
         shell: pwsh
-        run: v2/scripts/msi_check.ps1 -V1 msi/v1 -V2 msi/v2
+        run: v2/scripts/msi_check.ps1 -V1 msi/v1 -V2 msi/v2 -V0 msi/v0
       - name: msiexec logs on failure (test registration codes only)
         if: failure()
         uses: actions/upload-artifact@v4

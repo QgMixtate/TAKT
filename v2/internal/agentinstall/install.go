@@ -166,12 +166,12 @@ func (m *Manager) Run(ctx context.Context, c claim) Report {
 }
 
 // spec — что ставится: пакет, каталог настроек, ключ адреса регистрации, служба Linux и Windows. C56.01: пакеты Linux —
-// takt-*, служба Windows — прежнего имени (MSI с прежним UpgradeCode).
+// takt-*, службы Windows — TaktAgent, TaktCollector.
 type spec struct{ name, urlKey, winService string }
 
 var (
-	agentSpec     = spec{"takt-agent", "COLLECTOR_URL", "SurveyscanAgent"}
-	collectorSpec = spec{"takt-collector", "CENTER_URL", "SurveyscanCollector"}
+	agentSpec     = spec{"takt-agent", "COLLECTOR_URL", "TaktAgent"}
+	collectorSpec = spec{"takt-collector", "CENTER_URL", "TaktCollector"}
 )
 
 // Direct — установка, которую выполняет центр («Источники → Установить удалённо», решение 16.12): агент (регистрация

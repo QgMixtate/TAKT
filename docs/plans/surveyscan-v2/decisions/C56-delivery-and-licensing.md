@@ -172,8 +172,10 @@
 - **Шаг 2 (сделан):** `takt-agent`, `takt-collector` — бинарники `/usr/bin/takt-*`, службы, `takt-*-setup`, пользователи,
   `/etc|/var/lib/takt-*`; deb `Conflicts`+`Replaces`, rpm `Obsoletes` прежних `surveyscan-*`. postinstall один раз
   переносит регистрацию, ключи и очередь, переписывает пути в `/etc/takt-*/*.json`, останавливает прежнюю службу,
-  удаляет прежнего пользователя. MSI — файл `takt-*`, прежний UpgradeCode; служба, exe и `%ProgramData%\SurveyScan` на
-  Windows — прежние (без переноса). Каталог установщиков (`release.py`), Web «Установка», установка с центра и с
+  удаляет прежнего пользователя. MSI (решение 25.12 «Windows тоже takt») — `takt-*.exe`, службы `TaktAgent`/`TaktCollector`,
+  `%ProgramFiles%\TAKT`, `%ProgramData%\TAKT`, прежний UpgradeCode: прежний продукт удаляется до установки, `migrate.ps1`
+  (MigrateData, до регистрации и запуска) один раз переносит регистрацию и очередь из `%ProgramData%\SurveyScan`,
+  переписывает пути в `*.json`; проверка — `msi_check.ps1 -V0` на Windows Server 2022 (прежний MSI — из git). Каталог установщиков (`release.py`), Web «Установка», установка с центра и с
   коллектора (`agentinstall`), boot/release/web smoke — на новые имена. Протокол не менялся: `User-Agent`
   (`surveyscan-agent/…`) — прежний, его разбирает центр (№193). Проверки: `package_smoke` — прежний пакет с регистрацией
   → `takt-*` на Debian 12, Ubuntu 24.04, Rocky 8/9, Alt p10/p11 (упаковка прежнего выпуска — из git, `4e241b3`);

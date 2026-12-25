@@ -37,7 +37,7 @@ func (f *fakeWindows) Start(_ context.Context, name, cmd string) error {
 	f.started, f.script = cmd, string(f.files[`Temp\`+name+".cmd"])
 	f.files[`Temp\`+name+".code"] = []byte(f.code + "\r\n")
 	if f.code == "0" {
-		f.services["SurveyscanAgent"] = true
+		f.services["TaktAgent"] = true
 	}
 	return nil
 }

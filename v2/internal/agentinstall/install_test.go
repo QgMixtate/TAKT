@@ -175,7 +175,7 @@ func TestLinuxInstallFailures(t *testing.T) {
 }
 
 // Windows: только HTTPS 5986; MSI частями base64, сверка SHA-256, msiexec с COLLECTOR_URL/CENTER_FINGERPRINT/REG_CODE,
-// служба SurveyscanAgent; отпечаток сертификата при первом подключении — в отчёт.
+// служба TaktAgent; отпечаток сертификата при первом подключении — в отчёт.
 func TestWindowsInstall(t *testing.T) {
 	msi := []byte(strings.Repeat("M", 120<<10)) // три части по 48 КБ
 	p := pkg("windows", "msi", msi)
@@ -260,7 +260,7 @@ func TestTickReports(t *testing.T) {
 }
 
 // Решение 16.12: центр ставит collector сам — CENTER_URL в register.env, каталог и служба collector; Windows —
-// MSI collector с CENTER_URL и проверка службы SurveyscanCollector. Неизвестный компонент — invalid_job.
+// MSI collector с CENTER_URL и проверка службы TaktCollector. Неизвестный компонент — invalid_job.
 func TestDirectCollectorInstall(t *testing.T) {
 	deb, msi := []byte("collector-deb"), []byte("collector-msi")
 	sh := &fakeShell{stdins: map[string][]byte{}}
@@ -288,7 +288,7 @@ func TestDirectCollectorInstall(t *testing.T) {
 			return pm.SHA256, nil
 		case strings.Contains(s, "msiexec"):
 			return "0", nil
-		case strings.Contains(s, "Get-Service -Name SurveyscanCollector"):
+		case strings.Contains(s, "Get-Service -Name TaktCollector"):
 			return "Running", nil
 		case strings.Contains(s, "/api/v1/registration/ca"):
 			return caJSON, nil

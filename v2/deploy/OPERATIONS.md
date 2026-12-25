@@ -308,13 +308,14 @@ Match User scanprobe Address 10.170.108.2
    обновление пакета сохраняет регистрацию; `apt purge` удаляет регистрацию, ключи и очередь. C56.01: `takt-agent` и
    `takt-collector` заменяют прежние `surveyscan-agent`/`surveyscan-collector` (`apt install`/`dnf install` нового пакета):
    регистрация, ключи и очередь переносятся из `/etc|/var/lib/surveyscan-*` в `/etc|/var/lib/takt-*` без повторной
-   регистрации, прежние пакет, служба и пользователь удаляются. Windows: MSI `takt-*` с прежним UpgradeCode обновляет
-   установку на месте (служба, каталоги — прежние).
+   регистрации, прежние пакет, служба и пользователь удаляются. Windows: MSI `takt-*` с прежним UpgradeCode заменяет
+   SurveyScan Agent/Collector — служба `TaktAgent`/`TaktCollector`, `%ProgramFiles%\TAKT`, регистрация переносится из
+   `%ProgramData%\SurveyScan\…` в `%ProgramData%\TAKT\…` (пути в настройке — на новые).
 3. **Windows (MSI, тихо или GPO):** `msiexec /i takt-agent_<версия>_windows_x64.msi /qn COLLECTOR_URL=https://<collector>:8443
    CENTER_FINGERPRINT=<отпечаток> REG_CODE=<код>`; collector — `CENTER_URL=…` (и `LISTEN=0.0.0.0:8443`). Ошибка
    регистрации (неверный отпечаток, код, нет связи) — установка откатывается; код в журнал msiexec не пишется.
-   Без `REG_CODE` служба ставится, но не запускается: позже `surveyscan-agent register …` и `surveyscan-agent start-service
-   --config "%ProgramData%\SurveyScan\agent\config.json"`. Удаление оставляет регистрацию в `%ProgramData%\SurveyScan`;
+   Без `REG_CODE` служба ставится, но не запускается: позже `takt-agent register …` и `takt-agent start-service
+   --config "%ProgramData%\TAKT\agent\config.json"`. Удаление оставляет регистрацию в `%ProgramData%\TAKT`;
    `msiexec /x … REMOVE_DATA=1` — удаляет и её. Файлы без подписи Authenticode (решение C52.05): при ручном запуске
    SmartScreen может предупредить — сверьте SHA-256 из Web; для GPO предупреждения нет.
 4. **Порт центра для установщиков в сети** (collector регистрируется по `https://<центр>:<порт>`): сузьте его до сети
@@ -565,7 +566,7 @@ surveyscanctl device ignore  --context-file CTX --network SEGMENT --ips 10.0.0.1
   `/etc/takt-agent/` и установка пакета (`dpkg -i` / `rpm -U`) — служба регистрации ставит агент через этот
   collector; проверка `systemctl is-active takt-agent` (до 2 мин).
 - Windows (WinRM HTTPS 5986, NTLM; сертификат — закреплённый или при первом подключении): 64-бит, MSI частями,
-  сверка SHA-256, `msiexec /i … /qn COLLECTOR_URL=… CENTER_FINGERPRINT=… REG_CODE=…`, служба `SurveyscanAgent` — Running.
+  сверка SHA-256, `msiexec /i … /qn COLLECTOR_URL=… CENTER_FINGERPRINT=… REG_CODE=…`, служба `TaktAgent` — Running.
 - Итог — шаг (`connect`, `check`, `download`, `upload`, `install`, `verify`) и код проблемы (`auth_failed`,
   `host_key_changed`, `unsupported_platform`, `no_package_manager`, `package_unavailable`, `install_failed`,
   `service_not_started`, …); текст от узла не передаётся. В списке установок — источник агента после регистрации кодом.

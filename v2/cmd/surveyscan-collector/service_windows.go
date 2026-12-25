@@ -13,8 +13,8 @@ import (
 	"github.com/QgMixtate/surveyscan/v2/internal/platform/winservice"
 )
 
-// Имя службы collector в SCM; его создаёт MSI (C52.04), агент — SurveyscanAgent.
-const defaultServiceName = "SurveyscanCollector"
+// Имя службы collector в SCM; его создаёт MSI (C52.04, C56.01 — Takt*), агент — TaktAgent.
+const defaultServiceName = "TaktCollector"
 
 // runServiceCommand — служба Windows (C52.04): `service` — вход SCM, `start-service` — запуск только
 // у зарегистрированного collector (есть конфигурация), иначе — подсказка без ошибки (MSI без кода).

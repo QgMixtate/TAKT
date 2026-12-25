@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- C52.04: MSI агента (Rust) для Windows x64. Собирает scripts/packages.py через wixl (msitools).
-     C56.01: файл — takt-*; UpgradeCode, служба, exe и %ProgramData%\SurveyScan — прежние (обновление на месте без переноса регистрации).
+     C56.01: takt-agent.exe, служба TaktAgent, %ProgramFiles%\TAKT, %ProgramData%\TAKT; UpgradeCode — прежний: MSI заменяет
+     SurveyScan Agent, регистрация из %ProgramData%\SurveyScan\agent переносится один раз (MigrateData, пути в *.json — на новые).
      Тихая установка и GPO: msiexec /i takt-agent_ВЕРСИЯ_windows_x64.msi /qn COLLECTOR_URL=https://… CENTER_FINGERPRINT=… REG_CODE=…
-     Без REG_CODE служба ставится, но не запускается (регистрация позже: surveyscan-agent register …, затем start-service).
-     Удаление оставляет регистрацию и очередь (%ProgramData%\SurveyScan\agent); REMOVE_DATA=1 — удаляет и их. -->
+     Без REG_CODE служба ставится, но не запускается (регистрация позже: takt-agent register …, затем start-service).
+     Удаление оставляет регистрацию и очередь (%ProgramData%\TAKT\agent); REMOVE_DATA=1 — удаляет и их. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="SurveyScan Agent" Language="1033" Codepage="1251" Version="$(var.MsiVersion)"
+  <Product Id="*" Name="TAKT Agent" Language="1033" Codepage="1251" Version="$(var.MsiVersion)"
            Manufacturer="ТАКТ" UpgradeCode="6C7A3D1E-52A4-4C0B-9A51-0D4A7E52C401">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
-             Description="SurveyScan agent (Rust)" Comments="C52.04 $(var.Version)"/>
+             Description="TAKT agent (Rust)" Comments="C52.04 $(var.Version)"/>
     <Media Id="1" Cabinet="agent.cab" EmbedCab="yes"/>
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Установлена более новая версия SurveyScan Agent."/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Установлена более новая версия TAKT Agent."/>
 
     <Property Id="COLLECTOR_URL" Secure="yes"/>
     <Property Id="CENTER_FINGERPRINT" Secure="yes"/>
@@ -22,23 +23,24 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="VendorDir" Name="SurveyScan">
+        <Directory Id="VendorDir" Name="TAKT">
           <Directory Id="INSTALLDIR" Name="Agent">
-            <Component Id="AgentExe" Guid="8B0F5C1A-52A4-4D3E-8F11-6A2C0E52C402" Win64="yes">
-              <File Id="AgentExe" Name="surveyscan-agent.exe" Source="$(var.AgentExe)" KeyPath="yes"/>
-              <ServiceInstall Id="AgentService" Name="SurveyscanAgent" DisplayName="SurveyScan Agent"
+            <Component Id="AgentExe" Guid="21910FBA-3654-4A35-A483-AE515A607ABD" Win64="yes">
+              <File Id="AgentExe" Name="takt-agent.exe" Source="$(var.AgentExe)" KeyPath="yes"/>
+              <File Id="Migrate" Name="migrate.ps1" Source="$(var.MigrateScript)"/>
+              <ServiceInstall Id="AgentService" Name="TaktAgent" DisplayName="TAKT Agent"
                               Description="Постоянный агент инвентаризации (C52)" Type="ownProcess" Start="auto"
                               ErrorControl="normal" Account="LocalSystem"
-                              Arguments="service --name SurveyscanAgent --config &quot;[CommonAppDataFolder]SurveyScan\agent\config.json&quot;"/>
-              <ServiceControl Id="AgentServiceControl" Name="SurveyscanAgent" Stop="both" Remove="uninstall" Wait="yes"/>
+                              Arguments="service --name TaktAgent --config &quot;[CommonAppDataFolder]TAKT\agent\config.json&quot;"/>
+              <ServiceControl Id="AgentServiceControl" Name="TaktAgent" Stop="both" Remove="uninstall" Wait="yes"/>
             </Component>
           </Directory>
         </Directory>
       </Directory>
       <Directory Id="CommonAppDataFolder">
-        <Directory Id="DataVendorDir" Name="SurveyScan">
+        <Directory Id="DataVendorDir" Name="TAKT">
           <Directory Id="DATADIR" Name="agent">
-            <Component Id="DataDir" Guid="8B0F5C1A-52A4-4D3E-8F11-6A2C0E52C403" Win64="yes">
+            <Component Id="DataDir" Guid="969D290C-339D-4E50-8469-636582B49783" Win64="yes">
               <CreateFolder/>
             </Component>
           </Directory>
@@ -53,19 +55,25 @@
 
     <!-- регистрация по коду: от SYSTEM, до запуска службы; ошибка (неверный отпечаток, код) — откат установки -->
     <CustomAction Id="Register" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check"
-                  ExeCommand="register --if-unregistered --collector &quot;[COLLECTOR_URL]&quot; --fingerprint &quot;[CENTER_FINGERPRINT]&quot; --code &quot;[REG_CODE]&quot; --config &quot;[CommonAppDataFolder]SurveyScan\agent\config.json&quot; --state &quot;[CommonAppDataFolder]SurveyScan\agent\state&quot;"/>
+                  ExeCommand="register --if-unregistered --collector &quot;[COLLECTOR_URL]&quot; --fingerprint &quot;[CENTER_FINGERPRINT]&quot; --code &quot;[REG_CODE]&quot; --config &quot;[CommonAppDataFolder]TAKT\agent\config.json&quot; --state &quot;[CommonAppDataFolder]TAKT\agent\state&quot;"/>
     <CustomAction Id="StartIfRegistered" FileKey="AgentExe" Execute="deferred" Impersonate="no" Return="check"
-                  ExeCommand="start-service --name SurveyscanAgent --config &quot;[CommonAppDataFolder]SurveyScan\agent\config.json&quot;"/>
+                  ExeCommand="start-service --name TaktAgent --config &quot;[CommonAppDataFolder]TAKT\agent\config.json&quot;"/>
     <!-- REMOVE_DATA=1: удаление регистрации, ключей и очереди (cmd.exe из системного каталога, путь — фиксированный) -->
     <CustomAction Id="SetSystemCmd" Property="SYSTEMCMD" Value="[SystemFolder]cmd.exe"/>
+    <!-- C56.01: перенос регистрации прежнего SurveyScan (migrate.ps1 из scripts/packages.py MIGRATE) -->
+    <CustomAction Id="SetSystemPs" Property="SYSTEMPS" Value="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe"/>
+    <CustomAction Id="MigrateData" Property="SYSTEMPS" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#Migrate]&quot;"/>
     <CustomAction Id="RemoveData" Property="SYSTEMCMD" Execute="deferred" Impersonate="no" Return="ignore"
-                  ExeCommand="/d /c rmdir /s /q &quot;[CommonAppDataFolder]SurveyScan\agent&quot;"/>
+                  ExeCommand="/d /c rmdir /s /q &quot;[CommonAppDataFolder]TAKT\agent&quot;"/>
 
     <!-- номера заданы явно: wixl при цепочках After переставлял RemoveExistingProducts (ошибка 2613) -->
     <InstallExecuteSequence>
       <Custom Action="Register" Sequence="5802">REG_CODE AND NOT REMOVE~="ALL"</Custom>
       <Custom Action="StartIfRegistered" Sequence="5901">NOT REMOVE~="ALL"</Custom>
       <Custom Action="SetSystemCmd" Sequence="790">1</Custom>
+      <Custom Action="SetSystemPs" Sequence="792">1</Custom>
+      <Custom Action="MigrateData" Sequence="5700">NOT REMOVE~="ALL"</Custom>
       <Custom Action="RemoveData" Sequence="3501">REMOVE~="ALL" AND REMOVE_DATA="1" AND NOT UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
   </Product>
