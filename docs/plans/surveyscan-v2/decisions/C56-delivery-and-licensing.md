@@ -180,7 +180,15 @@
   (`surveyscan-agent/…`) — прежний, его разбирает центр (№193). Проверки: `package_smoke` — прежний пакет с регистрацией
   → `takt-*` на Debian 12, Ubuntu 24.04, Rocky 8/9, Alt p10/p11 (упаковка прежнего выпуска — из git, `4e241b3`);
   `package_service_smoke` — зарегистрированный `surveyscan-agent` под systemd → `takt-agent`, тот же источник, heartbeat.
-- **Дальше:** шаг 3 — подпись пакетов и репозиторий apt/yum; шаг 4 — запуск центра
+- **Шаг 3 — подписанный репозиторий (сделан, CI `packages.yml`):** `scripts/package_repo.py --packages … --key … --output …`
+  — ключ GPG RSA без пароля (gnupg 1.4 Alt и старый apt не читают ed25519), файл 0600, импорт во временный GNUPGHOME;
+  в git ключа нет, в выпуске — секрет CI. Выход: `takt.asc`/`takt.gpg`; `deb/` — плоский apt (InRelease, Release.gpg;
+  `signed-by`) для Debian, Ubuntu, Astra; `rpm/` — rpm с подписью (`rpmsign --rpmv3`: Alt rpm 4.13 понимает только её
+  наряду с заголовочной) и repodata с `repomd.xml.asc` (`gpgcheck`, `repo_gpgcheck`) для Rocky и РЕД ОС. Alt — те же
+  подписанные rpm (`rpm -K`, `apt-get install ./…rpm`): репозиторий apt-rpm (`genbasedir`) — в C56.02, если понадобится.
+  `package_repo_smoke.py`: одноразовые ключи, контейнеры без сети — установка из репозитория на Debian 12, Ubuntu 22/24,
+  Rocky 8/9, Astra 1.7; отказ репозиторию, подписанному чужим ключом; Alt p10/p11 — подпись пакета принята/отвергнута.
+- **Дальше:** шаг 4 — запуск центра
   под systemd в QEMU; Astra и Ubuntu стенда — заданием после C56а.
 
 ### 5.6. Вопросы пользователю (отвечены 24.12: 1а, 2а, 3а, 4а, 5б, 6 — да)

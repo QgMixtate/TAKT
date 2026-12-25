@@ -299,7 +299,10 @@ Match User scanprobe Address 10.170.108.2
    `make packages VERSION=<v>` → Web → `release.py build --version <v> --installers .dist/packages`. Без `VERSION`
    у `make rust` агент получает версию по умолчанию (0.0.0-c13): `make packages` теперь отказывает («версия не <v> —
    пересоберите…»), проверяя каждый бинарник (Linux — запуском `version`, .exe — по строке версии).
-2. **Linux (deb/rpm):** `sudo apt install ./takt-agent_*.deb` (или `dnf install ./…rpm`), затем
+2. **Linux (deb/rpm):** `sudo apt install ./takt-agent_*.deb` (или `dnf install ./…rpm`; из подписанного репозитория
+   C56.01 — `apt install takt-agent` после `deb [signed-by=/etc/apt/keyrings/takt.gpg] <url>/deb ./` или
+   `dnf install takt-agent` с `baseurl=<url>/rpm`, `gpgcheck=1`, `repo_gpgcheck=1`, `gpgkey=<url>/takt.asc`;
+   Alt — `rpm --import takt.asc`, `rpm -K` и `apt-get install ./…rpm`), затем
    `echo <код> | sudo takt-agent-setup --collector https://<collector>:8443 --fingerprint <отпечаток>` — регистрация
    и запуск службы. Массово (Ansible): `/etc/takt-agent/register.env` (`COLLECTOR_URL`, `CENTER_FINGERPRINT`,
    `REG_CODE`; пример — `/usr/share/takt-agent/register.env.example`) до или после установки пакета — служба
