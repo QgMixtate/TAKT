@@ -14,7 +14,8 @@ import (
 func (s *Service) License(ctx context.Context, tenant, version string) (*license.License, time.Time, error) {
 	var started time.Time
 	var file *string
-	e := s.pool.QueryRow(ctx, "SELECT t.created_at,l.file FROM access.tenants t LEFT JOIN access.licenses l USING(tenant_id) WHERE t.tenant_id=$1", tenant).Scan(&started, &file)
+	e := s.pool.QueryRow(ctx, `WITH ins AS (INSERT INTO access.license_trials(tenant_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING started_at)
+SELECT COALESCE((SELECT started_at FROM ins),(SELECT started_at FROM access.license_trials WHERE tenant_id=$1)),(SELECT file FROM access.licenses WHERE tenant_id=$1)`, tenant).Scan(&started, &file)
 	if e != nil {
 		return nil, started, e
 	}

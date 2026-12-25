@@ -1,6 +1,9 @@
 -- Owner: access; C56.03: файл лицензии установки (тенанта) и начало встроенной пробной (решение 25.12, 2а).
--- Для существующих тенантов пробная начинается с обновления до этой версии.
-ALTER TABLE access.tenants ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
+-- Начало пробной записывается при первом обращении центра к лицензии тенанта (для существующих — после обновления).
+CREATE TABLE access.license_trials (
+ tenant_id uuid PRIMARY KEY REFERENCES access.tenants (tenant_id) ON DELETE RESTRICT,
+ started_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE access.licenses (
  tenant_id uuid PRIMARY KEY REFERENCES access.tenants (tenant_id) ON DELETE RESTRICT,
  license_id uuid NOT NULL,
