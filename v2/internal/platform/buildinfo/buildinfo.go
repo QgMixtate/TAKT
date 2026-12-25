@@ -21,5 +21,8 @@ func Print(w io.Writer, component string) error {
 	if component == "cli" {
 		stage = "C12 human API client"
 	}
+	if component == "takt-install" {
+		stage = "C56 closed-contour center installer"
+	}
 	return json.NewEncoder(w).Encode(map[string]any{"component": component, "version": Version, "revision": Revision, "source_dirty": Dirty, "go_version": runtime.Version(), "stage": stage, "inventory_implemented": component == "agent"})
 }

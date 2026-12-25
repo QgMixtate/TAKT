@@ -12,7 +12,7 @@
   rpm/ — подписанные rpm и repodata (repomd.xml.asc): Rocky, РЕД ОС (gpgcheck=1, repo_gpgcheck=1);
          Alt — те же подписанные rpm: `rpm -K` и `apt-get install ./…rpm`
          (shortcut: без репозитория apt-rpm — genbasedir есть только в Alt; сделать в C56.02, если нужен `apt-get update`)."""
-import argparse, os, shutil, stat, subprocess, sys, tempfile
+import argparse, contextlib, os, shutil, stat, subprocess, sys, tempfile
 from pathlib import Path
 
 
@@ -20,16 +20,11 @@ def run(*cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
 
-def build(packages, key, output):
-    info = key.stat()
-    if stat.S_IMODE(info.st_mode) & 0o077:
+@contextlib.contextmanager
+def gnupg(key):
+    """Закрытый ключ (файл 0600) во временном GNUPGHOME: (команда gpg, отпечаток, каталог); каталог удаляется."""
+    if stat.S_IMODE(key.stat().st_mode) & 0o077:
         sys.exit(f'{key}: ключ подписи должен быть доступен только владельцу (chmod 600)')
-    debs = sorted(p for d in packages for p in d.glob('*.deb'))
-    rpms = sorted(p for d in packages for p in d.glob('*.rpm'))
-    if not debs and not rpms:
-        sys.exit('нет пакетов .deb и .rpm')
-    if output.exists():
-        shutil.rmtree(output)
     with tempfile.TemporaryDirectory(prefix='takt-gnupg-') as home:
         g = ['gpg', '--homedir', home, '--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase', '']
         run(*g, '--quiet', '--import', str(key))
@@ -37,7 +32,17 @@ def build(packages, key, output):
         fprs = [l.split(':')[9] for l in colons.splitlines() if l.startswith('fpr:')]
         if not fprs:
             sys.exit(f'{key}: нет закрытого ключа')
-        fpr = fprs[0]
+        yield g, fprs[0], home
+
+
+def build(packages, key, output):
+    debs = sorted(p for d in packages for p in d.glob('*.deb'))
+    rpms = sorted(p for d in packages for p in d.glob('*.rpm'))
+    if not debs and not rpms:
+        sys.exit('нет пакетов .deb и .rpm')
+    if output.exists():
+        shutil.rmtree(output)
+    with gnupg(key) as (g, fpr, home):
         output.mkdir(parents=True)
         run(*g, '--armor', '--output', str(output / 'takt.asc'), '--export', fpr)
         run(*g, '--output', str(output / 'takt.gpg'), '--export', fpr)

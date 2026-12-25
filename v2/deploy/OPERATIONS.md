@@ -1105,3 +1105,12 @@ surveyscanctl install cancel --context-file CTX --id INSTALL_ID
 - **Отчёты:** своя форма — файл .docx с метками `{{дата}}`, `{{время}}`, `{{отчёт}}` и `{{название блока}}`.
 
 Подробно и с ограничениями — `docs/plans/surveyscan-v2/decisions/collection-protocols.md` и `custom-reports.md`.
+
+## 29. Комплект закрытого контура: проверка (C56.02 шаг 1) [CI: контейнеры 7 ОС и Astra ubi17 без сети; на стенде — не проверено]
+1. Перенесите на узел `takt-<версия>.tar.gz`, `takt-<версия>.tar.gz.asc` и открытый ключ выпуска `takt.asc`, сверив его
+   отпечаток с опубликованным (`gpg --show-keys takt.asc`).
+2. До распаковки: `gpg --import takt.asc && gpg --verify takt-<версия>.tar.gz.asc takt-<версия>.tar.gz` — «Good signature».
+3. `tar -xzf takt-<версия>.tar.gz && cd takt-<версия> && ./takt-install verify` — подпись `SHA256SUMS` ключом с
+   вшитым в takt-install отпечатком и SHA-256 каждого файла; лишний, подменённый файл или чужой ключ — отказ (код 1).
+   Нужен `gpgv` или `gpg` (есть в Debian/Ubuntu, Rocky, Alt, Astra).
+4. Установка `takt-install install` — следующий шаг C56.02; пока — пакеты из `repo/` по разделу 16.
