@@ -21,6 +21,8 @@ type HTTP struct {
 	// Directory — вход учёткой AD с основного экрана (№159): пароль проверяет каталог, роль дал администратор ТАКТ.
 	// Вызывается, когда локальный вход не прошёл; nil — только локальные учётки.
 	Directory func(ctx context.Context, login, password string) (Session, string, error)
+	// Gate — лицензия (C56.03): после входа и прав; отказ — статус и код ошибки API. nil — без ограничений.
+	Gate func(r *http.Request, id port.Identity, mutation bool) (int, string)
 }
 
 // Password verification has fixed Argon2 cost and is not context-interruptible.
@@ -162,6 +164,12 @@ func (h *HTTP) Wrap(action string, sessionOnly bool, next http.Handler) http.Han
 		if !allowed(id, action) {
 			fail(w, ErrForbidden)
 			return
+		}
+		if h.Gate != nil {
+			if status, code := h.Gate(r, id, mutation); status != 0 {
+				APIError(w, status, code)
+				return
+			}
 		}
 		// Tenant определяется только credential; клиентские заголовки не влияют на context.
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityContextKey{}, id)))

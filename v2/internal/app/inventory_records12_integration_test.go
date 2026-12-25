@@ -62,7 +62,7 @@ func commitTestProjection12(t *testing.T, f *registryFixture, asset string, o co
 		t.Fatal(err)
 	}
 	defer tx.Rollback(f.ctx)
-	resolved, err := f.registry.Assets.Resolve(f.ctx, tx, o)
+	resolved, err := f.registry.Assets.Resolve(f.ctx, tx, o, func() error { return nil })
 	if err != nil || resolved.AssetID != asset {
 		t.Fatal("fixture asset mapping", err)
 	}

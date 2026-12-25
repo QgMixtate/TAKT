@@ -101,6 +101,9 @@ func (r *Registry) siteHandlers(h map[string]rsmRoute, read rsmRead, write rsmWr
 	h["POST /api/v1/sites"] = admin(func() any { return &scope.SiteInput{} }, func(w http.ResponseWriter, req *http.Request, ctx context.Context, id accessport.Identity, body any) {
 		var out scope.Site
 		e := r.monitoringWrite(ctx, id, "scope.site_created", "site", func(tx pgx.Tx) (string, error) {
+			if e := r.siteLimit(ctx, tx, id.TenantID); e != nil {
+				return "", e
+			}
 			var e error
 			out, e = r.Scope.Create(ctx, tx, id.TenantID, *body.(*scope.SiteInput))
 			return out.ID, e

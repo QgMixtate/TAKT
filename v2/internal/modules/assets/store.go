@@ -168,7 +168,8 @@ func Normalize(c contracts.Candidate) (contracts.Candidate, error) {
 	}
 	return c, nil
 }
-func (Store) Resolve(ctx context.Context, tx pgx.Tx, o contracts.Observation) (Resolution, error) {
+// allowNew — лицензия (C56.03): nil — можно создать новый актив; domain.LicenseLimit — запись ждёт места в лимите.
+func (Store) Resolve(ctx context.Context, tx pgx.Tx, o contracts.Observation, allowNew func() error) (Resolution, error) {
 	var result Resolution
 	var uid *string
 	var state string
@@ -211,7 +212,14 @@ func (Store) Resolve(ctx context.Context, tx pgx.Tx, o contracts.Observation) (R
 	hits := map[string]bool{}
 	strongHits := map[string]bool{} // активы, совпавшие по надёжному сильному идентификатору
 	weakHits := map[string]bool{}   // активы, совпавшие по имени, адресу или MAC
-	conflict := (!fresh && uid == nil) || scopeConflict
+	// C56.03: запись, ждавшая места в лимите лицензии, сопоставляется заново, как новая (а не в очередь разбора)
+	waiting := false
+	if !fresh && uid == nil {
+		if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM assets.license_waiting WHERE tenant_id=$1 AND source_record_key=$2)", o.TenantID, result.RecordKey).Scan(&waiting); e != nil {
+			return result, e
+		}
+	}
+	conflict := (!fresh && uid == nil && !waiting) || scopeConflict
 	normalized := []contracts.Candidate{}
 	for _, candidate := range o.Candidates {
 		c, e := Normalize(candidate)
@@ -434,6 +442,18 @@ SELECT $1,$2,$3,$4,$5,'open' WHERE NOT EXISTS(SELECT 1 FROM assets.reconciliatio
 		return result, e
 	}
 	if uid == nil {
+		if e = allowNew(); errors.Is(e, domain.LicenseLimit) {
+			result.Pending = true
+			result.Reason = "LICENSE_LIMIT"
+			_, e = tx.Exec(ctx, "INSERT INTO assets.license_waiting(tenant_id,source_record_key) VALUES($1,$2) ON CONFLICT DO NOTHING", o.TenantID, result.RecordKey)
+			return result, e
+		}
+		if e != nil {
+			return result, e
+		}
+		if _, e = tx.Exec(ctx, "DELETE FROM assets.license_waiting WHERE tenant_id=$1 AND source_record_key=$2", o.TenantID, result.RecordKey); e != nil {
+			return result, e
+		}
 		result.AssetID = identifier.New()
 		result.Created = true
 		_, e = tx.Exec(ctx, "INSERT INTO assets.assets(tenant_id,asset_uid,site_id,scope_id) VALUES($1,$2,$3,$4)", o.TenantID, result.AssetID, o.Scope.SiteID, o.Scope.ScopeID)

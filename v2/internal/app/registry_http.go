@@ -43,6 +43,8 @@ func registryError(w http.ResponseWriter, e error) {
 		status, code = 409, "CONFLICT"
 	case errors.Is(e, domain.Revision):
 		status, code = 412, "REVISION_MISMATCH"
+	case errors.Is(e, domain.LicenseLimit):
+		status, code = 403, "LICENSE_LIMIT_REACHED"
 	case errors.Is(e, domain.Invalid):
 		status, code = 422, "SCHEMA_INVALID"
 	case errors.Is(e, access.ErrAuth):

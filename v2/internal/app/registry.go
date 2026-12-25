@@ -66,6 +66,7 @@ type Registry struct {
 	dirCache          map[string]cachedDirectory // C31.05: синхронизации из настроек Web по ревизии
 	Directory         *DirectorySync             // C31.02: nil — синхронизация оргструктуры из каталога выключена
 	Audit             audit.Store
+	licenses          *licenseCache // C56.03
 	Events            EventSink
 	Wire              *wire.Validator
 }
@@ -75,7 +76,7 @@ func NewRegistry(pool *pgxpool.Pool, auth access.Authorizer) (*Registry, error) 
 	if e != nil {
 		return nil, e
 	}
-	r := &Registry{Pool: pool, Auth: auth, Sources: sources.Store{}, Events: messaging.Writer{}, Wire: v}
+	r := &Registry{Pool: pool, Auth: auth, Sources: sources.Store{}, Events: messaging.Writer{}, Wire: v, licenses: &licenseCache{m: map[string]licenseCached{}}}
 	if s, ok := auth.(*accessmod.Service); ok {
 		r.Accounts = s
 	}
@@ -142,7 +143,7 @@ func (r *Registry) IngestAuthorized(ctx context.Context, tenant, source string, 
 	if result, exists, e := r.Inventory.Duplicate(ctx, tx, o, signed.Digest); e != nil || exists {
 		return result, e
 	}
-	resolved, e := r.Assets.Resolve(ctx, tx, o)
+	resolved, e := r.Assets.Resolve(ctx, tx, o, func() error { return r.assetLimit(ctx, tx, tenant) })
 	if e != nil {
 		return inventory.Result{}, e
 	}

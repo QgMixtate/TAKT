@@ -231,6 +231,9 @@ func (r *Registry) ResolveConflict(ctx context.Context, id accessport.Identity, 
 		if req.AssetUID != "" || last == nil {
 			return out, domain.Invalid // новый актив создаётся по данным ожидающего наблюдения записи
 		}
+		if e = r.assetLimit(ctx, tx, tenant); e != nil {
+			return out, e
+		}
 		if asset, e = r.Assets.CreateAsset(ctx, tx, tenant, last.Site, last.Scope); e != nil {
 			return out, e
 		}

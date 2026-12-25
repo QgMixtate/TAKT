@@ -237,6 +237,9 @@ func (r *Registry) SplitAsset(ctx context.Context, id accessport.Identity, uid s
 	}
 	target := req.Target
 	if target == "" {
+		if e = r.assetLimit(ctx, tx, tenant); e != nil {
+			return out, e
+		}
 		if target, e = r.Assets.CreateAsset(ctx, tx, tenant, from.Site, from.Scope); e != nil {
 			return out, e
 		}

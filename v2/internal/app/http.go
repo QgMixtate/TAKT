@@ -14,6 +14,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 	mux := http.NewServeMux()
 	if len(registry) > 0 && registry[0] != nil {
 		auth.Directory = registry[0].directoryMainLogin(auth) // №159: учётка AD — и с основного экрана входа
+		if registry[0].Accounts != nil {
+			auth.Gate = registry[0].licenseGate // C56.03
+		}
 	}
 	auth.Register(mux)
 	if len(registry) > 0 && registry[0] != nil {
@@ -108,6 +111,9 @@ func NewHTTP(auth *access.HTTP, health http.Handler, registry ...*Registry) (htt
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
 		for route, d := range registry[0].directoryPeopleHandlers() { // 16.12: «Пользователи AD» (макет 55)
+			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
+		}
+		for route, d := range registry[0].licenseHandlers() { // C56.03: «Администрирование → Лицензия»
 			mux.Handle(route, auth.Wrap(d.permission, false, d.handler))
 		}
 		for route, d := range registry[0].centerAdminHandlers() { // 16.12: администраторы центра (макет 56)
