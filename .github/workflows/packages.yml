@@ -5,9 +5,9 @@ name: surveyscan-packages
 # центр под настоящим systemd в ВМ QEMU (шаг 4).
 on:
   push:
-    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/center_vm_smoke.py', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/center_vm_smoke.py', 'v2/scripts/pg_versions_smoke.sh', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
   pull_request:
-    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/center_vm_smoke.py', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/center_vm_smoke.py', 'v2/scripts/pg_versions_smoke.sh', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,6 +46,8 @@ jobs:
           sudo apt-get install -y -qq createrepo-c rpm >/dev/null
           python3 scripts/package_repo_smoke.py --packages .dist/center-packages
           python3 scripts/package_repo_smoke.py --packages .dist/center-packages --image registry.astralinux.ru/library/astra/ubi17:latest
+      - name: Center migrations on PostgreSQL 14, 16, 17 (decision 24.12 — PG 14+)
+        run: sh scripts/pg_versions_smoke.sh .dist/surveyscan-server 14 16 17
       - name: Center under real systemd in a QEMU VM — signed repo, N−1 → N, reboot, unseal, purge (C56.01 step 4)
         run: |
           docker build --secret id=proxy_ca,src=/etc/ssl/certs/ca-certificates.crt -t surveyscan-c13-boot-tools:local deploy/bootstand

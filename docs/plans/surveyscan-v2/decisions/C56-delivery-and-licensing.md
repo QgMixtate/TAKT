@@ -188,8 +188,16 @@
   подписанные rpm (`rpm -K`, `apt-get install ./…rpm`): репозиторий apt-rpm (`genbasedir`) — в C56.02, если понадобится.
   `package_repo_smoke.py`: одноразовые ключи, контейнеры без сети — установка из репозитория на Debian 12, Ubuntu 22/24,
   Rocky 8/9, Astra 1.7; отказ репозиторию, подписанному чужим ключом; Alt p10/p11 — подпись пакета принята/отвергнута.
-- **Дальше:** шаг 4 — запуск центра
-  под systemd в QEMU; Astra и Ubuntu стенда — заданием после C56а.
+- **Шаг 4 — центр под systemd в ВМ (CI `packages.yml`):** `scripts/center_vm_smoke.py` — QEMU (образ инструментов
+  boot.yml, Debian 12, systemd 252, PG 17), сценарий `deploy/bootstand/center_guest.py` (тестовый оператор, не takt-install):
+  apt из подписанного репозитория ставит N−1 — службы включены, но без настройки не стартуют; takt-bao с образцом
+  `bao.hcl` (TLS вместо loopback-http) — init, unseal, transit, токен; bootstrap-issuer, настройка `/etc/takt-server`,
+  `takt-migrate` → `takt-server`: ready 200, не root, NoNewPrivileges, 5 credentials; apt до N — миграции и перезапуск;
+  перезагрузка ядра — службы сами, ready 503 при sealed Bao, 200 после unseal; `apt purge takt-server`. Найдено и
+  исправлено: `/etc/takt-*` были 0700 root — служба не читала `bao.hcl` и сертификаты; теперь 0750 с группой службы
+  (секреты 0600 root — через LoadCredential). Обновление пакета перезапускает takt-bao — он снова sealed (учесть в
+  takt-install C56.02). Миграции на PG 14, 16, 17 — `pg_versions_smoke.sh` (контейнеры postgres, дважды); центр под systemd — только на PG 17.
+- **Дальше:** C56.02 — комплект закрытого контура и takt-install; Astra и Ubuntu стенда — заданием после C56а.
 
 ### 5.6. Вопросы пользователю (отвечены 24.12: 1а, 2а, 3а, 4а, 5б, 6 — да)
 1. **PostgreSQL:** (а) заявить 14+ (ОС-пакеты везде, кроме Astra 1.7) — *рекомендую*; (б) 15+; (в) только 17.
