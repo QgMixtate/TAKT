@@ -1,12 +1,13 @@
 name: surveyscan-packages
 # C56.01: пакеты центра takt-* (deb, rpm — один на все ОС): установка, обновление N−1 → N, удаление в чистых контейнерах
 # Debian 12, Ubuntu 22.04/24.04, Rocky 8 (отказ: systemd 239) и 9, Alt p10/p11, Astra 1.7 (systemd 241 — службы без
-# LoadCredential); systemd-analyze verify служб; подписанный репозиторий apt/yum (шаг 3, одноразовые ключи).
+# LoadCredential); systemd-analyze verify служб; подписанный репозиторий apt/yum (шаг 3, одноразовые ключи);
+# центр под настоящим systemd в ВМ QEMU (шаг 4).
 on:
   push:
-    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/center_vm_smoke.py', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
   pull_request:
-    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
+    paths: ['v2/packaging/**', 'v2/scripts/packages.py', 'v2/scripts/packages_os_smoke.py', 'v2/scripts/package_repo.py', 'v2/scripts/package_repo_smoke.py', 'v2/scripts/center_vm_smoke.py', 'v2/deploy/bootstand/**', 'v2/cmd/surveyscan-server/**', 'v2/cmd/surveyscanctl/**', 'v2/go.mod', 'v2/go.sum', 'v2/Makefile', '.github/workflows/packages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   center-packages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 70
     defaults:
       run:
         working-directory: v2
@@ -45,6 +46,18 @@ jobs:
           sudo apt-get install -y -qq createrepo-c rpm >/dev/null
           python3 scripts/package_repo_smoke.py --packages .dist/center-packages
           python3 scripts/package_repo_smoke.py --packages .dist/center-packages --image registry.astralinux.ru/library/astra/ubi17:latest
+      - name: Center under real systemd in a QEMU VM — signed repo, N−1 → N, reboot, unseal, purge (C56.01 step 4)
+        run: |
+          docker build --secret id=proxy_ca,src=/etc/ssl/certs/ca-certificates.crt -t surveyscan-c13-boot-tools:local deploy/bootstand
+          python3 scripts/center_vm_smoke.py --old .dist/center-old --new .dist/center-packages
+      - name: Retain sanitized VM report only (no disk, keys or serial)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c56-center-vm
+          include-hidden-files: true
+          path: v2/.local/c56-center-vm.json
+          if-no-files-found: ignore
       - name: Astra 1.7 with its systemd 241 — center services without LoadCredential (decision 24.12)
         run: |
           docker run --name astra17 registry.astralinux.ru/library/astra/ubi17:latest sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd >/dev/null && systemctl --version | head -1'
