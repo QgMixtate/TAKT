@@ -142,10 +142,11 @@ nav = h[h.index('<div class="nav">Сверка'):]; nav = nav[:nav.index('</div>
 p.write_text(h.replace(nav, nav + '<div class="nav on">Отчёты<b></b></div>', 1))
 
 # ---------- 79. Вход ----------
-FORM = ('<div class="lgf"><h1>Вход</h1><div class="big">Войти учётной записью corp.local</div>'
-  '<div style="display:flex;align-items:center;gap:10px;color:var(--text-2);font-size:12.5px"><i style="flex:1;height:1px;background:var(--line)"></i>логин и пароль<i style="flex:1;height:1px;background:var(--line)"></i></div>'
-  '<div><div class="lbl">Логин</div><div class="inp"> &nbsp;</div></div><div><div class="lbl">Пароль</div><div class="inp"> &nbsp;</div></div>'
-  '<div class="big" style="background:#fff;color:var(--text);border:1px solid var(--line)">Войти</div><a class="alt">Портал для сотрудников</a></div>')
+LINE = '<i style="flex:1;height:1px;background:var(--line)"></i>'
+FORM = ('<div class="lgf"><h1>Вход</h1>'  # 25.12, решение пользователя: единый вход — под формой, небольшой кнопкой
+  '<div><div class="lbl">Логин</div><div class="inp"> &nbsp;</div></div><div><div class="lbl">Пароль</div><div class="inp"> &nbsp;</div></div><div class="big">Войти</div>'
+  f'<div style="display:flex;align-items:center;gap:10px;color:var(--text-2);font-size:12.5px">{LINE}или{LINE}</div>'
+  '<div class="big" style="background:#fff;color:var(--text);border:1px solid var(--line);font-size:13px;font-weight:500;padding:8px">Войти через corp.local</div><a class="alt">Портал для сотрудников</a></div>')
 y.login("u-79-vhod.html", f'<div style="display:flex;min-height:100vh"><div style="width:38%;background:var(--navy);color:#fff;display:grid;place-items:center;position:relative">{y.LOGO}<span class="ver" style="left:32px">версия 2.4.1</span></div>'
   f'<div style="flex:1;display:grid;place-items:center;background:#fff">{FORM}</div></div>')
 
