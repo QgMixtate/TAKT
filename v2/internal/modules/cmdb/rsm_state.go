@@ -292,7 +292,8 @@ type SystemFilter struct {
 	Direction   string
 	Problems    bool
 	NoOwner     bool
-	Label       string // C57.04: label_id
+	Label       string            // C57.04: label_id
+	Fields      map[string]string // макет 34
 	Query       string
 	Offset      int
 	Limit       int
@@ -306,7 +307,7 @@ func (f SystemFilter) valid() bool {
 	}
 	return len(f.Query) <= 200 && f.Offset >= 0 && f.Offset <= 10000 && (f.Color == "" || f.Color == "red" || f.Color == "yellow" || f.Color == "green" || f.Color == "grey") &&
 		(f.EnvKind == "" || environmentKinds[f.EnvKind]) && (f.Direction == "" || f.Direction == "none" || identifier.Valid(f.Direction)) &&
-		(f.Label == "" || identifier.Valid(f.Label))
+		(f.Label == "" || identifier.Valid(f.Label)) && validFields(f.Fields)
 }
 
 // SystemsByState — страница систем (без систем-платформ: решение пользователя 16.12 — AD, виртуализация, Kubernetes и
@@ -330,9 +331,11 @@ AND ($4='' OR EXISTS(SELECT 1 FROM cmdb.environments e WHERE e.tenant_id=s.tenan
 AND ($5='' OR ($5='none' AND s.direction_uid IS NULL) OR s.direction_uid::text=$5)
 AND (NOT $6 OR COALESCE(ns.color,'grey') IN ('red','yellow')) AND (NOT $7 OR s.business_owner IS NULL)
 AND ($10='' OR strpos(lower(s.name),lower($10))>0 OR strpos(lower(COALESCE(s.business_owner,'')),lower($10))>0)
-AND ($11='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=s.tenant_id AND k.object_kind='system' AND k.object_id=s.service_uid AND k.label_id::text=$11))
+AND ($11='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=s.tenant_id AND k.object_kind='system' AND k.object_id=s.service_uid AND k.label_id::text=$11)) AND NOT EXISTS(SELECT 1 FROM jsonb_each_text(NULLIF($12,'')::jsonb) x LEFT JOIN cmdb.asset_fields d ON d.tenant_id=s.tenant_id AND d.field_id::text=x.key
+ LEFT JOIN cmdb.asset_field_values v ON v.tenant_id=s.tenant_id AND v.field_id=d.field_id AND v.object_kind='system' AND v.object_id=s.service_uid
+ WHERE d.field_id IS NULL OR NOT CASE WHEN x.value='' THEN v.value IS NULL WHEN d.kind='text' THEN strpos(lower(COALESCE(v.value,'')),lower(x.value))>0 ELSE COALESCE(v.value=x.value,false) END)
 ORDER BY CASE COALESCE(ns.color,'grey') WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 WHEN 'grey' THEN 2 ELSE 3 END,lower(s.name),s.service_uid OFFSET $8 LIMIT $9`,
-		tenant, f.Color, f.Criticality, f.EnvKind, f.Direction, f.Problems, f.NoOwner, f.Offset, f.Limit, f.Query, f.Label)
+		tenant, f.Color, f.Criticality, f.EnvKind, f.Direction, f.Problems, f.NoOwner, f.Offset, f.Limit, f.Query, f.Label, FieldsArg(f.Fields))
 	if e != nil {
 		return nil, e
 	}

@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {api,errorMessage,type PlatformObjectView,type PlatformSummary,type RSMSystemState} from './api';
 import {Drop} from './mk';
+import {useRequiredFields} from './fields';
 import {LabelChips} from './labels';
 import {fmt,useLoad} from './ui';
 
@@ -43,11 +44,12 @@ export function PlatformPanel({system,csrf,canWrite,onOpenSystem,onOpenAsset,onE
  const isOpen=(k:string,d:boolean)=>open[k]??d;
  const toggle=(k:string,d:boolean)=>setOpen({...open,[k]:!isOpen(k,d)});
  const match=(...xs:string[])=>!ql||xs.some(x=>x.toLowerCase().includes(ql));
- const take=async(body:{refs?:string[];all?:boolean})=>{if(!csrf)return;setBusy(true);setNote('');try{const r=await api.platformTake(csrf,p.instance_id,body);const noSeg=r.items.filter(x=>x.code==='NO_SEGMENT').length;setNote((r.done?'Взято в учёт: '+r.done+(r.items.some(x=>x.code==='REQUESTED')?' — хост появится после наблюдения коллектора':''):'Ничего не взято')+(noSeg?' · без адреса в сегментах: '+noSeg+' — установите агента':''));setVer(x=>x+1)}catch(e){setNote(errorMessage(e))}finally{setBusy(false)}};
+ const [withFields,fieldsDialog]=useRequiredFields();
+ const take=async(body:{refs?:string[];all?:boolean})=>{if(!csrf)return;setBusy(true);setNote('');try{const r=await withFields(fields=>api.platformTake(csrf,p.instance_id,{...body,...(fields?{fields}:{})}));const noSeg=r.items.filter(x=>x.code==='NO_SEGMENT').length;setNote((r.done?'Взято в учёт: '+r.done+(r.items.some(x=>x.code==='REQUESTED')?' — хост появится после наблюдения коллектора':''):'Ничего не взято')+(noSeg?' · без адреса в сегментах: '+noSeg+' — установите агента':''));setVer(x=>x+1)}catch(e){setNote(errorMessage(e))}finally{setBusy(false)}};
  const removedList=removed?.items??[];
  const dependents=deps?.dependents??[];
  const counts=ad?fmt(p.computers)+' '+plural(p.computers,'компьютер','компьютера','компьютеров'):k8s?fmt(p.hosts)+' '+plural(p.hosts,'узел','узла','узлов'):cl?fmt(p.vms)+' ВМ':fmt(p.hosts)+' '+plural(p.hosts,'хост','хоста','хостов')+' · '+fmt(p.vms)+' ВМ';
- return <aside className="composition plat-panel" aria-label={'Состав платформы '+system.name}>
+ return <aside className="composition plat-panel" aria-label={'Состав платформы '+system.name}>{fieldsDialog}
   <div className="comp-head"><small className="muted">Системы / {system.name} / состав</small>
    <div className="comp-title"><h2>{system.name}</h2><span className="plat-tag">платформа</span></div>
    <LabelChips labels={system.labels}/>

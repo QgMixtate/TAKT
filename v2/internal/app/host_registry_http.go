@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -51,11 +52,23 @@ type HostBulkResult struct {
 
 const hostBulkMax = 1000
 
-var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness", "label", "alarm", "asset"}
+var hostFilterKeys = []string{"q", "site", "segment", "class", "os_family", "os", "owner", "team", "system", "component", "freshness", "label", "alarm", "asset", "fields"}
+
+// fieldsOf — фильтр по полям актива: JSON {field_id: значение}; негодный — заведомо неверный ключ (422), а не «без фильтра».
+func fieldsOf(raw string) map[string]string {
+	if raw == "" {
+		return nil
+	}
+	out := map[string]string{}
+	if json.Unmarshal([]byte(raw), &out) != nil {
+		return map[string]string{"": ""}
+	}
+	return out
+}
 
 func hostFilterOf(get func(string) string) cmdb.HostFilter {
 	return cmdb.HostFilter{Query: strings.TrimSpace(get("q")), Site: get("site"), Segment: get("segment"), Class: get("class"), OSFamily: get("os_family"), OS: get("os"),
-		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness"), Label: get("label"), Alarm: get("alarm"), Assets: get("asset")}
+		Owner: get("owner"), Team: get("team"), System: get("system"), Component: get("component"), Freshness: get("freshness"), Label: get("label"), Alarm: get("alarm"), Assets: get("asset"), Fields: fieldsOf(get("fields"))}
 }
 
 func (r *Registry) HostRegistry(ctx context.Context, id accessport.Identity, f cmdb.HostFilter) (HostRegistryPage, error) {
@@ -238,22 +251,46 @@ func (r *Registry) HostRegistryCSV(ctx context.Context, id accessport.Identity, 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", `attachment; filename="hosts.csv"`)
+	fields, e := r.csvFields(ctx, tx, id.TenantID)
+	if e != nil {
+		return e
+	}
 	_, _ = w.Write([]byte("\ufeff"))
 	c := csv.NewWriter(w)
 	c.Comma = ';'
-	_ = c.Write([]string{"Имя", "IP", "ОС", "Тип", "Площадка", "Сегмент", "Актуальность", "Разделы", "Источники", "Ответственный", "Команда", "Система", "Компонент", "Последний сбор", "asset_uid"})
+	head := []string{"Имя", "IP", "ОС", "Тип", "Площадка", "Сегмент", "Актуальность", "Разделы", "Источники", "Ответственный", "Команда", "Система", "Компонент", "Последний сбор", "asset_uid"}
+	for _, f := range fields {
+		head = append(head, csvCell(f.Name))
+	}
+	_ = c.Write(head)
 	f.Limit = 500
 	for f.Offset = 0; f.Offset < 100000; f.Offset += 500 {
 		rows, _, e := r.CMDB.HostRegistryPage(ctx, tx, id.TenantID, f)
 		if e != nil {
 			return e
 		}
+		values := map[string][]cmdb.FieldValue{}
+		if len(fields) > 0 {
+			uids := make([]string, len(rows))
+			for i, x := range rows {
+				uids[i] = x.AssetUID
+			}
+			if values, e = r.CMDB.ObjectFields(ctx, tx, id.TenantID, "host", uids); e != nil {
+				return e
+			}
+		}
 		for _, x := range rows {
 			last := ""
 			if x.LastInventory != nil {
 				last = x.LastInventory.UTC().Format(time.RFC3339)
 			}
-			_ = c.Write([]string{x.Name, x.IP, x.OS, x.Class, x.SiteName, x.Segment, x.Freshness, strconv.Itoa(x.SectionsOK) + "/" + strconv.Itoa(x.SectionsTotal), strings.Join(x.Sources, ","), x.Accountable, x.Team, x.System, x.Component, last, x.AssetUID})
+			row := []string{x.Name, x.IP, x.OS, x.Class, x.SiteName, x.Segment, x.Freshness, strconv.Itoa(x.SectionsOK) + "/" + strconv.Itoa(x.SectionsTotal), strings.Join(x.Sources, ","), x.Accountable, x.Team, x.System, x.Component, last, x.AssetUID}
+			for _, v := range values[x.AssetUID] {
+				if v.InFilters {
+					row = append(row, csvCell(v.Name))
+				}
+			}
+			_ = c.Write(row)
 		}
 		if len(rows) < 500 {
 			break

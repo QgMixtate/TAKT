@@ -10,6 +10,7 @@ import {MonitoringTab} from './monitoring';
 import {AssetOperations} from './assetops';
 import {AssetWarehouseBlock} from './warehouse';
 import {AssetRSMBlock} from './rsm';
+import {FieldsCard} from './fields';
 import {useLoad} from './ui';
 import {autoNote,needsCredential} from './devices';
 import {Drop} from './mk';
@@ -192,7 +193,7 @@ export function HostCardPage({startTab,asset:a,inventory,csrf,canWrite,onClose,o
   {tab==='sources'?<div className="card-pad">{sourcesPanel}<PlatformPanel asset={a.asset_uid} onExpired={onExpired}/>{(d?.targets.length??0)>0?<section className="panel"><header><h3>Цели сбора</h3></header><table className="panel-table"><thead><tr><th>Вид</th><th>Адрес</th><th>Состояние</th><th>Последний сбор</th><th>Ошибка</th></tr></thead><tbody>{d!.targets.map(t=><tr key={t.target_id}><td>{t.kind.toUpperCase()}</td><td>{t.address}</td><td>{t.state==='active'?'работает':t.state==='pending'?'регистрируется':'отключена'}</td><td className="muted">{when(t.last_collected_at)}</td><td className={t.last_error?'problem-text':'muted'}>{t.last_error??'—'}</td></tr>)}</tbody></table></section>:null}
    <section className="panel"><header><h3>Сопоставление записей источников</h3></header><div className="pad"><AssetOperations asset={a.asset_uid} csrf={csrf} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div></section></div>:null}
   {tab==='tickets'?<div className="card-pad"><TicketsPanel kind="assets" id={a.asset_uid} onCreate={canWrite?()=>setTicket(true):undefined} onExpired={onExpired}/></div>:null}
-  {tab==='accounting'?<div className="card-pad"><section className="panel"><div className="pad"><AssetRSMBlock asset={a.asset_uid} onExpired={onExpired}/></div></section><section className="panel"><header><h3>Класс и учёт</h3></header><div className="pad"><AssetClassBlock asset={a.asset_uid} csrf={csrf} onExpired={onExpired}/><AssetWarehouseBlock asset={a.asset_uid} onExpired={onExpired}/></div></section>
+  {tab==='accounting'?<div className="card-pad"><section className="panel"><div className="pad"><AssetRSMBlock asset={a.asset_uid} onExpired={onExpired}/></div></section><section className="panel"><header><h3>Класс и учёт</h3></header><div className="pad"><AssetClassBlock asset={a.asset_uid} csrf={csrf} onExpired={onExpired}/><AssetWarehouseBlock asset={a.asset_uid} onExpired={onExpired}/></div></section><FieldsCard kind="host" id={a.asset_uid} csrf={csrf} canWrite={canWrite} onExpired={onExpired}/>
    <section className="panel"><header><h3>Ответственность</h3></header><div className="pad"><AssignmentsTab asset={a.asset_uid} csrf={csrf} onExpired={onExpired}/></div></section>
    <section className="panel"><header><h3>Связи</h3></header><div className="pad"><RelationsTab asset={a.asset_uid} csrf={csrf} onOpenAsset={onOpenAsset} onExpired={onExpired}/></div></section>
    <section className="panel"><header><h3>Компоненты (по данным инвентаризации)</h3></header><div className="pad"><ComponentsTab asset={a.asset_uid} onExpired={onExpired}/></div></section></div>:null}

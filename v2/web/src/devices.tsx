@@ -2,6 +2,7 @@ import {Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {api,ApiError,c58,errorMessage,type C58Collector,type CollectCredential,type CollectKind,type Device,type DeviceKind,type DeviceOutcome,type DeviceQuery,type DeviceRef,type RSMComposition,type RunRow,type ScanResult,type Segment,type SegmentProposal,type SiteSchedule} from './api';
 import {useLoad} from './ui';
 import {Cb,Drop,Th,hm,n,plural,seen,since,span,useOutside} from './mk';
+import {useRequiredFields} from './fields';
 import {PartsDialog} from './segment_parts';
 import {schedLabel} from './sites';
 
@@ -66,7 +67,8 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
  async function act(fn:()=>Promise<string>){setBusy(true);setErr(null);try{setNote(await fn());setVer(x=>x+1)}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  // «все N по фильтру» — адреса по фильтру страницами по 500, действие — пачками по 500 (до 5 000)
  async function refs():Promise<DeviceRef[]>{if(!allSel)return sel;const out:DeviceRef[]=[];for(let o=0;o<ALL_LIMIT;o+=500){const p=await c58.devices({...filter,sort:'ip',offset:o,limit:500});out.push(...p.items.map(d=>({network_id:d.network_id,ip:d.ip})));if(p.items.length<500)break}return out}
- async function batched(action:Parameters<typeof c58.deviceAction>[1],list:DeviceRef[],extra:Parameters<typeof c58.deviceAction>[3]={}){const out:DeviceOutcome[]=[];for(let i=0;i<list.length;i+=500)out.push(...(await c58.deviceAction(csrf,action,list.slice(i,i+500),extra)).items);return out}
+ const [withFields,fieldsDialog]=useRequiredFields();
+ async function batched(action:Parameters<typeof c58.deviceAction>[1],list:DeviceRef[],extra:Parameters<typeof c58.deviceAction>[3]={}){const out:DeviceOutcome[]=[];for(let i=0;i<list.length;i+=500){const part=await withFields(fields=>c58.deviceAction(csrf,action,list.slice(i,i+500),{...extra,...(fields?{fields}:{})}));out.push(...part.items)}return out}
  const device=(action:'take'|'collect'|'ignore'|'unignore'|'install',extra={})=>act(async()=>{const r=await batched(action,await refs(),extra);setSel([]);setAllSel(false);setMore(false);return summary(r)});
  const offline=(cols?.items??[]).filter(c=>!c.online).length;
  const onSort=(k:string)=>{if(sort===k)setDesc(!desc);else{setSort(k);setDesc(k==='first_seen'||k==='last_seen')}setOffset(0)};
@@ -144,7 +146,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
      {page&&shown<page.total?<> · <button className="a" onClick={()=>setOffset(offset+limit)}>дальше →</button></>:null}</div>
    </div>
   </div>
-  {scan&&scanOpen?<ScanPanel key={scan.run_id} run={scan} tick={tick} csrf={csrf} isAdmin={isAdmin} canRun={canRun} collectors={cols?.items??[]} busy={busy} act={act} onClose={()=>setScanOpen(false)} onRun={showScan} onFinished={()=>setVer(x=>x+1)} onExpired={onExpired}/>:null}
+  {fieldsDialog}{scan&&scanOpen?<ScanPanel withFields={withFields} key={scan.run_id} run={scan} tick={tick} csrf={csrf} isAdmin={isAdmin} canRun={canRun} collectors={cols?.items??[]} busy={busy} act={act} onClose={()=>setScanOpen(false)} onRun={showScan} onFinished={()=>setVer(x=>x+1)} onExpired={onExpired}/>:null}
   {side?<CollectorsDrawer csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} network={network} onClose={()=>setSide(false)} onOpenSites={onOpenSites}
     onNetwork={id=>{setNetwork(network===id?'':id);setOffset(0);setSide(false)}} onChanged={t=>{setNote(t);setVer(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/>:null}
   </div>
@@ -284,7 +286,7 @@ const probeName:Record<string,string>={icmp:'ping',arp:'ARP',tcp:'TCP 22 135 443
 // диапазон запуска; '' — вся подсеть (сервер хранит её без границ)
 const scanRange=(r:RunRow)=>!r.range_from||!r.range_to?'':r.range_from===r.range_to?r.range_from:r.range_from+'-'+r.range_to;
 const scanTarget=(r:RunRow)=>scanRange(r)||r.cidr;
-function ScanPanel({run,tick,csrf,isAdmin,canRun,collectors,busy,act,onClose,onRun,onFinished,onExpired}:{run:RunRow;tick:number;csrf:string;isAdmin:boolean;canRun:boolean;collectors:C58Collector[];busy:boolean;act:(fn:()=>Promise<string>)=>Promise<void>;onClose:()=>void;onRun:(r:RunRow)=>void;onFinished:()=>void;onExpired:()=>void}){
+function ScanPanel({withFields,run,tick,csrf,isAdmin,canRun,collectors,busy,act,onClose,onRun,onFinished,onExpired}:{withFields:ReturnType<typeof useRequiredFields>[0];run:RunRow;tick:number;csrf:string;isAdmin:boolean;canRun:boolean;collectors:C58Collector[];busy:boolean;act:(fn:()=>Promise<string>)=>Promise<void>;onClose:()=>void;onRun:(r:RunRow)=>void;onFinished:()=>void;onExpired:()=>void}){
  const [fresh]=useLoad(()=>c58.runs({network:run.network_id,limit:1}),[run.run_id,tick],onExpired);
  const r=fresh?.items[0]?.run_id===run.run_id?fresh.items[0]:run;
  const going=r.state==='queued'||r.state==='running';
@@ -297,7 +299,7 @@ function ScanPanel({run,tick,csrf,isAdmin,canRun,collectors,busy,act,onClose,onR
  const cancelled=r.errors.includes('cancelled');
  const target=scanTarget(r);
  const who=r.requested_by==='collector'?'новый сегмент':r.trigger==='schedule'||r.trigger==='site_schedule'?'по расписанию':'';
- const take=()=>act(async()=>{const p=await c58.devices({network:r.network_id,q:scanRange(r)||undefined,disposition:'new',state:'present',sort:'ip',limit:500});const out=await c58.deviceAction(csrf,'take',p.items.map(d=>({network_id:d.network_id,ip:d.ip})));return 'Взять в учёт: '+summary(out.items)});
+ const take=()=>act(async()=>{const p=await c58.devices({network:r.network_id,q:scanRange(r)||undefined,disposition:'new',state:'present',sort:'ip',limit:500});const out=await withFields(fields=>c58.deviceAction(csrf,'take',p.items.map(d=>({network_id:d.network_id,ip:d.ip})),fields?{fields}:{}));return 'Взять в учёт: '+summary(out.items)});
  const row=(k:string,v:React.ReactNode)=><tr><td style={{whiteSpace:'nowrap'}}>{k}</td><td className="muted">{v}</td></tr>;
  return <div className="side-r slide" role="complementary" aria-label={(going?'Сканирование ':'Итог ')+target} style={{width:440}}>
   <div className="dh"><h2 style={{whiteSpace:'normal',overflowWrap:'anywhere'}}>{going?'Сканирование':'Итог'} · {target}</h2><span className={'tag'+(going?' b':r.state==='done'?' g':' m')}>{going?(r.state==='queued'?'в очереди':'идёт'):r.state==='done'?'завершено':cancelled?'остановлено':'ошибка'}</span><button className="x" aria-label="Закрыть" onClick={onClose}>×</button></div>

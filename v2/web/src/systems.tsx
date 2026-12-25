@@ -1,3 +1,4 @@
+import {FieldInput,fieldText,fieldValues,useAssetFields,withField} from './fields';
 import {PlatformPanel,ago,platformProblems} from './platforms';
 import {LabelChips,LabelFilter,useLabels} from './labels';
 import React,{useEffect,useMemo,useState} from 'react';
@@ -25,8 +26,8 @@ export function CritBadge({value}:{value:string}){return <span className={'crit 
 function Fresh({s}:{s:RSMNodeState}){if(!s.hosts||s.computed_at.startsWith('1970'))return <span className="muted">—</span>;const p=Math.round(s.fresh*100/s.hosts);return <span className="fresh"><i className={p>=95?'ok':p>=85?'warn':'bad'}><b style={{width:p+'%'}}/></i>{p}&nbsp;%</span>}
 
 type Preset='all'|'problems'|'critical'|'no_owner';
-type Filters={env:string;criticality:string[];direction:string;color:string;problems:boolean;no_owner:boolean;label:string};
-const empty:Filters={env:'',criticality:[],direction:'',color:'',problems:false,no_owner:false,label:''};
+type Filters={env:string;criticality:string[];direction:string;color:string;problems:boolean;no_owner:boolean;label:string;fields:string};
+const empty:Filters={env:'',criticality:[],direction:'',color:'',problems:false,no_owner:false,label:'',fields:''};
 const presets:Record<Preset,[string,Filters]>={all:['Все системы',empty],problems:['С проблемами',{...empty,problems:true}],critical:['Критичные и высокой важности',{...empty,criticality:['critical','high']}],no_owner:['Без владельца',{...empty,no_owner:true}]};
 type Column='owner'|'hosts'|'fresh'|'problems';
 const columnNames:Record<Column,string>={owner:'Владелец',hosts:'Хостов',fresh:'Актуальность',problems:'Проблемы'};
@@ -52,7 +53,7 @@ export function SystemsScreen({csrf,canWrite,overview,actions,onOpenSystem,onOpe
    items.sort((x,y)=>{const a=key(x),b=key(y);const r=typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),'ru');return desc?-r:r})}
   if(group==='none')return [['',items] as [string,RSMSystemState[]]];const m=new Map<string,RSMSystemState[]>();for(const s of items){const k=group==='direction'?dirName(s.direction_uid):group==='label'?(s.labels[0]?.name??'Без меток'):critLabel[s.criticality]??s.criticality;m.set(k,[...(m.get(k)??[]),s])}return [...m.entries()].sort((a,b)=>a[0]==='Без направления'?1:b[0]==='Без направления'?-1:a[0].localeCompare(b[0],'ru'))},[page,group,overview,sort,desc,vmTab]);
  const [closed,setClosed]=useState<Record<string,boolean>>({});
- const labels=useLabels();
+ const labels=useLabels(),assetFields=useAssetFields().filter(x=>x.in_filters&&x.objects.includes('system')),[fieldLabels,setFieldLabels]=useState<Record<string,string>>({});
  const set=(next:Filters)=>{setF(next);setOffset(0);setSelected(null);setPreset('all')};
  const pick=(p:Preset)=>{setVmTab(false);setPreset(p);setF(presets[p][1]);setOffset(0);setSelected(null)};
  const onSort=(k:string)=>{if(sort===k)setDesc(!desc);else{setSort(k);setDesc(k==='hosts')}};
@@ -65,6 +66,7 @@ export function SystemsScreen({csrf,canWrite,overview,actions,onOpenSystem,onOpe
  if(f.color)chips.push(['Цвет: '+({red:'авария',yellow:'внимание',green:'норма',grey:'нет данных'} as Record<string,string>)[f.color],()=>set({...f,color:''})]);
  if(f.problems)chips.push(['Только с проблемами',()=>set({...f,problems:false})]);
  if(f.no_owner)chips.push(['Без владельца',()=>set({...f,no_owner:false})]);
+ for(const [id,v] of Object.entries(fieldValues(f.fields))){const d=assetFields.find(x=>x.field_id===id);chips.push([(d?.name??'Поле удалено')+': '+fieldText(d,v,fieldLabels[id]),()=>set({...f,fields:withField(f.fields,id,undefined)})])}
  if(f.label)chips.push(['Метка: '+(labels.find(l=>l.label_id===f.label)?.name??'…'),()=>set({...f,label:''})]);
  const cols=2+columns.length;
  return <div className="mk sys-screen">
@@ -84,6 +86,7 @@ export function SystemsScreen({csrf,canWrite,overview,actions,onOpenSystem,onOpe
       <div><div className="lbl">Направление</div><select className="inp" aria-label="Направление" value={f.direction} onChange={e=>set({...f,direction:e.target.value})}><option value="">любое</option><option value="none">без направления</option>{overview?.directions.map(d=><option key={d.direction_uid} value={d.direction_uid}>{d.name}</option>)}</select></div>
       <div><div className="lbl">Цвет</div><select className="inp" aria-label="Цвет" value={f.color} onChange={e=>set({...f,color:e.target.value})}><option value="">любой</option><option value="red">авария</option><option value="yellow">внимание</option><option value="grey">нет данных</option><option value="green">норма</option></select></div>
       <div><div className="lbl">Метка</div><LabelFilter value={f.label} onChange={v=>set({...f,label:v})}/></div>
+      {assetFields.map(x=><div key={x.field_id}><div className="lbl">{x.name}</div><FieldInput f={x} empty="любое" value={fieldValues(f.fields)[x.field_id]??''} label={fieldLabels[x.field_id]} onChange={(v,l)=>{if(l)setFieldLabels(o=>({...o,[x.field_id]:l}));set({...f,fields:withField(f.fields,x.field_id,v||undefined)})}}/></div>)}
       <label className="check"><input type="checkbox" checked={f.no_owner} onChange={e=>set({...f,no_owner:e.target.checked})}/> Только без владельца</label>
       <div><div className="lbl">Группировать</div><select className="inp" aria-label="Группировка" value={group} onChange={e=>setGroup(e.target.value as typeof group)}><option value="direction">по направлению</option><option value="criticality">по критичности</option><option value="label">по метке</option><option value="none">без группировки</option></select></div>
       <div><div className="lbl">Колонки</div><div style={{display:'flex',flexWrap:'wrap',gap:'4px 12px'}}>{(Object.keys(columnNames) as Column[]).map(k=><label key={k} className="check"><input type="checkbox" checked={columns.includes(k)} onChange={e=>{const next=e.target.checked?[...columns,k]:columns.filter(x=>x!==k);setColumns(next);try{localStorage.setItem('takt.systems.columns',JSON.stringify(next))}catch{/* без сохранения */}}}/> {columnNames[k]}</label>)}</div></div>

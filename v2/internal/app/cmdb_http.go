@@ -499,6 +499,11 @@ func cmdbError(w http.ResponseWriter, req *http.Request, e error) {
 		access.APIError(w, 422, "INVALID_INPUT")
 		return
 	}
+	var fe cmdb.FieldError
+	if errors.As(e, &fe) {
+		access.APIError(w, 409, fe.Code)
+		return
+	}
 	registryError(w, e)
 }
 
@@ -513,7 +518,11 @@ func queryOnly(w http.ResponseWriter, req *http.Request, keys ...string) (url.Va
 		for _, k := range keys {
 			known = known || k == key
 		}
-		if !known || len(values) != 1 || values[0] == "" || len(values[0]) > 256 {
+		limit := 256
+		if key == "asset" || key == "fields" { // до 200 хостов; значения полей актива
+			limit = 8192
+		}
+		if !known || len(values) != 1 || values[0] == "" || len(values[0]) > limit {
 			access.APIError(w, 400, "INVALID_QUERY")
 			return nil, false
 		}

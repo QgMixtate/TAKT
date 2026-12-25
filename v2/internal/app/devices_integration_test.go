@@ -251,7 +251,13 @@ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6::int[],now()-interval '1 day',now
 	if r = act(admin, "/api/v1/discovery/devices/bind", `{"items":`+ref(s2, "192.0.2.1")+`,"component_id":"`+comp+`"}`); codes(r) != "done:BOUND" || *r.Items[0].Asset != known {
 		t.Fatalf("bind known %s", codes(r))
 	}
-	if r = act(op, "/api/v1/discovery/devices/take", `{"items":`+ref(s1, "10.170.108.10", "10.170.108.13")+`,"component_id":"`+comp+`"}`); codes(r) != "done:REQUESTED,skipped:IGNORED" {
+	// макет 34: обязательное поле спрашивается у нового узла, значения ждут хоста; уже известному узлу (выше) — нет
+	var fields app.AssetFieldList
+	_ = json.Unmarshal(admin("POST", "/api/v1/asset-fields", `{"name":"Инвентарный номер","kind":"text","unique":true,"options":[],"objects":["host"],"in_filters":true,"required":true}`, 200, ""), &fields)
+	inv := fields.Items[0].ID
+	op("POST", "/api/v1/discovery/devices/take", `{"items":`+ref(s1, "10.170.108.10")+`}`, 409, "")
+	op("POST", "/api/v1/discovery/devices/take", `{"items":`+ref(s1, "10.170.108.10")+`,"fields":{"`+identifier.New()+`":"1"}}`, 422, "")
+	if r = act(op, "/api/v1/discovery/devices/take", `{"items":`+ref(s1, "10.170.108.10", "10.170.108.13")+`,"component_id":"`+comp+`","fields":{"`+inv+`":" ИНВ-7 "}}`); codes(r) != "done:REQUESTED,skipped:IGNORED" {
 		t.Fatalf("take new %s", codes(r))
 	}
 	if r = act(op, "/api/v1/discovery/devices/take", `{"items":`+ref(s1, "10.170.108.10")+`}`); codes(r) != "skipped:TAKE_PENDING" {
@@ -282,6 +288,9 @@ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6::int[],now()-interval '1 day',now
 	res, e := (app.MachineRegistry{Registry: f.registry, Auth: machine}).Apply(ctx, fp, signed)
 	if e != nil || res.AssetID == nil || *res.AssetID == known {
 		t.Fatalf("collector observation %+v %v", res, e)
+	}
+	if raw := string(admin("GET", "/api/v1/asset-fields/objects/host/"+*res.AssetID, "", 200, "")); !strings.Contains(raw, `"value":"ИНВ-7"`) {
+		t.Fatal("field value entered at take is lost", raw)
 	}
 	p := list("q=10.170.108.10&disposition=taken&bound=true")
 	if p.Total != 1 || p.Items[0].TakeState == nil || *p.Items[0].TakeState != "observed" || p.Items[0].Asset == nil || *p.Items[0].Asset != *res.AssetID ||

@@ -23,7 +23,7 @@ type PlatformTakeOutcome struct {
 
 // takePlatformVMs — ВМ без актива берутся в учёт через узел обнаружения с тем же адресом: актив создаёт наблюдение
 // collector сегмента (C58.04), центр сам за источник не подписывает. ВМ без адреса в сегментах — NO_SEGMENT.
-func (r *Registry) takePlatformVMs(ctx context.Context, tx pgx.Tx, id accessport.Identity, instance string, refs []string, all bool) (map[string]any, error) {
+func (r *Registry) takePlatformVMs(ctx context.Context, tx pgx.Tx, id accessport.Identity, instance string, refs []string, all bool, fields map[string]string) (map[string]any, error) {
 	if !identifier.Valid(instance) {
 		return nil, domain.Invalid
 	}
@@ -67,7 +67,7 @@ FROM cmdb.platform_objects o WHERE o.tenant_id=$1 AND o.instance_id=$2 AND o.kin
 	}
 	done := 0
 	if len(items) > 0 {
-		res, e := r.takeDevices(ctx, tx, id, items, "")
+		res, e := r.takeDevices(ctx, tx, id, items, "", fields)
 		if e != nil {
 			return nil, e
 		}

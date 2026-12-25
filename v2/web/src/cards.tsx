@@ -1,4 +1,5 @@
 import {KubernetesCard} from './k8s';
+import {FieldsCard} from './fields';
 import {LabelEditor} from './labels';
 import {PlatformPanel,ago} from './platforms';
 import {Drop,Th} from './mk';
@@ -155,7 +156,7 @@ export function SystemCardPage({uid,csrf,canWrite,directions,onComponent,onOpenA
   {tab==='software'?<div className="card-pad"><SoftwarePanel kind="systems" id={uid} onExpired={onExpired}/></div>:null}
   {tab==='changes'?<div className="card-pad"><ChangesPanel list={d.changes} total={d.changes_total} onOpenAsset={onOpenAsset}/></div>:null}
   {tab==='tickets'?<div className="card-pad"><TicketsPanel kind="systems" id={uid} onCreate={canWrite?()=>setTicket(true):undefined} onExpired={onExpired}/></div>:null}
-  {tab==='people'?<div className="card-pad"><PeopleEditor card={d} csrf={csrf} canWrite={canWrite} directions={directions} onSaved={()=>{reload();onChanged()}} onExpired={onExpired}/></div>:null}
+  {tab==='people'?<div className="card-pad"><PeopleEditor card={d} csrf={csrf} canWrite={canWrite} directions={directions} onSaved={()=>{reload();onChanged()}} onExpired={onExpired}/><FieldsCard kind="system" id={uid} csrf={csrf} canWrite={canWrite} onExpired={onExpired}/></div>:null}
   {ticket?<TicketDialog csrf={csrf} title={s.name+': '} serviceUid={uid} onClose={()=>setTicket(false)} onCreated={n=>{setTicket(false);setNote('Создано обращение '+n);reload()}} onExpired={onExpired}/>:null}
   <Toast text={note} onClose={()=>setNote('')}/>
  </div>;

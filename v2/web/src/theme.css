@@ -1683,3 +1683,9 @@ label.btn.off{opacity:.55;pointer-events:none}
 .mk .sso-state{border:0;background:none;padding:0;cursor:pointer;font:inherit}.mk .card h3 .sso-state:hover{color:var(--text)}
 .mk .sso-check{display:flex;align-items:center;gap:6px;font-size:13px}
 .license-warn{color:var(--warn-text);background:#FCF1D8;border-color:#F0DDA8}
+/* макет 34: переключатель .sw */
+.mk .sw{display:inline-block;width:28px;height:16px;border:0;padding:0;border-radius:8px;background:#C9D1DC;position:relative;vertical-align:-3px;flex:none}
+.mk .sw:after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.mk .sw.on{background:var(--blue)}.mk .sw.on:after{left:14px}
+.mk .sw-row{display:flex;gap:8px;align-items:center;font-size:12.5px}
+.mk .plain-cell{border:0;background:none;padding:0;color:inherit;text-align:left}

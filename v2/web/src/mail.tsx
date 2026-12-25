@@ -91,7 +91,7 @@ export function Chips({items,add,open,onOpen,children}:{items:{key:string;text:s
  return <div className="toolbar" ref={ref}>{items.map(x=><span key={x.key} className="chip">{x.text} <button type="button" className="chip-x" aria-label={'Убрать: '+x.text} onClick={x.remove}>×</button></span>)}
   {add?<button type="button" className="chip d" aria-expanded={open} onClick={()=>onOpen(!open)}>+ {add}</button>:null}{open?children:null}</div>;
 }
-const Pick=({label,children}:{label:string;children:ReactNode})=><div className="pop" role="dialog" aria-label={label} style={{position:'static',width:'100%',boxSizing:'border-box'}}>{children}</div>;
+export const Pick=({label,children}:{label:string;children:ReactNode})=><div className="pop" role="dialog" aria-label={label} style={{position:'static',width:'100%',boxSizing:'border-box'}}>{children}</div>;
 
 // только поля запроса, без счётчиков строки
 const pickRule=({rule_id,events,criticality,sites,frequency,recipients,active,revision}:MailRule):MailRule=>({rule_id,events,criticality,sites,frequency,recipients,active,revision});

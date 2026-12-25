@@ -4877,17 +4877,25 @@
    "type": "object",
    "properties": {
     "field": {
-     "enum": [
-      "site",
-      "segment",
-      "class",
-      "os_family",
-      "os",
-      "owner",
-      "team",
-      "system",
-      "component",
-      "freshness"
+     "oneOf": [
+      {
+       "enum": [
+        "site",
+        "segment",
+        "class",
+        "os_family",
+        "os",
+        "owner",
+        "team",
+        "system",
+        "component",
+        "freshness"
+       ]
+      },
+      {
+       "type": "string",
+       "format": "uuid"
+      }
      ]
     },
     "items": {
@@ -5831,6 +5839,207 @@
     "metrics",
     "worst",
     "computed_at"
+   ],
+   "additionalProperties": false
+  },
+  "AssetField": {
+   "type": "object",
+   "description": "Макет 34: поле актива (ведёт администратор); filled — сколько действующих хостов и систем заполнено",
+   "properties": {
+    "field_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "kind": {
+     "enum": [
+      "text",
+      "list",
+      "person",
+      "date"
+     ]
+    },
+    "unique": {
+     "type": "boolean"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+     },
+     "maxItems": 200
+    },
+    "objects": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "host",
+       "system"
+      ]
+     },
+     "minItems": 1,
+     "maxItems": 2,
+     "uniqueItems": true
+    },
+    "in_filters": {
+     "type": "boolean"
+    },
+    "required": {
+     "type": "boolean"
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    },
+    "filled": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "field_id",
+    "name",
+    "kind",
+    "unique",
+    "options",
+    "objects",
+    "in_filters",
+    "required",
+    "revision",
+    "filled"
+   ],
+   "additionalProperties": false
+  },
+  "AssetFieldList": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/AssetField"
+     },
+     "maxItems": 100
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "AssetFieldValue": {
+   "type": "object",
+   "description": "Поле и его значение на объекте: value пусто — не заполнено; у сотрудника value — subject_id, value_name — имя",
+   "properties": {
+    "field_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "kind": {
+     "enum": [
+      "text",
+      "list",
+      "person",
+      "date"
+     ]
+    },
+    "unique": {
+     "type": "boolean"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+     },
+     "maxItems": 200
+    },
+    "objects": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "host",
+       "system"
+      ]
+     },
+     "minItems": 1,
+     "maxItems": 2,
+     "uniqueItems": true
+    },
+    "in_filters": {
+     "type": "boolean"
+    },
+    "required": {
+     "type": "boolean"
+    },
+    "revision": {
+     "type": "string",
+     "pattern": "^[0-9]+$"
+    },
+    "filled": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "value_name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "field_id",
+    "name",
+    "kind",
+    "unique",
+    "options",
+    "objects",
+    "in_filters",
+    "required",
+    "revision",
+    "filled",
+    "value",
+    "value_name"
+   ],
+   "additionalProperties": false
+  },
+  "ObjectFieldValues": {
+   "type": "object",
+   "properties": {
+    "object_kind": {
+     "enum": [
+      "host",
+      "system"
+     ]
+    },
+    "object_id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "fields": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/AssetFieldValue"
+     },
+     "maxItems": 100
+    }
+   },
+   "required": [
+    "object_kind",
+    "object_id",
+    "fields"
    ],
    "additionalProperties": false
   }

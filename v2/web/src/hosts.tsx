@@ -2,6 +2,7 @@ import {LabelChips,useLabels} from './labels';
 import {Fragment,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {api,ApiError,errorMessage,type HostCoverage,type HostSupport,type HostQuery,type HostRegistryPage,type HostTree,type RegistryHost,type Subject,type HostMainUser,type HostMonitor,type HostMetrics,type MetricSeries,type Alarm,type Threshold} from './api';
 import {TicketDialog} from './cards';
+import {fieldText,fieldValues,useAssetFields,withField} from './fields';
 import {fmt,useLoad} from './ui';
 
 // C53.04 (макеты 1, 2, 5 — «Реестр — плотный»): счётчики на сервере, дерево группировки (площадка → сегмент,
@@ -17,7 +18,7 @@ const familyNames:Record<string,string>={windows:'Windows',linux:'Linux',macos:'
 export const classNames:Record<string,string>={server:'сервер',workstation:'рабочая станция',virtual_machine:'виртуальная машина',network_device:'сетевое устройство',printer:'принтер',unknown:'не определён'};
 const freshNames:Record<string,[string,string]>={fresh:['актуально','state-ok'],stale:['устарело','state-unavailable'],unknown:['нет сведений','state-unknown'],partial:['неполные','state-partial']};
 const srcNames:Record<string,string>={agent:'агент',collector:'коллектор',portable:'автономный аудит',ssh:'SSH',winrm:'WinRM',snmp:'SNMP'};
-const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness','alarm','asset'] as const;
+const filterKeys=['q','label','site','segment','class','os_family','os','owner','team','system','component','freshness','alarm','asset','fields'] as const;
 export type Filter=Partial<Record<typeof filterKeys[number],string>>;
 // №246: фильтр, с которым «Хосты» открываются из других разделов; labels — подписи чипов
 export type HostsInit={filter:Filter;labels:Record<string,string>;support?:'ended'|'soon'|'ok'|'unknown'};
@@ -87,8 +88,9 @@ export function HostsScreen({csrf,canWrite,refresh,initial,retired,exchange,onOp
  const shownCols=viewCols??cols;
  const chosenCount=allByFilter?Math.min(page?.total??0,1000):sel.length;
  const groups=useMemo(()=>{if(!group)return [['',items]] as [string,RegistryHost[]][];const m=new Map<string,RegistryHost[]>();for(const h of items){const k=group==='os'?(h.os||'ОС не определена'):group==='system'?(h.system_name||'вне систем'):(h.site_name||'без площадки');m.set(k,[...(m.get(k)??[]),h])}return [...m.entries()]},[items,group]);
- const orgLabels=useLabels();
- const chips=filterKeys.filter(k=>k!=='q'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Актуальность',label:'Метка',alarm:'Состояние',asset:'Хосты'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:k==='alarm'?alarmNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>);
+ const orgLabels=useLabels(),assetFields=useAssetFields();
+ const fieldChips=Object.entries(fieldValues(filter.fields)).map(([id,v])=>{const f=assetFields.find(x=>x.field_id===id);return <span key={id} className="chip">{f?.name??'Поле удалено'}: {fieldText(f,v,labels[id])} <button aria-label={'Убрать фильтр '+(f?.name??'поле')} onClick={()=>set('fields',withField(filter.fields,id,undefined))}>×</button></span>});
+ const chips=filterKeys.filter(k=>k!=='q'&&k!=='fields'&&filter[k]).map(k=><span key={k} className={'chip'+(k==='freshness'&&filter[k]==='stale'?' chip-warn':k==='freshness'&&filter[k]==='partial'?' chip-amber':'')}>{({site:'Площадка',segment:'Сегмент',class:'Тип',os_family:'ОС',os:'Версия ОС',owner:'Ответственный',team:'Команда',system:'Система',component:'Компонент',freshness:'Актуальность',label:'Метка',alarm:'Состояние',asset:'Хосты'} as Record<string,string>)[k]}: {labels[k]??(k==='label'?orgLabels.find(l=>l.label_id===filter[k])?.name??'…':k==='freshness'?freshNames[filter[k]!]?.[0]:k==='class'?classNames[filter[k]!]??filter[k]:k==='alarm'?alarmNames[filter[k]!]??filter[k]:filter[k])} <button aria-label={'Убрать фильтр '+k} onClick={()=>set(k,undefined)}>×</button></span>).concat(fieldChips);
  const th=(key:'name'|Col,label:string,cls='')=>{const s=sortOf[key];return <th className={cls} aria-sort={s&&sort===s?(desc?'descending':'ascending'):undefined}>{s?<button className="th-sort" onClick={()=>sortBy(s)}>{label}<span className={'sort-mark'+(sort===s?' on':'')}>{sort===s?(desc?' ▼':' ▲'):' ⇅'}</span></button>:label}</th>};
  const cell:Record<Col,(h:RegistryHost)=>ReactNode>={
   state:h=><HostStateCell h={h}/>,
@@ -132,7 +134,7 @@ export function HostsScreen({csrf,canWrite,refresh,initial,retired,exchange,onOp
      <div className="views-list"><div className="vl-cap">Мои</div>{views.length?views.map(v=><button key={v.name} className={'vl-item'+(curView===v?' on':'')} onClick={()=>applyView(v)}><span>{v.name}</span></button>):<p className="muted pad13">Сохраните текущий фильтр кнопкой «Сохранить» — представление появится здесь (в этом браузере).</p>}
       <div className="vl-cap">Встроенные</div>{presets.map(v=><button key={v.name} className={'vl-item'+(curView===v?' on':'')} onClick={()=>applyView(v)}><span>{v.name}</span></button>)}</div></div>:null}
     <div className="filter-chips">{chips}
-     <span className="menu-anchor"><button className="chip add" aria-expanded={addMenu} onClick={()=>setAddMenu(!addMenu)}>+ Фильтр</button>{addMenu?<FilterPanel query={query} current={filter} onPick={(k,v,l)=>{set(k as keyof Filter,v,l);setAddMenu(false)}} onClose={()=>setAddMenu(false)} onExpired={onExpired}/>:null}</span>
+     <span className="menu-anchor"><button className="chip add" aria-expanded={addMenu} onClick={()=>setAddMenu(!addMenu)}>+ Фильтр</button>{addMenu?<FilterPanel query={query} current={filter} onPick={(k,v,l)=>{if(assetFields.some(f=>f.field_id===k)){set('fields',withField(filter.fields,k,v));if(l)setLabels(x=>({...x,[k]:l}))}else set(k as keyof Filter,v,l);setAddMenu(false)}} onClose={()=>setAddMenu(false)} onExpired={onExpired}/>:null}</span>
      {chips.length?<button className="link plain reset-link" onClick={()=>{setFilter({q:filter.q});setLabels({});setOffset(0)}}>Сбросить</button>:null}
      {colMenu?<span className="menu-anchor"><div className="popover col-menu">{(Object.keys(colNames) as Col[]).map(k=><label key={k} className="inline-check"><input type="checkbox" checked={shownCols.includes(k)} onChange={()=>toggleCol(k)}/> {colNames[k]}</label>)}<button className="button small" onClick={()=>setColMenu(false)}>Готово</button></div></span>:null}</div>
     {error?<div className="error" role="alert">{errorMessage(error)}</div>:null}{actError?<div className="error" role="alert">{errorMessage(actError)}</div>:null}{note?<div className="notice" role="status">{note}</div>:null}
@@ -231,23 +233,25 @@ function HostUserPanel({uid,host,csrf,canWrite,onOpenAsset,onOpenMonitoring,onOp
 const facetGroups:[string,[string,string][]][]=[['Размещение',[['site','Площадка'],['segment','Сегмент']]],['Объект',[['system','Система'],['component','Компонент'],['class','Тип устройства'],['os_family','ОС'],['os','ОС и версия']]],['Состояние',[['freshness','Актуальность данных']]],['Ответственность и сбор',[['team','Ответственная группа'],['owner','Ответственный'],['label','Метки']]]];
 function FilterPanel({query,current,onPick,onClose,onExpired}:{query:HostQuery;current:Filter;onPick:(k:string,v:string|undefined,label?:string)=>void;onClose:()=>void;onExpired:()=>void}){
  const [field,setField]=useState('os'),[fq,setFq]=useState(''),[vq,setVq]=useState(''),[pick,setPick]=useState<string|null>(null);
- const fname=facetGroups.flatMap(g=>g[1]).find(x=>x[0]===field)?.[1]??field;
+ const own=useAssetFields().filter(f=>f.in_filters&&f.objects.includes('host'));const ownField=own.find(f=>f.field_id===field);
+ const groups:typeof facetGroups=own.length?[...facetGroups,['Поля актива',own.map(f=>[f.field_id,f.name] as [string,string])]]:facetGroups;
+ const fname=groups.flatMap(g=>g[1]).find(x=>x[0]===field)?.[1]??field;
  const [d,error]=useLoad(()=>field==='label'?Promise.resolve(null):api.hostFacets(field,query),[field,JSON.stringify(query)],onExpired);
  const orgLabels=useLabels();
- const label=(v:string,l:string)=>field==='class'?classNames[v]??v:field==='freshness'?freshNames[v]?.[0]??v:field==='os_family'?(familyNames[v]??v):field==='owner'&&v==='none'?'не назначен (резерв площадки)':field==='system'&&v==='none'?'вне систем':l||v||'—';
+ const label=(v:string,l:string)=>ownField?fieldText(ownField,v,l||undefined):field==='class'?classNames[v]??v:field==='freshness'?freshNames[v]?.[0]??v:field==='os_family'?(familyNames[v]??v):field==='owner'&&v==='none'?'не назначен (резерв площадки)':field==='system'&&v==='none'?'вне систем':l||v||'—';
  const values=field==='label'?orgLabels.map(l=>({value:l.label_id,label:l.name,count:0})):(d?.items??[]).map(x=>({...x,label:label(x.value,x.label)}));
  const shown=values.filter(x=>!vq||x.label.toLowerCase().includes(vq.toLowerCase()));
- const cur=(current as Record<string,string|undefined>)[field];
+ const cur=ownField?fieldValues(current.fields)[field]:(current as Record<string,string|undefined>)[field];
  const chosen=pick??cur??null;
  return <div className="mk fpanel" role="dialog" aria-label="Добавить фильтр">
   <div className="fp-fields"><input className="inp" aria-label="Найти поле" placeholder="Найти поле…" value={fq} onChange={e=>setFq(e.target.value)}/>
-   <div className="fp-groups">{facetGroups.map(([g,fs])=>{const list=fs.filter(x=>!fq||x[1].toLowerCase().includes(fq.toLowerCase()));return list.length?<div key={g}><div className="fp-cap">{g}</div>{list.map(([k,l])=><button key={k} className={'fp-field'+(field===k?' on':'')} onClick={()=>{setField(k);setPick(null);setVq('')}}>{l}{field===k?' ›':''}</button>)}</div>:null})}</div></div>
+   <div className="fp-groups">{groups.map(([g,fs])=>{const list=fs.filter(x=>!fq||x[1].toLowerCase().includes(fq.toLowerCase()));return list.length?<div key={g}><div className="fp-cap">{g}</div>{list.map(([k,l])=><button key={k} className={'fp-field'+(field===k?' on':'')} onClick={()=>{setField(k);setPick(null);setVq('')}}>{l}{field===k?' ›':''}</button>)}</div>:null})}</div></div>
   <div className="fp-values"><b>{fname}</b>
    <input className="inp" aria-label="Поиск значения" placeholder="Поиск значения" value={vq} onChange={e=>setVq(e.target.value)}/>
    {error?<p className="problem-text">{errorMessage(error)}</p>:!d&&field!=='label'?<p className="muted">Загрузка…</p>:shown.length===0?<p className="muted">Значений нет.</p>:
    <div className="fp-list" role="radiogroup" aria-label={fname}>{shown.slice(0,60).map(x=><label key={x.value} className="fp-val"><input type="radio" name="fp" checked={chosen===x.value} onChange={()=>setPick(x.value)}/><span>{x.label}</span>{field!=='label'?<span className="muted">{x.count.toLocaleString('ru-RU')}</span>:null}</label>)}</div>}
    <small className="muted">Счётчики — с учётом остальных фильтров</small>
-   <div className="fp-btns">{cur?<button className="btn" onClick={()=>onPick(field,undefined)}>Убрать</button>:null}<button className="btn" onClick={onClose}>Отмена</button><button className="btn p" disabled={!chosen||chosen===cur} onClick={()=>{const x=values.find(v=>v.value===chosen);onPick(field,chosen??undefined,x?.label)}}>Применить</button></div>
+   <div className="fp-btns">{cur!=null?<button className="btn" onClick={()=>onPick(field,undefined)}>Убрать</button>:null}<button className="btn" onClick={onClose}>Отмена</button><button className="btn p" disabled={chosen==null||!ownField&&!chosen||chosen===cur} onClick={()=>{const x=values.find(v=>v.value===chosen);onPick(field,chosen??undefined,x?.label)}}>Применить</button></div>
   </div>
  </div>;
 }

@@ -61,7 +61,9 @@ AND ($3='' OR h.site_id::text=$3) AND ($4='' OR h.segment=$4) AND ($5='' OR h.as
 AND ($8='' OR ($8='none' AND h.site_fallback) OR h.accountable_id::text=$8) AND ($9='' OR h.team_name=$9)
 AND ($10='' OR ($10='none' AND h.system_uid IS NULL) OR h.system_uid::text=$10) AND ($11='' OR h.component_name=$11)
 AND ($12='' OR ($12='partial' AND h.freshness='fresh' AND h.sections_ok<h.sections_total) OR h.freshness=$12)
-AND ($15='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$15))),
+AND ($15='' OR EXISTS(SELECT 1 FROM cmdb.label_links k WHERE k.tenant_id=h.tenant_id AND k.object_kind='host' AND k.object_id=h.asset_uid AND k.label_id::text=$15)) AND NOT EXISTS(SELECT 1 FROM jsonb_each_text(NULLIF($16,'')::jsonb) x LEFT JOIN cmdb.asset_fields d ON d.tenant_id=h.tenant_id AND d.field_id::text=x.key
+ LEFT JOIN cmdb.asset_field_values v ON v.tenant_id=h.tenant_id AND v.field_id=d.field_id AND v.object_kind='host' AND v.object_id=h.asset_uid
+ WHERE d.field_id IS NULL OR NOT CASE WHEN x.value='' THEN v.value IS NULL WHEN d.kind='text' THEN strpos(lower(COALESCE(v.value,'')),lower(x.value))>0 ELSE COALESCE(v.value=x.value,false) END)),
 g AS (SELECT c.*,(agent='no')::int+(collector='no')::int+(ad='no')::int+(platform='no')::int+(antivirus='no')::int+(monitoring='no')::int gaps FROM c),
 t AS (SELECT count(*) n,
  count(*) FILTER (WHERE agent='yes') ay,count(*) FILTER (WHERE agent='no') an,count(*) FILTER (WHERE collector='yes') cy,count(*) FILTER (WHERE collector='no') cn,
@@ -73,7 +75,7 @@ s AS (SELECT * FROM g WHERE $13='' OR ($13='agent' AND agent='no') OR ($13='coll
 SELECT t.n,t.ay,t.an,t.cy,t.cn,t.dy,t.dn,t.py,t.pn,t.vy,t.vn,t.my,t.mn,t.multi,(SELECT count(*) FROM s),
  COALESCE(p.uid,''),COALESCE(p.name,''),COALESCE(p.sys,''),COALESCE(p.agent,''),COALESCE(p.collector,''),COALESCE(p.ad,''),COALESCE(p.platform,''),COALESCE(p.antivirus,''),COALESCE(p.monitoring,''),COALESCE(p.gaps,0)
 FROM t LEFT JOIN LATERAL (SELECT * FROM s ORDER BY s.gaps DESC,lower(s.name),s.uid OFFSET $14 LIMIT 100) p ON true`,
-		id.TenantID, f.Query, f.Site, f.Segment, f.Class, f.OSFamily, f.OS, f.Owner, f.Team, f.System, f.Component, f.Freshness, gap, offset, f.Label)
+		id.TenantID, f.Query, f.Site, f.Segment, f.Class, f.OSFamily, f.OS, f.Owner, f.Team, f.System, f.Component, f.Freshness, gap, offset, f.Label, cmdb.FieldsArg(f.Fields))
 	if e != nil {
 		return out, e
 	}

@@ -419,14 +419,15 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 		// «Взять в учёт» и «Привязать к системе/компоненту» (компонент — РСМ C54): актив создаёт наблюдение collector
 		"POST /api/v1/discovery/devices/take": {"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			r.deviceAction(w, req, "assets:write", "discovery.devices_taken", func(ctx context.Context, tx pgx.Tx, id accessport.Identity, b deviceActionBody) ([]sources.DeviceOutcome, error) {
-				return r.takeDevices(ctx, tx, id, b.Items, b.Component)
+				return r.takeDevices(ctx, tx, id, b.Items, b.Component, b.Fields)
 			})
 		})},
 		// итоговый макет 04: «Взять в учёт» ВМ платформы — по адресу ВМ в заведённом сегменте (как узел обнаружения)
 		"POST /api/v1/platforms/{instance_id}/take": {"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			var body struct {
-				Refs []string `json:"refs"`
-				All  bool     `json:"all"`
+				Refs   []string          `json:"refs"`
+				All    bool              `json:"all"`
+				Fields map[string]string `json:"fields,omitempty"`
 			}
 			if !readOperationBody(w, req, &body) {
 				return
@@ -436,7 +437,7 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 				return
 			}
 			r.discoveryDo(w, req, http.StatusOK, "assets:write", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
-				return r.takePlatformVMs(ctx, tx, id, req.PathValue("instance_id"), body.Refs, body.All)
+				return r.takePlatformVMs(ctx, tx, id, req.PathValue("instance_id"), body.Refs, body.All, body.Fields)
 			})
 		})},
 		"POST /api/v1/discovery/devices/bind": {"assets:write", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -444,7 +445,7 @@ func (r *Registry) segmentHandlers() map[string]route51 {
 				if b.Component == "" {
 					return nil, domain.Invalid
 				}
-				return r.takeDevices(ctx, tx, id, b.Items, b.Component)
+				return r.takeDevices(ctx, tx, id, b.Items, b.Component, b.Fields)
 			})
 		})},
 		"PUT /api/v1/discovery/credentials/{credential_id}/scope": {"sources:admin", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -479,6 +480,7 @@ type deviceActionBody struct {
 	Credential string              `json:"credential_id,omitempty"`
 	Interval   int                 `json:"interval_seconds,omitempty"`
 	Component  string              `json:"component_id,omitempty"`
+	Fields     map[string]string   `json:"fields,omitempty"` // «Взять в учёт»: field_id → значение поля актива
 }
 
 // deviceAction — групповое действие над найденными узлами: итог по каждому, одна запись аудита на действие.
@@ -513,7 +515,7 @@ func (r *Registry) deviceAction(w http.ResponseWriter, req *http.Request, permis
 
 // takeDevices — «Взять в учёт» с необязательной привязкой к компоненту: уже известный реестру узел привязывается сразу,
 // новый — после наблюдения collector (TakeObserved → discoveryTaken).
-func (r *Registry) takeDevices(ctx context.Context, tx pgx.Tx, id accessport.Identity, items []sources.DeviceRef, component string) ([]sources.DeviceOutcome, error) {
+func (r *Registry) takeDevices(ctx context.Context, tx pgx.Tx, id accessport.Identity, items []sources.DeviceRef, component string, fields map[string]string) ([]sources.DeviceOutcome, error) {
 	if component != "" {
 		var alive bool
 		if !identifier.Valid(component) {
@@ -527,8 +529,34 @@ func (r *Registry) takeDevices(ctx context.Context, tx pgx.Tx, id accessport.Ide
 		}
 	}
 	out, e := src51.TakeDevices(ctx, tx, id.TenantID, id.UserID, items, component)
-	if e != nil || component == "" {
-		return out, e
+	if e != nil {
+		return nil, e
+	}
+	done, fresh := 0, false // обязательные поля спрашиваются только у новых хостов
+	for _, o := range out {
+		if o.Result == "done" {
+			done++
+			fresh = fresh || o.Asset == nil
+		}
+	}
+	if fields, e = r.CMDB.TakeFieldValues(ctx, tx, id.TenantID, done, fresh, fields); e != nil {
+		return nil, e
+	}
+	for _, o := range out {
+		if len(fields) == 0 || o.Result != "done" {
+			continue
+		}
+		if o.Asset != nil {
+			e = r.CMDB.SetFieldValues(ctx, tx, id.TenantID, "host", *o.Asset, id.UserID, fields)
+		} else {
+			e = r.CMDB.HoldFieldValues(ctx, tx, id.TenantID, o.Network, o.IP, id.UserID, fields)
+		}
+		if e != nil {
+			return nil, e
+		}
+	}
+	if component == "" {
+		return out, nil
 	}
 	for i, o := range out {
 		if o.Asset == nil {
@@ -558,6 +586,18 @@ func (r *Registry) discoveryTaken(ctx context.Context, o contracts.Observation, 
 	}
 	if e == nil && asset != nil {
 		e = r.Audit.Record(ctx, tx, o.TenantID, "collector:"+o.Origin.SourceID, "discovery.device_taken", "asset", *asset)
+	}
+	if network, ip, ok := sources.ParseTakeLocalID(o.Record.LocalID); e == nil && ok && asset != nil {
+		// поле удалили или номер заняли, пока ждали наблюдения, — хост остаётся в учёте, значения не ставятся
+		if inner, x := tx.Begin(ctx); x == nil {
+			if x = r.CMDB.ReleaseFieldValues(ctx, inner, o.TenantID, network, ip, *asset); x == nil {
+				x = inner.Commit(ctx)
+			}
+			if x != nil {
+				inner.Rollback(ctx)
+				telemetry.Log(os.Stderr, "registry", "take_field_values_failed")
+			}
+		}
 	}
 	if e == nil {
 		e = tx.Commit(ctx)
