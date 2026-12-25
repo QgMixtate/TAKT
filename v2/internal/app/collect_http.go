@@ -260,8 +260,19 @@ func (r *Registry) targetHandlers() map[string]route51 {
 			}
 			r.discoveryDo(w, req, http.StatusCreated, "sources:admin", func(ctx context.Context, tx pgx.Tx, id accessport.Identity) (any, error) {
 				t, e := src51.CreateTarget(ctx, tx, id.TenantID, body)
+				action := "discovery.target_created"
+				for _, old := range body.Replace {
+					if e != nil {
+						break
+					}
+					if old == t.ID {
+						action = "discovery.target_changed"
+						continue
+					}
+					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.target_changed", "remote_target", old)
+				}
 				if e == nil {
-					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, "discovery.target_created", "remote_target", t.ID)
+					e = r.Audit.Record(ctx, tx, id.TenantID, id.UserID, action, "remote_target", t.ID)
 				}
 				return t, e
 			})

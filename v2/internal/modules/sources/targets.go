@@ -57,6 +57,9 @@ type RemoteTargetInput struct {
 	Trust *string `json:"tls_trust,omitempty"`
 	// Windows: "https" (по умолчанию), "wmi" — DCOM 135 без WinRM, или "http_kerberos" — HTTP 5985, Kerberos по полному имени ПК (tls_server_name)
 	Transport *string `json:"winrm_transport,omitempty"`
+	// «Настроить сбор» (макеты 81–82): действующие цели этого адреса, вместо которых ставится новая. Цель того же способа и
+	// коллектора меняется на месте (источник и хост прежние), остальные отключаются — в одной транзакции
+	Replace []string `json:"replace_target_ids,omitempty"`
 }
 
 // MachineTarget — цель глазами collector (без секрета учётки).
@@ -81,7 +84,7 @@ type MachineTarget struct {
 	Tenant     string  `json:"tenant_id"`
 }
 
-func (Store) CreateTarget(ctx context.Context, tx pgx.Tx, tenant string, in RemoteTargetInput) (RemoteTarget, error) {
+func (st Store) CreateTarget(ctx context.Context, tx pgx.Tx, tenant string, in RemoteTargetInput) (RemoteTarget, error) {
 	addr, e := netip.ParseAddr(in.Address)
 	if e != nil || !addr.Is4() || !identifier.Valid(in.Collector) || !identifier.Valid(in.Credential) || (in.Kind != "ssh" && in.Kind != "winrm" && in.Kind != "snmp" && in.Kind != "vsphere" && in.Kind != "ovirt" && in.Kind != "proxmox" && in.Kind != "redfish" && in.Kind != "kubernetes") {
 		return RemoteTarget{}, domain.Invalid
@@ -203,11 +206,61 @@ FROM sources.collect_credentials WHERE tenant_id=$1 AND credential_id=$2 AND kin
 	if in.Trust != nil && *in.Trust == "domain_ca" {
 		certOrigin = in.Trust
 	}
+	if same, e := st.replaceTargets(ctx, tx, tenant, addr.String(), in); e != nil {
+		return RemoteTarget{}, e
+	} else if same != "" {
+		return st.retarget(ctx, tx, tenant, same, in, origin, certOrigin)
+	}
 	if _, e = tx.Exec(ctx, `INSERT INTO sources.remote_targets(tenant_id,target_id,collector_id,network_id,address,kind,port,credential_id,host_key_sha256,tls_ca_pem,tls_server_name,interval_seconds,host_key_origin,tls_cert_origin,winrm_transport)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, tenant, id, in.Collector, in.Network, addr.String(), in.Kind, in.Port, in.Credential, in.HostKey, in.CAPEM, in.ServerName, in.Interval, origin, certOrigin, in.Transport); e != nil {
 		return RemoteTarget{}, discoveryConflict(e)
 	}
 	return (Store{}).Target(ctx, tx, tenant, id)
+}
+
+// replaceTargets отключает заменяемые цели адреса; цель того же способа и коллектора не трогает и возвращает её id.
+func (st Store) replaceTargets(ctx context.Context, tx pgx.Tx, tenant, addr string, in RemoteTargetInput) (string, error) {
+	same := ""
+	for _, id := range in.Replace {
+		if !identifier.Valid(id) {
+			return "", domain.Invalid
+		}
+		if _, e := tx.Exec(ctx, "SELECT 1 FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2 FOR UPDATE", tenant, id); e != nil {
+			return "", e
+		}
+		t, e := st.Target(ctx, tx, tenant, id)
+		if errors.Is(e, domain.NotFound) || e == nil && (t.Address != addr || t.State == "disabled") {
+			return "", domain.Conflict // цель уже удалили, отключили или это другой адрес
+		}
+		if e != nil {
+			return "", e
+		}
+		if t.Kind == in.Kind && t.Collector == in.Collector {
+			same = id
+			continue
+		}
+		if _, e = st.SetTargetState(ctx, tx, tenant, id, t.Revision, true, false); e != nil {
+			return "", e
+		}
+	}
+	return same, nil
+}
+
+// retarget — новые параметры действующей цели. Закреплённая проверка сервера (отпечаток, CA, имя) сохраняется, если
+// подключение то же и новую не задали: иначе правка учётки или периода молча снимала бы её.
+func (st Store) retarget(ctx context.Context, tx pgx.Tx, tenant, id string, in RemoteTargetInput, origin, certOrigin *string) (RemoteTarget, error) {
+	_, e := tx.Exec(ctx, `UPDATE sources.remote_targets t SET network_id=$3,port=$4,credential_id=$5,interval_seconds=$6,winrm_transport=$7,
+host_key_origin=CASE WHEN t.host_key_sha256=$8 THEN t.host_key_origin ELSE $9 END,host_key_sha256=$8,
+tls_ca_pem=CASE WHEN k.keep THEN t.tls_ca_pem ELSE $10 END,tls_server_name=CASE WHEN k.keep THEN t.tls_server_name ELSE $11 END,
+tls_cert_origin=CASE WHEN k.keep THEN t.tls_cert_origin ELSE $12 END,tls_cert_sha256=CASE WHEN k.keep THEN t.tls_cert_sha256 END,
+auto=false,tried_credentials='{}',last_error=NULL,collect_requested_at=now(),revision=t.revision+1
+FROM (SELECT $13::boolean AND winrm_transport IS NOT DISTINCT FROM $7 AS keep FROM sources.remote_targets WHERE tenant_id=$1 AND target_id=$2) k
+WHERE t.tenant_id=$1 AND t.target_id=$2`, tenant, id, in.Network, in.Port, in.Credential, in.Interval, in.Transport, in.HostKey, origin,
+		in.CAPEM, in.ServerName, certOrigin, in.CAPEM == nil && in.ServerName == nil && in.Trust == nil)
+	if e != nil {
+		return RemoteTarget{}, discoveryConflict(e)
+	}
+	return st.Target(ctx, tx, tenant, id)
 }
 
 func (Store) Target(ctx context.Context, tx pgx.Tx, tenant, id string) (RemoteTarget, error) {

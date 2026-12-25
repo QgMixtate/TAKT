@@ -5,6 +5,7 @@ import {Cb,Drop,Th,hm,n,plural,seen,since,span,useOutside} from './mk';
 import {useRequiredFields} from './fields';
 import {PartsDialog} from './segment_parts';
 import {schedLabel} from './sites';
+import {CollectSide} from './collect_side';
 
 // C58.07 — «Обнаружение» точно по итоговому макету 14 (decisions/final-mockups/14-obnaruzhenie.png): заголовок и полоса
 // счётчиков (обнаружено, не в учёте, коллекторов, сети ждут решения), справа расписание и «Обнаружить всё» (главная);
@@ -63,6 +64,8 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),9000);return()=>clearTimeout(t)},[note]);
  const items=page?.items??[];
  const key=(d:DeviceRef)=>d.network_id+'|'+d.ip,isSel=(d:DeviceRef)=>allSel||sel.some(x=>key(x)===key(d));
+ const one=!allSel&&sel.length===1?items.find(isSel):undefined; // «Настроить сбор…» — для одного устройства
+ const [setup,setSetup]=useState<Device|null>(null);
  const count=allSel?Math.min(page?.total??0,ALL_LIMIT):sel.length;
  async function act(fn:()=>Promise<string>){setBusy(true);setErr(null);try{setNote(await fn());setVer(x=>x+1)}catch(e){setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}finally{setBusy(false)}}
  // «все N по фильтру» — адреса по фильтру страницами по 500, действие — пачками по 500 (до 5 000)
@@ -132,7 +135,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
      // №233: способ по портам (5985/5986 — WinRM, 22 — SSH), площадка — первого выбранного
      const ds=items.filter(isSel);const win=ds.filter(d=>d.ports.includes(5985)||d.ports.includes(5986)).length,ssh=ds.filter(d=>d.ports.includes(22)).length;
      onInstallAgent({addresses:ds.map(d=>d.ip).join('\n'),kind:ssh>win?'ssh':'winrm',site:ds[0]?.site_id??''})}}>Установить агент</button>:null}
-    <MoreMenu open={more} setOpen={setMore} isAdmin={isAdmin} count={count} onIgnore={r=>void device('ignore',{reason:r})} onUnignore={()=>void device('unignore')} onInstall={()=>void device('install')}/>
+    <MoreMenu open={more} setOpen={setMore} isAdmin={isAdmin} count={count} onIgnore={r=>void device('ignore',{reason:r})} onUnignore={()=>void device('unignore')} onInstall={()=>void device('install')} onSetup={one?()=>{setSide(false);setScanOpen(false);setMore(false);setSetup(one)}:undefined}/>
    </div>:null}
    <div className="card" style={{overflow:'hidden'}}>
     <table><thead><tr><th style={{width:30}}/>
@@ -147,6 +150,7 @@ export function DevicesTab({csrf,isAdmin,canRun,head,onExpired,onOpenAsset,onOpe
    </div>
   </div>
   {fieldsDialog}{scan&&scanOpen?<ScanPanel withFields={withFields} key={scan.run_id} run={scan} tick={tick} csrf={csrf} isAdmin={isAdmin} canRun={canRun} collectors={cols?.items??[]} busy={busy} act={act} onClose={()=>setScanOpen(false)} onRun={showScan} onFinished={()=>setVer(x=>x+1)} onExpired={onExpired}/>:null}
+  {setup?<CollectSide key={setup.network_id+setup.ip} d={setup} siteCollectors={(cols?.items??[]).filter(c=>c.site_id===setup.site_id).map(c=>c.collector_id)} csrf={csrf} onClose={()=>setSetup(null)} onSaved={t=>{setSetup(null);setSel([]);setNote(t);setVer(x=>x+1)}} onExpired={onExpired} onCredential={onCredential}/>:null}
   {side?<CollectorsDrawer csrf={csrf} isAdmin={isAdmin} collectors={cols?.items??[]} segments={segs?.items??[]} proposals={props?.items??[]} network={network} onClose={()=>setSide(false)} onOpenSites={onOpenSites}
     onNetwork={id=>{setNetwork(network===id?'':id);setOffset(0);setSide(false)}} onChanged={t=>{setNote(t);setVer(x=>x+1)}} onError={e=>{setErr(e);if(e instanceof ApiError&&e.status===401)onExpired()}}/>:null}
   </div>
@@ -226,10 +230,10 @@ function AddFilter({open,setOpen,sites,segments,onSite,onNetwork,onKind,onSince,
   </div>:null}</div>;
 }
 
-function MoreMenu({open,setOpen,isAdmin,count,onIgnore,onUnignore,onInstall}:{open:boolean;setOpen:(v:boolean)=>void;isAdmin:boolean;count:number;onIgnore:(r:string)=>void;onUnignore:()=>void;onInstall:()=>void}){
+function MoreMenu({open,setOpen,isAdmin,count,onIgnore,onUnignore,onInstall,onSetup}:{onSetup?:()=>void;open:boolean;setOpen:(v:boolean)=>void;isAdmin:boolean;count:number;onIgnore:(r:string)=>void;onUnignore:()=>void;onInstall:()=>void}){
  const ref=useOutside(open,()=>setOpen(false));
  return <div className="drop" ref={ref}><button type="button" className="btn s" aria-expanded={open} onClick={()=>setOpen(!open)}>Ещё ▾</button>
-  {open?<div className="menu" role="menu"><button role="menuitem" onClick={()=>{const r=window.prompt('Причина «не учитывать» (видна в представлении «Не учитывать»)')?.trim();setOpen(false);if(r)onIgnore(r)}}>Не учитывать…</button>
+  {open?<div className="menu" role="menu">{isAdmin&&onSetup?<button role="menuitem" onClick={onSetup}>Настроить сбор…</button>:null}<button role="menuitem" onClick={()=>{const r=window.prompt('Причина «не учитывать» (видна в представлении «Не учитывать»)')?.trim();setOpen(false);if(r)onIgnore(r)}}>Не учитывать…</button>
    <button role="menuitem" onClick={()=>{setOpen(false);onUnignore()}}>Вернуть в «не в учёте»</button>
    {isAdmin?<><div className="sep"/><button role="menuitem" onClick={()=>{setOpen(false);if(window.confirm('Установить агент на '+n(count)+' устройств(а) с коллектора учётными данными «для установки»?'))onInstall()}}>Установить агент учёткой сегмента…</button></>:null}</div>:null}</div>;
 }

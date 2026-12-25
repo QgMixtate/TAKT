@@ -790,6 +790,48 @@ func TestC51DiscoveryPolicyRightsJobAndSignedResult(t *testing.T) {
 	if code, _ = post("/api/v1/machine/collect-targets/"+mt.ID+"/tlscert", []byte(`{"tls_cert_sha256":"`+firstCert+`"}`)); code != 404 {
 		t.Fatal("wmi target has no certificate to pin", code)
 	}
+	// «Настроить сбор» (макеты 81–82): WMI → WinRM на месте (№307), порт SSH (№305), замена на другой способ, отпечаток
+	reconf := func(kind, cred, extra string, want int, old ...string) (out sources.RemoteTarget) {
+		ids, _ := json.Marshal(old)
+		_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/targets", fmt.Sprintf(`{"collector_id":%q,"address":"10.51.0.35","kind":%q,"credential_id":%q,"replace_target_ids":%s%s}`, collector, kind, cred, ids, extra), want), &out)
+		return out
+	}
+	wmiSource := identifier.New()
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO sources.sources SELECT (jsonb_populate_record(s,jsonb_build_object('source_id',$2::text))).* FROM sources.sources s WHERE tenant_id=$1 AND source_id=(SELECT agent_source_id FROM sources.remote_targets WHERE tenant_id=$1 AND agent_source_id IS NOT NULL LIMIT 1)`, tenant, wmiSource); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(f.ctx, "UPDATE sources.remote_targets SET agent_source_id=$3,state='active' WHERE tenant_id=$1 AND target_id=$2", tenant, mt.ID, wmiSource); err != nil {
+		t.Fatal(err)
+	}
+	same := reconf("winrm", wcred.ID, `,"port":5987,"interval_seconds":21600`, 201, mt.ID)
+	if same.ID != mt.ID || same.Source == nil || *same.Source != wmiSource || *same.Transport != "https" || same.Port != 5987 || same.Interval != 21600 || same.State != "active" || same.CollectAt == nil {
+		t.Fatalf("same method must be changed in place, keeping its source %+v", same)
+	}
+	if _, err := f.pool.Exec(f.ctx, "UPDATE sources.remote_targets SET tls_cert_sha256=$3,tls_cert_origin='first_use' WHERE tenant_id=$1 AND target_id=$2", tenant, mt.ID, firstCert); err != nil {
+		t.Fatal(err)
+	}
+	if kept := reconf("winrm", wcred.ID, "", 201, mt.ID); kept.CertSHA256 == nil || *kept.CertSHA256 != firstCert || kept.Port != 5986 {
+		t.Fatalf("pinned certificate must survive a change of other settings %+v", kept)
+	}
+	if wmi := reconf("winrm", wcred.ID, `,"winrm_transport":"wmi"`, 201, mt.ID); wmi.CertSHA256 != nil || wmi.CertOrigin != nil || wmi.Port != 135 {
+		t.Fatalf("back to wmi %+v", wmi)
+	}
+	reconf("winrm", wcred.ID, "", 409)        // без замены — «цель уже есть»
+	reconf("winrm", wcred.ID, "", 409, kt.ID) // чужой адрес
+	reconf("ssh", wcred.ID, "", 422, mt.ID)   // учётка другого способа: прежний сбор не тронут
+	fp := "SHA256:" + strings.Repeat("A", 43)
+	viaSSH := reconf("ssh", tg.Credential, `,"port":2222,"host_key_sha256":"`+fp+`"`, 201, mt.ID)
+	if viaSSH.ID == mt.ID || viaSSH.Port != 2222 || viaSSH.HostKeyOrigin == nil || *viaSSH.HostKeyOrigin != "admin" {
+		t.Fatalf("replaced by ssh %+v", viaSSH)
+	}
+	var left string
+	if err := f.pool.QueryRow(f.ctx, "SELECT string_agg(target_id::text,',') FROM sources.remote_targets WHERE tenant_id=$1 AND address='10.51.0.35' AND state<>'disabled'", tenant).Scan(&left); err != nil || left != viaSSH.ID {
+		t.Fatal("only the new target stays active", left, err)
+	}
+	reconf("winrm", wcred.ID, "", 409, mt.ID) // уже отключена
+	if auto := reconf("ssh", tg.Credential, `,"port":2222`, 201, viaSSH.ID); auto.HostKey != nil || auto.HostKeyOrigin != nil {
+		t.Fatalf("empty fingerprint is remembered again on the next connection %+v", auto)
+	}
 	// сетевое устройство по SSH: личность с платформой network/snmp, как у цели SNMP
 	var nt sources.RemoteTarget
 	_ = json.Unmarshal(call("admin", "POST", "/api/v1/discovery/targets", fmt.Sprintf(`{"collector_id":%q,"address":"10.51.0.36","kind":"ssh","credential_id":%q}`, collector, tg.Credential), 201), &nt)

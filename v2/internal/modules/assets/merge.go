@@ -79,12 +79,12 @@ SELECT tenant_id,gen_random_uuid(),$3,kind,namespace,normalized_value,strength,s
 WHERE tenant_id=$1 AND asset_uid=$2 AND valid_to IS NULL AND source_record_key=ANY($4::uuid[])`, tenant, from, to, records); e != nil {
 		return 0, e
 	}
-	if _, e = tx.Exec(ctx, "UPDATE assets.asset_identifiers SET valid_to=now() WHERE tenant_id=$1 AND asset_uid=$2 AND valid_to IS NULL AND source_record_key=ANY($3::uuid[])", tenant, from, records); e != nil {
+	if _, e = tx.Exec(ctx, "UPDATE assets.asset_identifiers SET valid_to=GREATEST(now(),valid_from) WHERE tenant_id=$1 AND asset_uid=$2 AND valid_to IS NULL AND source_record_key=ANY($3::uuid[])", tenant, from, records); e != nil {
 		return 0, e
 	}
 	// наблюдения записей: закрываем активные связи с from и открываем связи с to (две команды — уникальный
 	// индекс «одна активная связь» проверяется построчно)
-	rows, e := tx.Query(ctx, `UPDATE assets.observation_links l SET valid_to=now() FROM inventory.observations o
+	rows, e := tx.Query(ctx, `UPDATE assets.observation_links l SET valid_to=GREATEST(now(),l.valid_from) FROM inventory.observations o
 WHERE l.tenant_id=$1 AND l.asset_uid=$2 AND l.valid_to IS NULL AND o.tenant_id=l.tenant_id AND o.observation_id=l.observation_id AND o.source_record_key=ANY($3::uuid[])
 RETURNING l.observation_id::text,l.assignment_revision::text`, tenant, from, records)
 	if e != nil {

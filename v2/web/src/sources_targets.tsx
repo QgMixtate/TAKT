@@ -11,7 +11,7 @@ type State='ok'|'error'|'waiting'|'off';
 type View='all'|State;
 const views:[View,string][]=[['all','Все цели'],['error','С ошибкой'],['waiting','Ждут первого сбора'],['ok','Собираются'],['off','Отключённые']];
 const method:{[k in CollectKind]:string}={ssh:'SSH',winrm:'WinRM',snmp:'SNMP v3',vsphere:'vSphere',ovirt:'zVirt / oVirt',proxmox:'Proxmox VE',redfish:'Redfish',kubernetes:'Kubernetes',yandex_cloud:'Yandex Cloud',vk_cloud:'VK Cloud',sber_cloud:'SberCloud'};
-const stateOf=(t:RemoteTarget):State=>t.state==='disabled'?'off':t.last_error?'error':t.last_collected_at?'ok':'waiting';
+export const targetState=(t:RemoteTarget):State=>t.state==='disabled'?'off':t.last_error?'error':t.last_collected_at?'ok':'waiting';
 const authCodes=/auth_failed|access_denied|kerberos_login|kerberos_refused|second_factor/;
 const netCodes=/unreachable|timeout|host_unreachable/;
 // короткая причина для таблицы: подробная — в панели
@@ -32,12 +32,12 @@ export function TargetsPage({tabs,csrf,isAdmin,canRun,version,onExpired}:{tabs:R
  useEffect(()=>{c58.collectors().then(p=>setCols(p.items.map(c=>[c.collector_id,c.name] as [string,string]))).catch(()=>undefined)},[]);
  useEffect(()=>{if(!items?.some(t=>t.state==='pending'||(t.state==='active'&&!t.last_collected_at)||collectPending(t)))return;const t=setInterval(load,5000);return ()=>clearInterval(t)},[items]);
  const all=items??[];
- const count=(s:State)=>all.filter(t=>stateOf(t)===s).length;
+ const count=(s:State)=>all.filter(t=>targetState(t)===s).length;
  const host=(t:RemoteTarget)=>labels[t.target_id]?.host??null,cred=(t:RemoteTarget)=>labels[t.target_id]?.credential_name??'',colName=(t:RemoteTarget)=>labels[t.target_id]?.collector_name??cols.find(([k])=>k===t.collector_id)?.[1]??'';
  const shown=useMemo(()=>{const s=q.trim().toLowerCase();
   const rank:Record<State,number>={error:3,waiting:2,ok:1,off:0};
-  const key=(t:RemoteTarget):string|number=>sort==='address'?t.address.split('.').map(x=>x.padStart(3,'0')).join('.'):sort==='host'?host(t)??'':sort==='method'?method[t.kind]:sort==='cred'?cred(t):(t.last_collected_at?Date.parse(t.last_collected_at):0)+rank[stateOf(t)]*1e14;
-  return all.filter(t=>(view==='all'||stateOf(t)===view)&&(!col||t.collector_id===col)&&(!kind||t.kind===kind)&&(!s||t.address.includes(s)||(host(t)??'').toLowerCase().includes(s)||cred(t).toLowerCase().includes(s)))
+  const key=(t:RemoteTarget):string|number=>sort==='address'?t.address.split('.').map(x=>x.padStart(3,'0')).join('.'):sort==='host'?host(t)??'':sort==='method'?method[t.kind]:sort==='cred'?cred(t):(t.last_collected_at?Date.parse(t.last_collected_at):0)+rank[targetState(t)]*1e14;
+  return all.filter(t=>(view==='all'||targetState(t)===view)&&(!col||t.collector_id===col)&&(!kind||t.kind===kind)&&(!s||t.address.includes(s)||(host(t)??'').toLowerCase().includes(s)||cred(t).toLowerCase().includes(s)))
    .sort((a,b)=>{const x=key(a),y=key(b);const c=x<y?-1:x>y?1:0;return desc?-c:c})},[all,labels,view,col,kind,q,sort,desc]);
  const onSort=(k:string)=>{if(k===sort)setDesc(!desc);else{setSort(k);setDesc(k==='collect')}};
  const kpi=(v:View,num:number,label:string,cls='')=><button key={v} className={'kpi'+(view===v?' on':'')+(num&&cls?cls:'')} onClick={()=>setView(view===v&&v!=='all'?'all':v)}><b>{n(num)}</b>{label}</button>;
@@ -74,8 +74,8 @@ export function TargetsPage({tabs,csrf,isAdmin,canRun,version,onExpired}:{tabs:R
  </div>;
 }
 
-function CollectCell({t}:{t:RemoteTarget}){
- const s=stateOf(t);
+export function CollectCell({t}:{t:RemoteTarget}){
+ const s=targetState(t);
  if(s==='off')return <span className="muted">отключена</span>;
  if(collectPending(t))return <span className="muted"><i className="dot" style={{background:'var(--muted)'}}/>сбор запрошен…</span>;
  if(s==='error')return <span style={{color:'var(--bad)'}}><i className="dot" style={{background:'var(--bad)'}}/>{errShort(t.last_error??'')}</span>;
@@ -90,7 +90,7 @@ function TargetSide({t,host,cred,collector,csrf,isAdmin,canRun,onError,onClose,o
  const [busy,setBusy]=useState(false),[dialog,setDialog]=useState(false),[err,setErr]=useState<unknown>(null);
  const [edit,setEdit]=useState<{revision:string;choices:CollectCredential[];selected:string}|null>(null);
  const [saved,setSaved]=useState('');
- const s=stateOf(t);
+ const s=targetState(t);
  const run=async(f:()=>Promise<unknown>,after:()=>void=onChanged)=>{setBusy(true);setErr(null);try{await f();after()}catch(e){setErr(e);onError(e)}finally{setBusy(false)}};
  const patch=(body:{disabled:boolean;reset_host_key?:boolean;reset_tls_cert?:boolean})=>run(()=>api.patchRemoteTarget(t.target_id,csrf,{revision:t.revision,...body}));
  const chooseCredential=()=>run(async()=>{
