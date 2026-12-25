@@ -1,5 +1,5 @@
 """Own scoped OpenBao test resources; root used solely for reversible provisioning/cleanup."""
-import base64,contextlib,json,os,secrets,uuid,urllib.request,urllib.error
+import base64,contextlib,json,os,secrets,time,uuid,urllib.request,urllib.error
 from pathlib import Path
 from dev import STATE,unseal,compose
 
@@ -31,7 +31,12 @@ def fixture(directory,keep=False):
    call('POST',transit+'/keys/'+name,{'type':'ed25519','exportable':False,'allow_plaintext_backup':False})
    if name!='forbidden':
     data=call('GET',transit+'/keys/'+name)['data'];public=data['keys']['1']['public_key'];keys[name]={'name':name,'version':1,'public_key':b64(base64.b64decode(public))}
-  canary='C11-private-'+secrets.token_urlsafe(24);call('POST',kv+'/data/server/runtime',{'data':{'canary':canary}})
+  canary='C11-private-'+secrets.token_urlsafe(24)
+  for left in range(50,-1,-1):  # новый KV v2 под нагрузкой ещё готовится и отвечает 400 «Upgrading …»
+   try:call('POST',kv+'/data/server/runtime',{'data':{'canary':canary}});break
+   except urllib.error.HTTPError as e:
+    if not left or b'Upgrading from non-versioned' not in e.read():raise
+    time.sleep(.1)
   paths={'auth/token/lookup-self':['read'],'auth/token/renew-self':['update'],kv+'/data/server/runtime':['read'],kv+'/data/server/integrations/*':['create','update','read']}  # C31.05: секреты интеграций из Web
   for key in ['ca','center']:paths[transit+'/keys/'+key]=['read'];paths[transit+'/sign/'+key]=['update']
   hcl='\n'.join('path '+json.dumps(path)+' { capabilities = '+json.dumps(caps)+' }' for path,caps in paths.items());call('PUT','sys/policies/acl/'+policy,{'policy':hcl});save('server-policy.hcl',hcl+'\n')
