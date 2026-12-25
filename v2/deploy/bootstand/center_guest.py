@@ -142,6 +142,7 @@ def first_boot():
     cfg = {'address': 'https://127.0.0.1:8200', 'tls_ca_file': BAO_CA, 'token_file': str(e / 'bao_token'), 'policy': 'takt-server',
            'transit_mount': 'transit', 'kv_mount': 'kv', 'keys': keys, 'secrets': {}}
     Path('/root/issuer.json').write_text(json.dumps(cfg))
+    Path('/root/issuer.json').chmod(0o600)
     sh('/opt/takt/bin/takt-server', 'bootstrap-issuer', '--config', '/root/issuer.json', '--output-directory', '/root/issuer')
     for name in ('ca.pem', 'server.pem', 'server.key'):
         sh('install', '-m', '600' if name.endswith('.key') else '644', '/root/issuer/' + name, e / name)
