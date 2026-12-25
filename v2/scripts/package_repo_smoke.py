@@ -75,7 +75,7 @@ def main():
         for image in o.image or IMAGES:
             r = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '-v', f'{t / "repo"}:/in:ro', image, 'sh', '-c', SCRIPT],
                                capture_output=True, text=True)
-            print(f'{image}: {(r.stdout + r.stderr).strip().splitlines()[-1:]}')
+            print(f'{image}: {r.stdout.strip().splitlines()[-1:]}')
             if r.returncode:
                 print(r.stdout[-3000:], r.stderr[-3000:])
                 failed.append(image)
