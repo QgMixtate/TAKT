@@ -106,6 +106,12 @@ jobs:
           # инструмент поставщика для выпуска лицензий (ключ подписи в нём нет — только у поставщика)
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o .dist/center-licensed/takt-license.exe ./cmd/takt-license
           CGO_ENABLED=0 go build -trimpath -o .dist/center-licensed/takt-license ./cmd/takt-license
+          # комплект для takt-install на стенде: одноразовый ключ GPG (отпечаток — в логе и в takt-install), не ключ выпуска
+          install -d -m 700 "$RUNNER_TEMP/stand-gpg"
+          python3 -c 'import sys; sys.path.insert(0, "scripts"); import package_repo_smoke as s; s.key(sys.argv[1], "TAKT stand", sys.argv[2])' "$RUNNER_TEMP/stand-gpg" "$RUNNER_TEMP/stand-gpg/key.asc"
+          TAKT_LICENSE_KEYS="$keys" python3 scripts/package_bundle.py --version 0.0.0-c56.3 --packages .dist/center-licensed --key "$RUNNER_TEMP/stand-gpg/key.asc" --output .dist/stand-bundle
+          cp .dist/stand-bundle/takt-0.0.0-c56.3.tar.gz* .dist/center-licensed/
+          rm -rf "$RUNNER_TEMP/stand-gpg"
       - if: github.event_name != 'pull_request' && vars.TAKT_LICENSE_KEYS != ''
         uses: actions/upload-artifact@v4
         with:
